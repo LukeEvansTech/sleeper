@@ -14,7 +14,7 @@ import re
 import threading
 from typing import Any, Callable, Protocol
 
-from . import match, notify, outcomes, photos, slab, value
+from . import health, match, notify, outcomes, photos, slab, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -895,6 +895,8 @@ def run(
         with (browser or (lambda: default_source(s)))() as b:
             for i, w in enumerate(wants, 1):
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
+                rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
+                health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
                 n += len(ok) + len(bad)
                 found += f
                 sold += so
@@ -905,6 +907,7 @@ def run(
             store(db, run_id, list(uniq.values()), sold, searched)
             for w in wants:
                 retire_unsearched(db, w)
+            health.prune(db, run_id)
             got = outcomes.check(db, b)  # sales join the comps before this sweep rates anything
             say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
             demoted = rate(db, s, run_id, by_id)

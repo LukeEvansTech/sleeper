@@ -11,11 +11,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
-from . import match, photos
+from . import health, match, photos
 from .config import Settings
 from .db import DB
+from .ebay_api import BrowseAPI
 from .groups import ordered_sets
 
 # The same two things web.py names: a deal whose photo shows another card stays off the lists,
@@ -333,6 +334,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         order = ordered_sets(by_set, db.get(SET_ORDER, []))
         return {
             "total": sum(len(v) for v in by_set.values()),
+            # wants whose settings rule out every listing their search returns (see health.py)
+            "neverMatches": [x["want_id"] for x in health.never_matches(db)],
             # the 1-star ceilings a want falls back on when it sets none of its own
             "defaults": db.defaults(),
             "sets": [
@@ -343,3 +346,19 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 for k, v in ((x, by_set[x]) for x in order if x in by_set)
             ],
         }
+
+    @app.get("/api/v1/wants/{want_id}/explain")
+    def explain(want_id: int) -> dict:
+        """Run the searches of one want now and say why each row was kept or dropped. Uses the Browse API
+        only: the browser fallback shares one Chromium with the sweep."""
+        w = db.want(want_id)
+        if w is None:
+            raise HTTPException(404, "no such want")
+        if not s.ebay_api:
+            raise HTTPException(503, "explain needs the eBay Browse API keys")
+        stored = {
+            (r["item_id"], r["kind"]): r["want_id"]
+            for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
+        }
+        with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
+            return health.explain(w, b, db.blocked(), stored)

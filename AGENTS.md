@@ -4,7 +4,8 @@ Single-user trading-card deal finder. `README.md` covers what it does and how to
 holds what the code does not say.
 
 - Pipeline: `sleeper/sweep.py` `run()` (collect per want → store → photo check → alert). Matching
-  and ceilings: `match.py`. Verdicts: `value.py` (pure; test it there). Pages: `web.py` and
+  and ceilings: `match.py`; why a listing was dropped, and wants that can never match: `health.py`
+  (listed on `/ops`). Verdicts: `value.py` (pure; test it there). Pages: `web.py` and
   `templates/`.
 - Deployed on the talos-cluster (`kubernetes/apps/custom/sleeper`), which alerts on
   `sleeper_last_success_timestamp_seconds` from `GET /metrics`. The cluster runs the image of the

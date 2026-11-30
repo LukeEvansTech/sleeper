@@ -133,3 +133,19 @@ def test_explain_says_why_each_row_was_dropped(env):
     # without Browse API keys the endpoint says so rather than starting a browser
     assert client.get(f"/api/v1/wants/{w['_id']}/explain").status_code == 503
     assert client.get("/api/v1/wants/999/explain").status_code == 404
+
+
+def test_a_row_without_a_price_is_dropped_not_kept():
+    w = {"set": "CSM", "who": "AP", "q": "chainsaw man psa 10"}
+    t = health.tally(w, {"psa": [{**AP03, "price": ""}, AP03]}, set())
+    assert t == [{"kind": "psa", "returned": 2, "kept": 1, "reasons": {"price": 1}}]
+
+
+def test_a_search_the_want_no_longer_runs_is_not_flagged(env):
+    _, db, client = env
+    load(client, {"set": "FIN", "who": "Shiva", "q": "shiva psa 10"})
+    wid = db.wants()[0]["_id"]
+    words = [{"kind": "raw", "returned": 5, "kept": 0, "reasons": {"words": 5}}]
+    for run_id in (1, 2, 3):
+        health.record(db, run_id, wid, words)
+    assert health.never_matches(db) == []  # the want has no raw query any more

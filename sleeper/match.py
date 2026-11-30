@@ -224,6 +224,7 @@ REASONS = {
     "prospect": "a raw card sold as a PSA 10 prospect",
     "grade": "not a PSA 10",
     "graded": "a graded card on the raw search",
+    "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
 

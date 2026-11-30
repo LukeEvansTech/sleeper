@@ -23,6 +23,14 @@ class Searcher(Protocol):  # pylint: disable=too-few-public-methods
     def search(self, url: str) -> list[dict] | None: ...
 
 
+def drop_reason(w: dict, kind: str, r: dict) -> str | None:
+    """Why the sweep would not keep this row for the want, or None when it would."""
+    why = match.why_dropped(w, kind, r["title"], r["text"])
+    if why is None and match.money(r.get("price") or "") <= 0:
+        return "price"
+    return why
+
+
 def tally(w: dict, rows_for: dict[str, list[dict] | None], blocked: set[str]) -> list[dict]:
     """Per search the want ran: rows returned, rows kept, and drop reasons. ``rows_for`` maps a kind to
     the rows its search returned (None when the search failed, which is left out)."""
@@ -36,7 +44,7 @@ def tally(w: dict, rows_for: dict[str, list[dict] | None], blocked: set[str]) ->
             if r["id"] in blocked:
                 reasons["blocked"] += 1
                 continue
-            why = match.why_dropped(w, kind, r["title"], r["text"])
+            why = drop_reason(w, kind, r)
             if why is None:
                 kept += 1
             else:
@@ -76,6 +84,8 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
             recent[key].append(r)
     out = []
     for (wid, kind), rs in recent.items():
+        if kind not in {k for k, _ in match.searches(wants[wid])}:
+            continue  # a search the want no longer runs (its raw query was removed)
         if len(rs) < SWEEPS or any(r["kept"] or not r["returned"] for r in rs):
             continue
         reasons: Counter[str] = Counter()
@@ -123,11 +133,7 @@ def explain(
             continue
         rows = []
         for r in got:
-            why = (
-                "blocked"
-                if r["id"] in blocked
-                else match.why_dropped(w, kind, r["title"], r["text"])
-            )
+            why = "blocked" if r["id"] in blocked else drop_reason(w, kind, r)
             rows.append(
                 {
                     "item_id": r["id"],

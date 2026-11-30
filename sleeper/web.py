@@ -231,7 +231,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return html, "\n".join(lines)
 
     if start_scheduler:
-        from . import scheduler
+        from fieldkit import scheduler
 
         scheduler.start(s.schedule, s.timezone, lambda: start_sweep("schedule"))
         if s.summary_on:
@@ -775,7 +775,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.get("/ops", response_class=HTMLResponse)
     def ops(request: Request):
         runs = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 50")
-        from . import scheduler
+        from fieldkit import scheduler
 
         return page(
             request,
@@ -795,7 +795,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/summary", response_class=HTMLResponse)
     def summary_page(request: Request):
-        from . import scheduler
+        from fieldkit import scheduler
 
         g = summary.gather(db, s)
         return page(

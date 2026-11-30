@@ -206,7 +206,7 @@ def keep(w: dict, kind: str, title: str, text: str) -> bool:
     return why_dropped(w, kind, title, text) is None
 
 
-# Why a listing was dropped, as why_dropped() names it. "words" is the one a want's own settings cause
+# Why a listing was dropped, as why_dropped() names it. "words" is the one the settings of a want cause
 # most often: a required word that sellers never write.
 REASONS = {
     "words": "a required word is missing",

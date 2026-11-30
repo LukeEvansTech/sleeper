@@ -349,7 +349,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
 
     @app.get("/api/v1/wants/{want_id}/explain")
     def explain(want_id: int) -> dict:
-        """Run one want's searches now and say why each row was kept or dropped. Uses the Browse API
+        """Run the searches of one want now and say why each row was kept or dropped. Uses the Browse API
         only: the browser fallback shares one Chromium with the sweep."""
         w = db.want(want_id)
         if w is None:

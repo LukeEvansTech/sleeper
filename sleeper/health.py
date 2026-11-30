@@ -1,6 +1,6 @@
-"""Which wants can never match, and why a want's search results were dropped.
+"""Which wants can never match, and why the results of a search were dropped.
 
-A want's settings can rule out every listing while its page shows a plain "0 live", which reads as nothing
+The settings of a want can rule out every listing while its page shows a plain "0 live", which reads as nothing
 for sale. Each sweep records, per want and search, how many rows eBay returned, how many the want kept and
 why the rest were dropped; a want that keeps nothing sweep after sweep, mostly for a missing required word,
 is flagged on the ops page.
@@ -110,7 +110,7 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
 def explain(
     w: dict, source: Searcher, blocked: set[str], stored: dict[tuple[str, str], int]
 ) -> dict[str, Any]:
-    """Run a want's searches now and say, row by row, whether it keeps the listing and if not why.
+    """Run the searches of a want now and say, row by row, whether it keeps the listing and if not why.
     ``stored`` maps (item id, kind) to the want a live listing is filed under, which differs from this
     want when a sibling print took it."""
     out: dict[str, Any] = {"want_id": w["_id"], "who": w["who"], "searches": [], "notes": []}
@@ -123,7 +123,11 @@ def explain(
             continue
         rows = []
         for r in got:
-            why = "blocked" if r["id"] in blocked else match.why_dropped(w, kind, r["title"], r["text"])
+            why = (
+                "blocked"
+                if r["id"] in blocked
+                else match.why_dropped(w, kind, r["title"], r["text"])
+            )
             rows.append(
                 {
                     "item_id": r["id"],

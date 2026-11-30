@@ -21,8 +21,8 @@ from fastapi.templating import Jinja2Templates
 from . import api, export, match, notify, photos, summary, sweep, value
 from .config import Settings
 from .db import DB
-from .health import never_matches, raw_off
 from .groups import GROUPS, grouped, moved, ordered_sets
+from .health import never_matches, raw_off
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -949,7 +949,9 @@ def spec_from_form(form: dict) -> dict:
     if not spec.get("who") or not spec.get("set"):
         raise ValueError("Card name and set are required")
     if spec.get("rawq") and spec.get("raw") is False:
-        raise ValueError('A raw query is set but Advanced JSON has "raw": false, which stops it running')
+        raise ValueError(
+            'A raw query is set but Advanced JSON has "raw": false, which stops it running'
+        )
     for key in ("need", "id"):
         if spec.get(key):
             try:

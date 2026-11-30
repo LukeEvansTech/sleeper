@@ -100,7 +100,13 @@ def test_a_raw_query_switched_off_is_listed_and_refused_by_the_form(env):
     assert "stops it running" in client.get("/ops").text
     r = client.post(
         "/wants",
-        data={"who": "Ifrit", "set": "FIN", "q": "ifrit", "rawq": "ifrit -psa", "extra": '{"raw": false}'},
+        data={
+            "who": "Ifrit",
+            "set": "FIN",
+            "q": "ifrit",
+            "rawq": "ifrit -psa",
+            "extra": '{"raw": false}',
+        },
     )
     assert "stops it running" in r.text
 
@@ -109,7 +115,14 @@ def test_explain_says_why_each_row_was_dropped(env):
     _, db, client = env
     load(
         client,
-        {"set": "CSM", "who": "AP03", "q": "chainsaw man psa 10", "match": "CSM cards", "rawq": "x", "raw": False},
+        {
+            "set": "CSM",
+            "who": "AP03",
+            "q": "chainsaw man psa 10",
+            "match": "CSM cards",
+            "rawq": "x",
+            "raw": False,
+        },
     )
     w = db.wants()[0]
     out = health.explain(w, FakeSource([AP03, AP03_JP]), set(), {})

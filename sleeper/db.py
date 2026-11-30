@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+
+from fieldkit import db as fkdb
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wants (
@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS wants (
     created TEXT NOT NULL DEFAULT (datetime('now')),
     updated TEXT NOT NULL DEFAULT (datetime('now'))
 );
-CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS listings (
     item_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -122,59 +121,17 @@ DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}
 GEM_RATES = {"FMA": 0.77, "EVA": 0.89, "CSM": 0.82, "AOT": 0.77}
 
 
-class DB:
+def migrate(c: sqlite3.Connection) -> None:
+    fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
+    # the listing's own currency (API searches only), 2026-11-06
+    fkdb.add_column(c, "listings", "cur", "TEXT NOT NULL DEFAULT ''")
+    # the slab label as read from the photo (JSON), added 2026-11-06
+    fkdb.add_column(c, "listings", "slab", "TEXT")
+
+
+class DB(fkdb.DB):
     def __init__(self, path: Path):
-        self.path = path
-        with self.tx() as c:
-            c.executescript(SCHEMA)
-            cols = {r["name"] for r in c.execute("PRAGMA table_info(listings)")}
-            if "ends" not in cols:  # auction end time, added 2026-11-05
-                c.execute("ALTER TABLE listings ADD COLUMN ends TEXT")
-            if "cur" not in cols:  # the listing's own currency (API searches only), 2026-11-06
-                c.execute("ALTER TABLE listings ADD COLUMN cur TEXT NOT NULL DEFAULT ''")
-            if "slab" not in cols:  # the slab label as read from the photo (JSON), added 2026-11-06
-                c.execute("ALTER TABLE listings ADD COLUMN slab TEXT")
-
-    @contextmanager
-    def tx(self) -> Iterator[sqlite3.Connection]:
-        c = sqlite3.connect(self.path, timeout=30)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.execute("PRAGMA foreign_keys=ON")
-        try:
-            yield c
-            c.commit()
-        except BaseException:
-            c.rollback()
-            raise
-        finally:
-            c.close()
-
-    def all(self, sql: str, *args: Any) -> list[sqlite3.Row]:
-        with self.tx() as c:
-            return c.execute(sql, args).fetchall()
-
-    def one(self, sql: str, *args: Any) -> sqlite3.Row | None:
-        with self.tx() as c:
-            return c.execute(sql, args).fetchone()
-
-    def run(self, sql: str, *args: Any) -> int:
-        with self.tx() as c:
-            cur = c.execute(sql, args)
-            return int(cur.lastrowid or 0)
-
-    # --- settings ---
-    def get(self, key: str, default: Any) -> Any:
-        row = self.one("SELECT value FROM kv WHERE key = ?", key)
-        return json.loads(row["value"]) if row else default
-
-    def put(self, key: str, value: Any) -> None:
-        self.run(
-            "INSERT INTO kv (key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            key,
-            json.dumps(value),
-        )
+        super().__init__(path, SCHEMA, migrate)
 
     def defaults(self) -> dict:
         return {**DEFAULTS, **self.get("defaults", {})}

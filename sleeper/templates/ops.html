@@ -12,6 +12,18 @@
   <div><dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} {{ v | pct }}{{ ', ' if not loop.last }}{% endfor %}</dd></div>
 </dl>
 <form method="post" action="/ops/test-alert" class="inline"><button>Send a test alert</button></form>
+{% if never or raw_off %}
+<h2>Wants that cannot match</h2>
+<table class="list">
+  <tr><th>Want</th><th>Search</th><th>Why</th></tr>
+  {% for x in never %}
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td>{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td>Kept none of {{ x.returned }} results in the last 3 sweeps, mostly for a missing required word{% if x.words %} (<code>{{ x.words }}</code>){% endif %}. <a href="/api/v1/wants/{{ x.want_id }}/explain">Explain</a></td></tr>
+  {% endfor %}
+  {% for x in raw_off %}
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td>Raw</td><td>Has a raw query, but <code>"raw": false</code> stops it running.</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
 {% if log %}
 <h2>Live log</h2>
 <pre class="log" id="log">{{ log | join('\n') }}</pre>

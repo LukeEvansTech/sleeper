@@ -203,51 +203,83 @@ def search_url(q: str, sold: bool = False) -> str:
 
 def keep(w: dict, kind: str, title: str, text: str) -> bool:
     """Does this listing (title plus the search card's full text) belong to the want?"""
+    return why_dropped(w, kind, title, text) is None
+
+
+# Why a listing was dropped, as why_dropped() names it. "words" is the one a want's own settings cause
+# most often: a required word that sellers never write.
+REASONS = {
+    "words": "a required word is missing",
+    "id": "the id pattern does not match",
+    "need": "the need pattern does not match",
+    "set": "no word naming the set",
+    "number": "another card number",
+    "stars": "another star count",
+    "language": "another language",
+    "foreign": "a foreign print",
+    "seller": "a foreign seller",
+    "autograph": "an autograph",
+    "unstarred": "no star marker",
+    "grader": "another grader",
+    "prospect": "a raw card sold as a PSA 10 prospect",
+    "grade": "not a PSA 10",
+    "graded": "a graded card on the raw search",
+}
+
+
+def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
+    w: dict, kind: str, title: str, text: str
+) -> str | None:
+    """The first rule this listing fails (a key of REASONS), or None when it belongs to the want."""
     t = title.lower()
     # A free-form query (q) drops the name check, but explicit match words still apply.
     words = (w.get("match") or ("" if "q" in w else w["who"])).lower().split()
     if any(x not in t for x in words):
-        return False
+        return "words"
     for key in ("id", "need"):
         if w.get(key) and not re.search(w[key], t, re.I):
-            return False
+            return key
     if w.get("set") in SET_HINT and not SET_HINT[w["set"]].search(t):
         if not (w.get("lang") == "japanese" and JP_UA_HINT.search(t)):
-            return False
+            return "set"
     if w.get("set") in UA_SETS and w.get("cards"):
         # A title naming a card number the want doesn't list is another card (083, not 081/082).
         seen = {n.upper() for n in TITLE_NO.findall(title)}
         listed = card_numbers(w["cards"])
         if seen and listed and not seen & listed:  # no readable numbers: no check
-            return False
+            return "number"
         one = print_of(w)
         if one:  # a single print: a bare number or a star count in the title must agree too
             bare = set(BARE_NO.findall(title)) if not seen else set()
             if bare and one[0] not in bare:
-                return False
+                return "number"
             if one[1] is not None and stated_stars(title) not in ("-", one[1]):
-                return False
+                return "stars"
     t_foreign, text_foreign = t, text
     lang = w.get("lang")
     if lang in LANG_PLACES:  # a Japanese or Chinese print: its own language is not foreign
         if any(rx.search(t) for name, rx in LANGS.items() if name != lang):
-            return False  # names another language: another print
+            return "language"  # names another language: another print
         t_foreign = LANGS[lang].sub(" ", t)
         for place in LANG_PLACES[lang]:
             text_foreign = text_foreign.replace(place, "")
-    if FOREIGN.search(t_foreign) or FOREIGN_SELLER.search(text_foreign):
-        return False
+    if FOREIGN.search(t_foreign):
+        return "foreign"
+    if FOREIGN_SELLER.search(text_foreign):
+        return "seller"
     if w.get("set") == "DBS" and re.search(r"signed|autograph|\bauto\b|sabat|schemmel|nadolny", t):
-        return False  # voice-actor autographs, not the printed Masters signature SPR
+        return "autograph"  # voice-actor autographs, not the printed Masters signature SPR
     if kind == "psa":
         if w.get("needstar") and stars(title) == "-":
-            return False
+            return "unstarred"
         if OTHER_GRADER.search(t):
-            return False  # PSA only: a CGC, BGS or "TAG 10, PSA 10 equivalent" slab
+            return "grader"  # PSA only: a CGC, BGS or "TAG 10, PSA 10 equivalent" slab
         if PSA_HOPE.search(t):
-            return False  # a raw card titled as a PSA 10 prospect, not a slab
-        return bool(re.search(r"psa ?10|psa gem", t))
-    return not GRADED.search(t) and (bool(w.get("nostar")) or stars(title) != "-")
+            return "prospect"  # a raw card titled as a PSA 10 prospect, not a slab
+        return None if re.search(r"psa ?10|psa gem", t) else "grade"
+    if GRADED.search(t):
+        return "graded"
+    return None if (bool(w.get("nostar")) or stars(title) != "-") else "unstarred"
 
 
 def money(s: str) -> float:

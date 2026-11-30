@@ -101,6 +101,15 @@ CREATE TABLE IF NOT EXISTS run_alerts (
     kind TEXT NOT NULL,
     PRIMARY KEY (run_id, item_id, kind)
 );
+CREATE TABLE IF NOT EXISTS want_runs (
+    run_id INTEGER NOT NULL,
+    want_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    returned INTEGER NOT NULL,
+    kept INTEGER NOT NULL,
+    reasons TEXT NOT NULL,
+    PRIMARY KEY (run_id, want_id, kind)
+);
 CREATE TABLE IF NOT EXISTS blocked (
     item_id TEXT PRIMARY KEY,
     reason TEXT NOT NULL,

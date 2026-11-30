@@ -22,9 +22,11 @@ COPY requirements.txt ./
 # Playwright's bundled Node driver links libatomic, which the slim base image lacks; it has to be
 # present before `playwright install` can run at all. Not version-pinned: the base image digest fixes
 # the Debian release, and a pinned point version vanishes from the mirror after a security update.
+# git: pip installs fieldkit from its tag; purged once installed.
 # hadolint ignore=DL3008
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 git \
     && pip install --no-cache-dir -r requirements.txt \
+    && apt-get purge -y git && apt-get autoremove -y \
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* \
     && chmod -R a+rX /ms-playwright

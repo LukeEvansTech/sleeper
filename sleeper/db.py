@@ -159,11 +159,15 @@ class DB(fkdb.DB):
         w["_id"], w["_enabled"] = r["id"], bool(r["enabled"])
         return w
 
-    def save_want(self, spec: dict, want_id: int | None = None, enabled: bool = True) -> int:
+    def save_want(
+        self, spec: dict, want_id: int | None = None, enabled: bool = True
+    ) -> int:
         clean = {k: v for k, v in spec.items() if not k.startswith("_")}
         body = json.dumps(clean, ensure_ascii=False)
         if want_id is None:
-            return self.run("INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled))
+            return self.run(
+                "INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled)
+            )
         old = self.one("SELECT spec FROM wants WHERE id = ?", want_id)
         if (
             old and json.loads(old["spec"]) != clean

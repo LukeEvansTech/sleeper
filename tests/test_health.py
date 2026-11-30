@@ -149,3 +149,17 @@ def test_a_search_the_want_no_longer_runs_is_not_flagged(env):
     for run_id in (1, 2, 3):
         health.record(db, run_id, wid, words)
     assert health.never_matches(db) == []  # the want has no raw query any more
+
+
+def test_changing_a_want_clears_its_tallies(env):
+    _, db, client = env
+    load(client, {"set": "CSM", "who": "AP03", "q": "chainsaw man psa 10", "match": "CSM cards"})
+    w = db.wants()[0]
+    words = [{"kind": "psa", "returned": 5, "kept": 0, "reasons": {"words": 5}}]
+    for run_id in (1, 2, 3):
+        health.record(db, run_id, w["_id"], words)
+    assert len(health.never_matches(db)) == 1
+    db.save_want(w, w["_id"])  # the same settings saved again: still flagged
+    assert len(health.never_matches(db)) == 1
+    db.save_want({k: v for k, v in w.items() if k != "match"}, w["_id"])
+    assert health.never_matches(db) == []

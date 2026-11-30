@@ -207,6 +207,11 @@ class DB:
         body = json.dumps(clean, ensure_ascii=False)
         if want_id is None:
             return self.run("INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled))
+        old = self.one("SELECT spec FROM wants WHERE id = ?", want_id)
+        if (
+            old and json.loads(old["spec"]) != clean
+        ):  # tallies from the old settings say nothing now
+            self.run("DELETE FROM want_runs WHERE want_id = ?", want_id)
         self.run(
             "UPDATE wants SET spec = ?, enabled = ?, updated = datetime('now') WHERE id = ?",
             body,

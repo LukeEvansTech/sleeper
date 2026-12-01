@@ -974,3 +974,61 @@ def test_brand_assets_and_phone_nav(env):
     # A filter that is on keeps the fold open on a phone, and says how many are on.
     on = c.get("/?show=deals&sort=price").text
     assert "1 on" in on and "document.currentScript" not in on
+
+
+# What /metrics rendered before it moved to the shared module, byte for byte.
+OLD_METRICS = (
+    "# HELP sleeper_last_success_timestamp_seconds End of the last sweep that searched "
+    "and alerted without a failure.\n# TYPE sleeper_last_success_timestamp_seconds gauge\n"
+    "sleeper_last_success_timestamp_seconds {last}\n"
+    "# TYPE sleeper_run_in_progress gauge\n"
+    "sleeper_run_in_progress {running}\n"
+    "# TYPE sleeper_live_deals gauge\n"
+    "sleeper_live_deals {live}\n"
+    "# TYPE sleeper_wants gauge\n"
+    "sleeper_wants {wants}\n"
+)
+
+
+def test_metrics_and_health_text_is_unchanged(env):
+    s, db, client = env
+    assert client.get("/health").json() == {"ok": True, "version": s.version}
+    empty = client.get("/metrics")
+    assert empty.headers["content-type"].startswith("text/plain")
+    assert empty.text == OLD_METRICS.format(last=0, running=0, live=0, wants=0)
+
+    client.post(
+        "/api/import",
+        json={"wants": [{"set": "EVA", "who": "Rei", "q": "rei", "max": {"any": 300}}]},
+    )
+    wid = db.wants()[0]["_id"]
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal, first_seen, "
+            "last_seen) VALUES ('a1', 'psa', ?, 'Rei', 100, '-', 1, '2026-11-08T12:00:00', "
+            "'2026-11-08T12:00:00')",
+            (wid,),
+        )
+        # Only the last row counts: it searched and alerted cleanly. The newer ones do not.
+        for status, searches, alerts, finished in (
+            ("success", 3, "2 sent", "2026-11-08 10:00:00"),
+            ("success", 3, "", "2026-11-08 11:00:00"),
+            ("success", 0, "", "2026-11-08 12:00:00"),
+            ("success", 3, "failed", "2026-11-08 13:00:00"),
+            ("success", 3, "1 sent, failed: x", "2026-11-08 14:00:00"),
+            ("error", 3, "", "2026-11-08 15:00:00"),
+        ):
+            c.execute(
+                "INSERT INTO runs (status, searches, alerts, finished) VALUES (?, ?, ?, ?)",
+                (status, searches, alerts, finished),
+            )
+    last = int(dt.datetime(2026, 11, 8, 11, tzinfo=dt.timezone.utc).timestamp())
+    want = OLD_METRICS.format(last=last, running=0, live=1, wants=1)
+    assert client.get("/metrics").text == want
+    assert sweep.LOCK.acquire(blocking=False)
+    try:
+        assert client.get("/metrics").text == OLD_METRICS.format(
+            last=last, running=1, live=1, wants=1
+        )
+    finally:
+        sweep.LOCK.release()

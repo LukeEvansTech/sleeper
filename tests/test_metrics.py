@@ -4,7 +4,8 @@ import datetime as dt
 
 import pytest
 from fastapi.testclient import TestClient
-from sleeper import config, sweep
+from fieldkit import runs
+from sleeper import config
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -68,10 +69,8 @@ def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined
     last = int(dt.datetime(2026, 11, 8, 11, tzinfo=dt.timezone.utc).timestamp())
     want = OLD_METRICS.format(last=last, running=0, live=1, wants=1)
     assert client.get("/metrics").text == want
-    assert sweep.LOCK.acquire(blocking=False)  # pylint: disable=consider-using-with
-    try:
+    with runs.only(db) as mine:  # a sweep holds this lock while it runs
+        assert mine
         assert client.get("/metrics").text == OLD_METRICS.format(
             last=last, running=1, live=1, wants=1
         )
-    finally:
-        sweep.LOCK.release()

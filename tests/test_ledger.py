@@ -1,0 +1,175 @@
+"""The run ledger and sweep lock: one sweep at a time, a failed read is a failed run, a restart
+that missed a sweep runs one, and the ledger never waits on the sweep's own open transaction."""
+
+# pylint: disable=redefined-outer-name,missing-function-docstring  # fixtures by name; test names say it
+import sqlite3
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+from fieldkit import runs
+from fieldkit import scheduler as fk_scheduler
+from sleeper import config, sweep
+from sleeper.db import DB
+from sleeper.web import create_app
+
+ROW = {
+    "id": "1",
+    "title": "PSA 10 Vegito BT7-118 SPR Dragon Ball Super",
+    "price": "$700.00",
+    "text": "PSA 10 Vegito BT7-118 SPR $700.00 +$5.64 delivery ",
+    "img": "https://i.ebayimg.com/images/g/1/s-l140.jpg",
+}
+
+
+class Browser:
+    """Answers each search from ``answer(call_number)``: rows, or None for a search that failed."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def search(self, url):
+        self.calls += 1
+        return [] if "LH_Sold" in url else self.answer(self.calls)
+
+    def item_photos(self, _item_id):
+        return []
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
+    s = config.load()
+    db = DB(s.db_path)
+    TestClient(create_app(s, db)).post(
+        "/api/import",
+        json={
+            "wants": [
+                {"set": "DBS", "who": "Vegito", "q": "vegito psa 10", "max": {"any": 1150}},
+                {"set": "DBS", "who": "Gogeta", "q": "gogeta psa 10", "max": {"any": 900}},
+            ]
+        },
+    )
+    return s, db
+
+
+def sweep_with(db, s, answer, **kw):
+    return sweep.run(db, s, browser=lambda: Browser(answer), **kw)
+
+
+def test_a_sweep_is_recorded_with_its_source(env):
+    s, db = env
+    run_id = sweep_with(db, s, lambda _n: [ROW])
+    row = db.one("SELECT * FROM runs WHERE id = ?", run_id)
+    assert (row["status"], row["listings"], row["trigger"]) == ("success", 1, "schedule")
+    assert row["searches"] > 0 and row["finished"]
+    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listings"]
+    assert runs.last_success(db, "status = 'success' AND searches > 0") > 0
+
+
+def test_every_search_failing_is_a_failed_run_not_an_empty_success(
+    env,
+):
+    s, db = env
+    run_id = sweep_with(db, s, lambda _n: None)
+    row = db.one("SELECT * FROM runs WHERE id = ?", run_id)
+    assert row["status"] == "failed" and row["listings"] == 0
+    assert runs.coverage(db, run_id) == ["eBay: FAILED (every search failed)"]
+    assert runs.last_success(db, "status = 'success' AND searches > 0") == 0
+
+
+def test_some_searches_failing_stays_a_success_but_says_it_was_cut_short(
+    env,
+):
+    s, db = env
+    run_id = sweep_with(db, s, lambda n: [ROW] if n == 1 else None)
+    row = db.one("SELECT status, failed FROM runs WHERE id = ?", run_id)
+    assert row["status"] == "success" and row["failed"] != "[]"
+    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listings, cut short"]
+
+
+def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):
+    s, db = env
+
+    def boom(*_a, **_k):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(sweep, "rate", boom)
+    run_id = sweep_with(db, s, lambda _n: [ROW])
+    row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
+    assert row["status"] == "error" and row["error"] == "RuntimeError: disk on fire"
+
+
+def test_two_sweeps_cannot_overlap_and_a_cut_off_one_is_marked_interrupted(
+    env,
+):
+    s, db = env
+    stale = db.run("INSERT INTO runs (status) VALUES ('running')")
+    inside, release = threading.Event(), threading.Event()
+    refused = []
+
+    def answer(_n):
+        inside.set()
+        assert release.wait(10)
+        return [ROW]
+
+    first = threading.Thread(target=sweep_with, args=(db, s, answer))
+    first.start()
+    try:
+        assert inside.wait(10)
+        refused.append(sweep_with(db, s, lambda _n: [ROW]))  # another thread, same process
+        refused.append(sweep.run(DB(s.db_path), s, browser=lambda: Browser(lambda _n: [ROW])))
+        assert runs.busy(db)
+    finally:
+        release.set()
+        first.join(30)
+    assert refused == [0, 0] and not runs.busy(db)
+    assert db.one("SELECT status FROM runs WHERE id = ?", stale)["status"] == "interrupted"
+    assert db.one("SELECT count(*) AS n FROM runs WHERE status = 'success'")["n"] == 1
+
+
+def test_a_restart_after_a_missed_sweep_runs_one(env, monkeypatch):
+    s, db = env
+    started = []
+    monkeypatch.setattr(fk_scheduler, "start", lambda *a, **k: None)
+    monkeypatch.setattr(
+        sweep, "run", lambda *a, **k: started.append(k["trigger"]) or threading.Event().set()
+    )
+
+    def boot():
+        create_app(s, db, start_scheduler=True)
+        for t in threading.enumerate():
+            if t.name != "MainThread" and t.daemon and t.is_alive():
+                t.join(5)
+
+    db.run("INSERT INTO runs (started, status) VALUES ('2000-01-01 00:00:00', 'success')")
+    boot()
+    assert started == ["catch-up"]
+    # a sweep that has just started needs no catching up, and a cut-off one does not count
+    db.run("INSERT INTO runs (status) VALUES ('success')")
+    boot()
+    assert started == ["catch-up"]
+
+
+def test_the_ledger_never_writes_while_the_sweeps_own_transaction_is_open(env, monkeypatch):
+    """A second connection writing under an open write transaction waits on it; with a short busy
+    timeout that is an immediate "database is locked", which would turn the run into an error."""
+    s, db = env
+    real = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, **{**k, "timeout": 0.3}))
+    # the control: this is what the failure looks like
+    with db.tx() as c:
+        c.execute("INSERT INTO kv (key, value) VALUES ('held', '1')")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            runs.start(db)
+    run_id = sweep_with(db, s, lambda _n: [ROW])
+    row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
+    assert (row["status"], row["error"]) == ("success", None)

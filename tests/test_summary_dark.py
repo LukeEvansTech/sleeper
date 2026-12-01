@@ -10,8 +10,6 @@ from jinja2 import Environment, FileSystemLoader
 
 TEMPLATES = Path(__file__).parent.parent / "sleeper" / "templates"
 RATINGS = ("great", "good", "fair", "high", "unknown")
-# a colour set inline: a hex value after color/background/border (shorthand or longhand)
-INLINE_COLOUR = re.compile(r"(?:color|background|border[a-z-]*)\s*:[^;]*#[0-9a-fA-F]{3,8}")
 
 
 def card(n: int, rating: str, auction: bool) -> dict:
@@ -56,23 +54,40 @@ def render() -> str:
     return page
 
 
+def prop(name: str) -> str:
+    """The property family a declaration sets: color, background or border."""
+    name = name.strip().lower()
+    return "background" if name.startswith("background") else name.split("-")[0]
+
+
 class Inline(HTMLParser):
-    """Collects the classes of every element that sets a colour inline."""
+    """Collects the classes and the colour properties of every element that sets a colour inline."""
 
     def __init__(self):
         super().__init__()
-        self.coloured: list[tuple[str, set[str]]] = []
+        self.coloured: list[tuple[str, set[str], set[str]]] = []
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if INLINE_COLOUR.search(a.get("style") or ""):
-            self.coloured.append((tag, set((a.get("class") or "").split())))
+        props = set()
+        for decl in (a.get("style") or "").split(";"):
+            name, _, value = decl.partition(":")
+            if re.search(r"#[0-9a-fA-F]{3,8}", value):
+                props.add(prop(name))
+        if props:
+            self.coloured.append((tag, set((a.get("class") or "").split()), props))
 
 
-def dark_classes(page: str) -> set[str]:
+def dark_rules(page: str) -> dict[str, list[tuple[str, str]]]:
+    """class -> its dark declarations as (property family, declaration text)."""
     media = page.split("@media (prefers-color-scheme: dark)", 1)[1].split("</style>")[0]
     media = media.split("/* Outlook")[0]
-    return set(re.findall(r"\.(sx-[a-z]+)", media))
+    rules: dict[str, list[tuple[str, str]]] = {}
+    for selectors, body in re.findall(r"(\.sx-[^{]*)\{([^}]*)\}", media):
+        decls = [(prop(d.split(":")[0]), d.strip()) for d in body.split(";") if ":" in d]
+        for cls in re.findall(r"\.(sx-[a-z]+)", selectors):
+            rules.setdefault(cls, []).extend(decls)
+    return rules
 
 
 def test_dark_meta_tags():
@@ -81,21 +96,26 @@ def test_dark_meta_tags():
     assert '<meta name="supported-color-schemes" content="light dark">' in page
 
 
-def test_every_inline_colour_has_a_dark_rule():
+def test_every_inline_colour_property_has_a_dark_override():
     page = render()
-    dark = dark_classes(page)
+    rules = dark_rules(page)
     parser = Inline()
     parser.feed(page)
     assert len(parser.coloured) > 20
-    bare = [(tag, cls) for tag, cls in parser.coloured if not cls & dark]
-    assert not bare
+    missing = [
+        (tag, sorted(cls), p)
+        for tag, cls, props in parser.coloured
+        for p in sorted(props)
+        if not any(d[0] == p for c in cls for d in rules.get(c, []))
+    ]
+    assert not missing
     for rating in RATINGS:  # each rating's colour class has its own dark rule
-        assert f"sx-{rating}" in dark
+        assert f"sx-{rating}" in rules
 
 
-def test_dark_rules_are_important():
-    # inline styles beat a style block unless the rule says !important
-    page = render()
-    media = page.split("@media (prefers-color-scheme: dark)", 1)[1].split("</style>")[0]
-    rules = re.findall(r"\.sx-[^{]*\{([^}]*)\}", media.split("/* Outlook")[0])
-    assert rules and all("!important" in r for r in rules)
+def test_every_dark_declaration_is_important():
+    # inline styles beat a style block unless the declaration says !important
+    rules = dark_rules(render())
+    assert rules
+    plain = [(c, d) for c, decls in rules.items() for _, d in decls if "!important" not in d]
+    assert not plain

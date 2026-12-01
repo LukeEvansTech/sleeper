@@ -7,14 +7,13 @@ inline attachment so it shows in clients that block remote images (Outlook does 
 from __future__ import annotations
 
 import datetime as dt
-import fcntl
 import json
 import logging
 import re
 import threading
-import time
 
 from fieldkit import images, mail
+from fieldkit import runs as ledger
 
 from . import sweep
 from .config import Settings
@@ -164,25 +163,8 @@ def web_img(r: dict) -> str:
 
 def _settled(db: DB, s: Settings, wait: float = 3600) -> dict | None:
     """gather() once no sweep is running, in this server or a CLI one; None after ``wait``."""
-    deadline = time.monotonic() + wait
-    if not sweep.LOCK.acquire(timeout=wait):  # pylint: disable=consider-using-with
-        return None
-    try:
-        with open(s.data_dir / "sweep.lock", "w", encoding="utf-8") as f:
-            while True:
-                try:
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError:
-                    if time.monotonic() > deadline:
-                        return None
-                    time.sleep(5)
-            try:
-                return gather(db, s)
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
-    finally:
-        sweep.LOCK.release()
+    with ledger.only(db, wait=wait) as mine:
+        return gather(db, s) if mine else None
 
 
 def run(db: DB, s: Settings, render) -> str:

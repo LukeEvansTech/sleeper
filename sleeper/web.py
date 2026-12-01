@@ -18,6 +18,8 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fieldkit import metrics, notify
+from fieldkit import runs as ledger
+from fieldkit import scheduler
 
 from . import api, export, match, photos, summary, sweep, value
 from .config import Settings
@@ -186,7 +188,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return tpl.TemplateResponse(request, name, ctx)
 
     def start_sweep(trigger: str, want_ids: list[int] | None = None) -> bool:
-        if sweep.LOCK.locked():
+        if ledger.busy(db):
             return False
         progress.clear()
 
@@ -232,9 +234,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return html, "\n".join(lines)
 
     if start_scheduler:
-        from fieldkit import scheduler
-
         scheduler.start(s.schedule, s.timezone, lambda: start_sweep("schedule"))
+        # a restart just before or during a sweep would otherwise cost it until the next time
+        if scheduler.missed(s.schedule, s.timezone, ledger.last_started(db)):
+            start_sweep("catch-up")
         if s.summary_on:
             scheduler.start(
                 s.summary_schedule,
@@ -377,7 +380,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         )
         wants = db.one("SELECT count(*) AS n FROM wants WHERE enabled = 1")
         return {
-            "run_in_progress": int(sweep.LOCK.locked()),
+            "run_in_progress": int(ledger.busy(db)),
             "live_deals": live["n"] if live else 0,
             "wants": wants["n"] if wants else 0,
         }
@@ -488,7 +491,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             show=show,
             cur_want=cur_want,
             last=last,
-            running=sweep.LOCK.locked(),
+            running=ledger.busy(db),
         )
 
     def ended_rows() -> dict:
@@ -777,13 +780,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.get("/ops", response_class=HTMLResponse)
     def ops(request: Request):
         runs = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 50")
-        from fieldkit import scheduler
-
         return page(
             request,
             "ops.html",
             runs=runs,
-            running=sweep.LOCK.locked(),
+            running=ledger.busy(db),
             log=list(progress),
             schedule=s.schedule,
             next_at=scheduler.next_time(s.schedule, s.timezone),
@@ -797,8 +798,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/summary", response_class=HTMLResponse)
     def summary_page(request: Request):
-        from fieldkit import scheduler
-
         g = summary.gather(db, s)
         return page(
             request,

@@ -7,14 +7,13 @@ on the next sweep instead of being lost.
 from __future__ import annotations
 
 import datetime as dt
-import fcntl
 import json
 import logging
 import re
-import threading
+import time
 from typing import Any, Callable, Protocol
 
-from fieldkit import notify
+from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
 from . import health, match, outcomes, photos, slab, value
@@ -37,8 +36,8 @@ class Source(Protocol):
 
 
 log = logging.getLogger(__name__)
-LOCK = threading.Lock()
 ITEM_PAGES_PER_RUN = 25
+SOURCE = "eBay"  # the one source a sweep reads, as the run ledger names it
 
 
 def _sold_date(text: str, today: str) -> str:
@@ -864,26 +863,31 @@ def run(
     browser: Callable[[], Source] | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> int:
-    """Run one sweep; returns the run id. Refuses (returns 0) while another sweep is running."""
-    if not LOCK.acquire(blocking=False):  # pylint: disable=consider-using-with
-        return 0
-    # The thread lock covers the server; the file lock also stops a CLI sweep overlapping it.
-    lock_path = s.data_dir / "sweep.lock"
-    try:
-        lock_file = open(lock_path, "w", encoding="utf-8")  # pylint: disable=consider-using-with
-    except OSError:
-        LOCK.release()
-        raise
-    try:
-        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        lock_file.close()
-        LOCK.release()
-        return 0
+    """Run one sweep; returns the run id. Refuses (returns 0) while another sweep is running.
+
+    The lock is a file beside the database, so it also stops a CLI sweep overlapping the server's;
+    holding it marks a sweep that a restart cut off as interrupted."""
+    with runs.only(db) as mine:
+        if not mine:
+            return 0
+        return _sweep(db, s, trigger, only, notify_on, want_ids, browser, progress)
+
+
+def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db: DB,
+    s: Settings,
+    trigger: str,
+    only: str,
+    notify_on: bool,
+    want_ids: list[int] | None,
+    browser: Callable[[], Source] | None,
+    progress: Callable[[str], None] | None,
+) -> int:
     run_id = 0
+    began = time.monotonic()
     say = progress or (lambda m: log.info("%s", m))
     try:
-        run_id = db.run("INSERT INTO runs (trigger) VALUES (?)", trigger)
+        run_id = runs.start(db, trigger)
         wants = db.wants(enabled_only=True)
         if only:
             subs = [o.strip().lower() for o in only.split(",") if o.strip()]
@@ -941,29 +945,37 @@ def run(
         else:
             sent, status = 0, "off for this run"
         all_failed = n == len(failed)  # also true when nothing was searched at all
+        # The sweep's own counts first: a crash before finish then reads as interrupted.
         db.run(
-            "UPDATE runs SET finished = datetime('now'), status = ?, searches = ?, failed = ?, "
-            "listings = ?, deals = ?, new_deals = ?, alerts = ? WHERE id = ?",
-            "failed" if all_failed else "success",
+            "UPDATE runs SET searches = ?, failed = ?, deals = ?, new_deals = ? WHERE id = ?",
             n,
             json.dumps(failed),
-            len(uniq),
             deals,
             sent,
-            status,
             run_id,
         )
+        if all_failed:
+            runs.source(
+                db,
+                run_id,
+                SOURCE,
+                error="nothing searched" if n == 0 else "every search failed",
+                seconds=time.monotonic() - began,
+            )
+        else:
+            runs.source(
+                db,
+                run_id,
+                SOURCE,
+                count=len(uniq),
+                seconds=time.monotonic() - began,
+                partial=bool(failed),
+            )
+        runs.finish(db, run_id, status="failed" if all_failed else "success", alerts=status)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
     except Exception as e:
         log.exception("sweep failed")
         if not run_id:
             raise
-        db.run(
-            "UPDATE runs SET finished = datetime('now'), status = 'error', error = ? WHERE id = ?",
-            f"{type(e).__name__}: {e}"[:500],
-            run_id,
-        )
-    finally:
-        lock_file.close()
-        LOCK.release()
+        runs.finish(db, run_id, status="error", error=f"{type(e).__name__}: {e}"[:500])
     return run_id

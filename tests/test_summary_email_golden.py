@@ -10,6 +10,7 @@ import io
 import json
 import os
 import smtplib
+import subprocess
 import urllib.error
 import urllib.request
 from email import message_from_bytes, policy
@@ -180,7 +181,9 @@ def test_the_email_a_person_receives_is_unchanged(run):
     got["fetched"] = fetched
     got["smtp"] = json.loads(json.dumps(got["smtp"]))
     if os.environ.get("UPDATE_GOLDEN"):
-        GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        GOLDEN.write_text(json.dumps(got, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        # the repo's JSON linter is prettier: a regeneration must not undo its layout
+        subprocess.run(["npx", "--yes", "prettier@3", "--write", str(GOLDEN)], check=True)
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 

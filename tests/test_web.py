@@ -1025,7 +1025,7 @@ def test_metrics_and_health_text_is_unchanged(env):
     last = int(dt.datetime(2026, 11, 8, 11, tzinfo=dt.timezone.utc).timestamp())
     want = OLD_METRICS.format(last=last, running=0, live=1, wants=1)
     assert client.get("/metrics").text == want
-    assert sweep.LOCK.acquire(blocking=False)
+    assert sweep.LOCK.acquire(blocking=False)  # pylint: disable=consider-using-with
     try:
         assert client.get("/metrics").text == OLD_METRICS.format(
             last=last, running=1, live=1, wants=1

@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from fieldkit import db as fkdb
+from fieldkit import llm_cache
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wants (
@@ -131,7 +132,7 @@ def migrate(c: sqlite3.Connection) -> None:
 
 class DB(fkdb.DB):
     def __init__(self, path: Path):
-        super().__init__(path, SCHEMA, migrate)
+        super().__init__(path, SCHEMA + llm_cache.SCHEMA, migrate)
 
     def defaults(self) -> dict:
         return {**DEFAULTS, **self.get("defaults", {})}

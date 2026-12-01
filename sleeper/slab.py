@@ -8,12 +8,12 @@ label instead.
 
 from __future__ import annotations
 
-import base64
-import json
 import logging
-import re
-import urllib.request
 from pathlib import Path
+
+from fieldkit import images, llm_cache
+from fieldkit.db import DB
+from fieldkit.llm import LLM
 
 log = logging.getLogger(__name__)
 
@@ -54,26 +54,28 @@ legible."""
 CARD_LANGS = {"ENGLISH", "JAPANESE", "CHINESE", "KOREAN", "OTHER", "NONE"}
 
 
-def read(url: str, key: str, model: str, photo: Path, timeout: int = 90) -> dict | None:
-    """{'grader', 'grade', 'sure'} from the photo, or None when the model gave no usable answer."""
-    text = ask(url, key, model, photo, PROMPT, timeout)
-    return parse(text) if text is not None else None
-
-
-def read_card_lang(url: str, key: str, model: str, photo: Path, timeout: int = 90) -> dict | None:
-    """{'card_lang', 'sure'} for a raw card's printed language, or None with no usable answer."""
-    text = ask(url, key, model, photo, CARD_PROMPT, timeout)
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        return None
+def _ask(llm: LLM, db: DB, photo: Path, prompt: str, ok) -> dict | None:
+    """The model's JSON answer about the photo (stored per photo and prompt), or None when the
+    photo is no image, the call failed, or the answer lacks what the caller needs."""
     try:
-        v = json.loads(m.group(0))
-    except json.JSONDecodeError:
+        jpeg = images.as_jpeg(photo.read_bytes(), quality=90)
+    except OSError:  # a missing or unreadable file
+        jpeg = None
+    if jpeg is None:
+        photo.unlink(missing_ok=True)  # so the next sweep downloads it again
         return None
-    lang = str(v.get("lang") or "").strip().upper() if isinstance(v, dict) else ""
-    if lang not in CARD_LANGS:
-        return None
-    return {"card_lang": lang, "sure": v.get("sure") is True}
+    return llm_cache.ask(db, llm, prompt, [jpeg], max_tokens=200, ok=ok)
+
+
+def read(llm: LLM, db: DB, photo: Path) -> dict | None:
+    """{'grader', 'grade', 'sure'} from the photo, or None when the model gave no usable answer."""
+    return parse(_ask(llm, db, photo, PROMPT, lambda v: _grader(v) in GRADERS))
+
+
+def read_card_lang(llm: LLM, db: DB, photo: Path) -> dict | None:
+    """{'card_lang', 'sure'} for a raw card's printed language, or None with no usable answer."""
+    v = _ask(llm, db, photo, CARD_PROMPT, lambda v: _lang(v) in CARD_LANGS)
+    return {"card_lang": _lang(v), "sure": v.get("sure") is True} if v else None
 
 
 def card_wrong(v: dict | None, lang: str | None = None) -> str:
@@ -85,78 +87,22 @@ def card_wrong(v: dict | None, lang: str | None = None) -> str:
     return ""
 
 
-def ask(url: str, key: str, model: str, photo: Path, prompt: str, timeout: int = 90) -> str | None:
-    """The model's text answer about the photo, or None when the call failed."""
-    jpeg = as_jpeg(photo)
-    if jpeg is None:
-        return None
-    data = base64.b64encode(jpeg).decode()
-    body = json.dumps(
-        {
-            "model": model,
-            "max_tokens": 200,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": f"data:image/jpeg;base64,{data}"},
-                        },
-                    ],
-                }
-            ],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        f"{url}/chat/completions",
-        data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - configured endpoint
-            return json.loads(r.read())["choices"][0]["message"]["content"] or ""
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        log.warning("vision read failed: %s", type(e).__name__)
-        return None
+def _grader(v: dict) -> str:
+    return str(v.get("grader", "")).upper()
 
 
-def as_jpeg(photo: Path) -> bytes | None:
-    """The photo as JPEG bytes: eBay may serve PNG or WebP under a .jpg name, and the model
-    refuses an image whose bytes do not match its declared type."""
-    import cv2
-    import numpy as np
-
-    out = None
-    try:
-        img = cv2.imdecode(np.frombuffer(photo.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-        if img is not None:
-            ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
-            out = buf.tobytes() if ok else None
-    except (cv2.error, OSError):  # an empty or truncated download
-        out = None
-    if out is None:
-        photo.unlink(missing_ok=True)  # so the next sweep downloads it again
-    return out
+def _lang(v: dict) -> str:
+    return str(v.get("lang") or "").strip().upper()
 
 
-def parse(text: str) -> dict | None:
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
+def parse(v: dict | None) -> dict | None:
+    """The slab read in a model's JSON answer, or None when it names no known grader."""
+    if not v or _grader(v) not in GRADERS:
         return None
-    try:
-        v = json.loads(m.group(0))
-    except json.JSONDecodeError:
-        return None
-    grader = str(v.get("grader", "")).upper() if isinstance(v, dict) else ""
-    if grader not in GRADERS:
-        return None
-    lang = str(v.get("lang") or "").strip().upper()
     return {
-        "grader": grader,
+        "grader": _grader(v),
         "grade": str(v.get("grade") or "").strip(),
-        "lang": lang if lang in LANGS else "",
+        "lang": _lang(v) if _lang(v) in LANGS else "",
         "sure": v.get("sure") is True,
     }
 

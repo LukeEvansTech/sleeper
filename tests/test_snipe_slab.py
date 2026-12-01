@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from fieldkit.llm import parse_json
 from sleeper import config, match, slab, sweep, web
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -52,46 +53,43 @@ def test_titles_naming_another_grader_are_not_psa_10():
     assert not match.keep(w, "psa", "Vivi Ornitier #0570 CGC 9 not PSA 10", "")
 
 
+def _parse(text):
+    return slab.parse(parse_json(text))
+
+
 def test_slab_reads_rule_out_other_graders_and_lower_grades():
+    assert slab.wrong(_parse('{"grader": "CGC", "grade": "9", "sure": true}')) == "slab is CGC 9"
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "9", "sure": true}')) == "slab is PSA 9"
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "10", "sure": true}')) == ""
+    assert slab.wrong(_parse('{"grader": "CGC", "grade": "9", "sure": false}')) == ""
     assert (
-        slab.wrong(slab.parse('{"grader": "CGC", "grade": "9", "sure": true}')) == "slab is CGC 9"
-    )
-    assert (
-        slab.wrong(slab.parse('{"grader": "PSA", "grade": "9", "sure": true}')) == "slab is PSA 9"
-    )
-    assert slab.wrong(slab.parse('{"grader": "PSA", "grade": "10", "sure": true}')) == ""
-    assert slab.wrong(slab.parse('{"grader": "CGC", "grade": "9", "sure": false}')) == ""
-    assert (
-        slab.wrong(slab.parse('{"grader": "NONE", "grade": "", "sure": true}'))
+        slab.wrong(_parse('{"grader": "NONE", "grade": "", "sure": true}'))
         == "no slab in the photo"
     )
-    assert slab.wrong(slab.parse('{"grader": "NONE", "grade": "", "sure": false}')) == ""
-    assert slab.wrong(slab.parse('{"grader": "PSA", "grade": "10.00", "sure": true}')) == ""
-    assert slab.wrong(slab.parse('{"grader": "PSA", "grade": "unreadable", "sure": true}')) == ""
-    assert slab.parse("no idea") is None
+    assert slab.wrong(_parse('{"grader": "NONE", "grade": "", "sure": false}')) == ""
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "10.00", "sure": true}')) == ""
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "unreadable", "sure": true}')) == ""
+    assert _parse("no idea") is None
 
 
 def test_slab_labels_naming_another_language_rule_out_the_listing():
-    jp = slab.parse('{"grader": "PSA", "grade": "10", "lang": "JAPANESE", "sure": true}')
+    jp = _parse('{"grader": "PSA", "grade": "10", "lang": "JAPANESE", "sure": true}')
     assert slab.wrong(jp) == "slab says Japanese"  # an English want: the label reads BT/FMA JP
     assert slab.wrong(jp, "japanese") == ""
-    cn = slab.parse('{"grader": "PSA", "grade": "10", "lang": "chinese", "sure": true}')
+    cn = _parse('{"grader": "PSA", "grade": "10", "lang": "chinese", "sure": true}')
     assert slab.wrong(cn, "chinese") == ""
     assert slab.wrong(cn, "japanese") == "slab says Chinese"
-    plain = slab.parse('{"grader": "PSA", "grade": "10", "lang": "", "sure": true}')
+    plain = _parse('{"grader": "PSA", "grade": "10", "lang": "", "sure": true}')
     assert slab.wrong(plain, "japanese") == ""  # no language on the label: inconclusive
-    assert slab.wrong(
-        slab.parse('{"grader": "PSA", "grade": "", "lang": "KOREAN", "sure": true}')
-    ) == ("slab says Korean")
-    assert (
-        slab.parse('{"grader": "PSA", "grade": "10", "lang": "klingon", "sure": true}')["lang"]
-        == ""
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "", "lang": "KOREAN", "sure": true}')) == (
+        "slab says Korean"
     )
-    other = slab.parse('{"grader": "PSA", "grade": "10", "lang": "OTHER", "sure": true}')
+    assert _parse('{"grader": "PSA", "grade": "10", "lang": "klingon", "sure": true}')["lang"] == ""
+    other = _parse('{"grader": "PSA", "grade": "10", "lang": "OTHER", "sure": true}')
     assert slab.wrong(other) == ""  # what the model said of English Final Fantasy MTG labels
     cached = {"grader": "PSA", "grade": "10", "lang": "OTHER", "sure": True}  # stored, never parsed
     assert slab.wrong(cached) == ""  # 15 English slabs blocked on 2026-11-17 by a re-check
-    unsure = slab.parse('{"grader": "PSA", "grade": "10", "lang": "JAPANESE", "sure": false}')
+    unsure = _parse('{"grader": "PSA", "grade": "10", "lang": "JAPANESE", "sure": false}')
     assert slab.wrong(unsure) == ""
 
 
@@ -103,7 +101,7 @@ def test_a_cgc_slab_titled_psa_10_is_dropped(env, monkeypatch):
         dest.write_bytes(b"x" * 2000)
         return dest
 
-    def read(_url, _key, _model, photo):  # listing 111's slab is a CGC 9
+    def read(_llm, _db, photo):  # listing 111's slab is a CGC 9
         if photo.name.startswith("111"):
             return {"grader": "CGC", "grade": "9", "sure": True}
         return {"grader": "PSA", "grade": "10", "sure": True}
@@ -129,7 +127,7 @@ def test_a_japanese_slab_for_an_english_want_is_dropped(env, monkeypatch):
 
     asked = []
 
-    def read(_url, _key, _model, photo):  # listing 111's label reads "... JP"
+    def read(_llm, _db, photo):  # listing 111's label reads "... JP"
         asked.append(photo.name)
         lang = "JAPANESE" if photo.name.startswith("111") else ""
         return {"grader": "PSA", "grade": "10", "lang": lang, "sure": True}
@@ -150,20 +148,6 @@ def test_a_japanese_slab_for_an_english_want_is_dropped(env, monkeypatch):
     assert len(asked) == 2  # read once more, not every sweep
 
 
-def test_photos_go_to_the_model_as_jpeg(tmp_path):
-    import cv2
-    import numpy as np
-
-    png = tmp_path / "photo.jpg"  # PNG bytes under a .jpg name, as eBay sometimes serves
-    cv2.imwrite(str(tmp_path / "x.png"), np.zeros((20, 20, 3), np.uint8))
-    png.write_bytes((tmp_path / "x.png").read_bytes())
-    assert slab.as_jpeg(png)[:3] == b"\xff\xd8\xff"
-    junk = tmp_path / "junk.jpg"
-    junk.write_bytes(b"not an image")
-    assert slab.as_jpeg(junk) is None
-    assert not junk.exists()  # evicted, so the next sweep downloads it again
-
-
 def test_slab_reads_rotate_failures_and_hold_unread_deals(env, monkeypatch):
     s, db, _ = env
     s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
@@ -175,7 +159,7 @@ def test_slab_reads_rotate_failures_and_hold_unread_deals(env, monkeypatch):
 
     asked = []
     monkeypatch.setattr(sweep.photos, "download", download)
-    monkeypatch.setattr(sweep.slab, "read", lambda *a: asked.append(a[3].name))  # always fails
+    monkeypatch.setattr(sweep.slab, "read", lambda *a: asked.append(a[2].name))  # always fails
     db.run("UPDATE listings SET art = NULL, deal = 1")
     run_id = db.one("SELECT max(id) AS n FROM runs")["n"]
     sweep.slab_check(db, s, run_id)
@@ -227,7 +211,7 @@ def test_a_bare_gallery_scan_is_checked_against_the_main_photo(env, monkeypatch)
         dest.write_bytes(b"x" * 2000)
         return dest
 
-    def read(_url, _key, _model, photo):  # the gallery scan is bare, the main photo a slab
+    def read(_llm, _db, photo):  # the gallery scan is bare, the main photo a slab
         if "_" in photo.stem:
             return {"grader": "NONE", "grade": "", "lang": "", "sure": True}
         return {"grader": "PSA", "grade": "10", "lang": "", "sure": True}
@@ -268,7 +252,7 @@ def test_a_cached_gallery_no_slab_read_checks_the_main_photo(env, monkeypatch):
 
     seen = []
 
-    def read(_url, _key, _model, photo):  # both photos of 111 are bare: a raw card
+    def read(_llm, _db, photo):  # both photos of 111 are bare: a raw card
         seen.append(photo.name)
         return {"grader": "NONE", "grade": "", "lang": "", "sure": True}
 
@@ -334,7 +318,7 @@ def test_a_pending_check_goes_straight_to_the_main_photo(env, monkeypatch):
     s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
     seen = []
 
-    def read(_url, _key, _model, photo):
+    def read(_llm, _db, photo):
         seen.append(photo.name)
         return {"grader": "PSA", "grade": "10", "lang": "", "sure": True}
 

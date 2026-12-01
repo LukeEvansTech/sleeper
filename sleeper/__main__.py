@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
 
     if a.cmd == "serve":
         import uvicorn

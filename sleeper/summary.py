@@ -144,10 +144,10 @@ def send(s: Settings, g: dict, render) -> str:
         misses = 0 if photos.add(r["img"], _thumb(r["img"])) else misses + 1
     html, text = render(g, lambda r: photos.src(r["img"]))
     return mail.send(
-        s.smtp_host,
-        s.smtp_port,
-        s.mail_from,
-        s.summary_to,
+        s.common.smtp_host,
+        s.common.smtp_port,
+        s.common.mail_from,
+        s.common.mail_to,
         subject(g),
         html,
         text,

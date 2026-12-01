@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("APPRISE_URLS", URLS)
     monkeypatch.setenv("SLEEPER_ALERT_INDIVIDUAL", "1")
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     sent: list[tuple[tuple, dict]] = []
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
     return s, db, TestClient(create_app(s, db)), sent

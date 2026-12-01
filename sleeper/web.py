@@ -138,7 +138,7 @@ def gixen_link(item_id: str, bid: float | None) -> str:
 
 
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
-    db = db or DB(s.db_path)
+    db = db or DB(s.common.db_path)
     app = FastAPI(title="sleeper", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -161,19 +161,19 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["gixen_link"] = gixen_link
     tpl.env.globals["caution"] = match.caution
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
-    tpl.env.globals["version"] = s.version
+    tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
 
     def when(iso: str) -> str:
         """An auction end in the app's timezone: '14:05 today', 'Fri 09:10'."""
-        at = dt.datetime.fromisoformat(iso).astimezone(ZoneInfo(s.timezone))
-        today = dt.datetime.now(ZoneInfo(s.timezone)).date()
+        at = dt.datetime.fromisoformat(iso).astimezone(ZoneInfo(s.common.timezone))
+        today = dt.datetime.now(ZoneInfo(s.common.timezone)).date()
         if at.date() == today:
             return f"{at:%H:%M} today"
         return f"{at:%a %H:%M}" if (at.date() - today).days < 6 else f"{at:%a %-d %b %H:%M}"
 
     tpl.env.filters["when"] = when
-    tpl.env.filters["day"] = lambda at: f"{at.astimezone(ZoneInfo(s.timezone)):%A %-d %B}"
+    tpl.env.filters["day"] = lambda at: f"{at.astimezone(ZoneInfo(s.common.timezone)):%A %-d %B}"
     progress: list[str] = []
 
     def art_choices(w: dict) -> list[dict]:
@@ -207,7 +207,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         """The summary email as (html, plain text)."""
         title = summary.subject(g)
         html = tpl.get_template("summary_email.html").render(
-            g=g, img=img, link=s.link, cap=summary.MAX_CARDS, title=title
+            g=g, img=img, link=s.common.link, cap=summary.MAX_CARDS, title=title
         )
         lines = [title, ""]
         for head, rows in (
@@ -221,27 +221,29 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                     lines.append(
                         f"- {r['want']['who']}: {money(r['v'].total)} {r['v'].rating}"
                         f"{', max bid ' + bid(r['v'].snipe) if r['auction'] and r['v'].snipe else ''} "
-                        f"{s.link('/deal/' + r['item_id'] + '/' + r['kind'])}"
+                        f"{s.common.link('/deal/' + r['item_id'] + '/' + r['kind'])}"
                     )
                 lines.append("")
-        lines.append(f"{g['live']} deals live. All deals: {s.link('/')}")
+        lines.append(f"{g['live']} deals live. All deals: {s.common.link('/')}")
         if g["runs"] == 0:
             lines.append("No sweeps ran since the last summary.")
         elif g["bad_runs"]:
-            lines.append(f"{g['bad_runs']} of {g['runs']} sweeps had a problem: {s.link('/ops')}")
+            lines.append(
+                f"{g['bad_runs']} of {g['runs']} sweeps had a problem: {s.common.link('/ops')}"
+            )
         if g["failed_searches"]:
             lines.append(f"{g['failed_searches']} of {g['searches']:,} searches failed.")
         return html, "\n".join(lines)
 
     if start_scheduler:
-        scheduler.start(s.schedule, s.timezone, lambda: start_sweep("schedule"))
+        scheduler.start(s.schedule, s.common.timezone, lambda: start_sweep("schedule"))
         # a restart just before or during a sweep would otherwise cost it until the next time
-        if scheduler.missed(s.schedule, s.timezone, ledger.last_started(db)):
+        if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start_sweep("catch-up")
-        if s.summary_on:
+        if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,
-                s.timezone,
+                s.common.timezone,
                 lambda: summary.run(db, s, render_summary),
                 name="summary email",
             )
@@ -388,7 +390,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     metrics.mount(
         app,
         "sleeper",
-        s.version,
+        s.common.version,
         last_success,
         gauges,
         what="End of the last sweep that searched and alerted without a failure.",
@@ -787,9 +789,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             running=ledger.busy(db),
             log=list(progress),
             schedule=s.schedule,
-            next_at=scheduler.next_time(s.schedule, s.timezone),
-            channels=len([u for u in s.apprise_urls.split(",") if u.strip()]),
-            public_url=s.public_url,
+            next_at=scheduler.next_time(s.schedule, s.common.timezone),
+            channels=len([u for u in s.common.apprise_urls.split(",") if u.strip()]),
+            public_url=s.common.public_url,
             defaults=db.defaults(),
             gem_rates=db.gem_rates(),
             never=never_matches(db),
@@ -804,11 +806,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "summary.html",
             g=g,
             img=lambda r: ebay_img(r["img"], 225),
-            link=s.link,
+            link=s.common.link,
             cap=summary.MAX_CARDS,
-            mail_on=s.summary_on,
-            to=s.summary_to,
-            next_at=scheduler.next_time(s.summary_schedule, s.timezone),
+            mail_on=s.common.mail_on,
+            to=s.common.mail_to,
+            next_at=scheduler.next_time(s.summary_schedule, s.common.timezone),
             last_result=db.get("summary_last_result", ""),
         )
 
@@ -821,7 +823,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.post("/summary/send")
     def summary_send():
-        if not s.summary_on:
+        if not s.common.mail_on:
             raise HTTPException(409, "the summary email is not configured")
         summary.run(db, s, render_summary)
         return RedirectResponse("/summary", status_code=303)
@@ -839,10 +841,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.post("/ops/test-alert")
     def ops_test():
         res = notify.send(
-            s.apprise_urls,
+            s.common.apprise_urls,
             "sleeper test alert",
             "Tap to open the deal list.",
-            s.link("/"),
+            s.common.link("/"),
             "Open sleeper",
         )
         return PlainTextResponse(res)

@@ -36,7 +36,7 @@ class FakeSource:
 def fixture_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     return s, db, TestClient(create_app(s, db))
 

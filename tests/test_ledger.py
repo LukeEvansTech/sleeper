@@ -48,7 +48,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     TestClient(create_app(s, db)).post(
         "/api/import",
         json={
@@ -126,7 +126,9 @@ def test_two_sweeps_cannot_overlap_and_a_cut_off_one_is_marked_interrupted(
     try:
         assert inside.wait(10)
         refused.append(sweep_with(db, s, lambda _n: [ROW]))  # another thread, same process
-        refused.append(sweep.run(DB(s.db_path), s, browser=lambda: Browser(lambda _n: [ROW])))
+        refused.append(
+            sweep.run(DB(s.common.db_path), s, browser=lambda: Browser(lambda _n: [ROW]))
+        )
         assert runs.busy(db)
     finally:
         release.set()

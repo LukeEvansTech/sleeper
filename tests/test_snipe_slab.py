@@ -1,5 +1,7 @@
 """The format badge, the Gixen link and the slab check that drops CGC slabs sold as PSA 10."""
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit.llm import parse_json
@@ -13,7 +15,7 @@ from test_web import ROW, FakeBrowser
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     client = TestClient(create_app(s, db))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     client.post(
@@ -95,7 +97,7 @@ def test_slab_labels_naming_another_language_rule_out_the_listing():
 
 def test_a_cgc_slab_titled_psa_10_is_dropped(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
 
     def download(_src, dest):
         dest.write_bytes(b"x" * 2000)
@@ -119,7 +121,7 @@ def test_a_cgc_slab_titled_psa_10_is_dropped(env, monkeypatch):
 
 def test_a_japanese_slab_for_an_english_want_is_dropped(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
 
     def download(_src, dest):
         dest.write_bytes(b"x" * 2000)
@@ -150,7 +152,7 @@ def test_a_japanese_slab_for_an_english_want_is_dropped(env, monkeypatch):
 
 def test_slab_reads_rotate_failures_and_hold_unread_deals(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep, "MAX_SLAB_READS", 1)
 
     def download(_src, dest):
@@ -184,7 +186,7 @@ def test_the_gixen_bid_is_filled_in_only_for_dollar_listings(env):
 
 def test_a_cached_no_slab_read_is_dropped_without_reading_again(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep.slab, "read", lambda *a: pytest.fail("cached read re-read"))
     db.run("UPDATE listings SET art = NULL")
     db.run(
@@ -205,7 +207,7 @@ def test_a_cached_no_slab_read_is_dropped_without_reading_again(env, monkeypatch
 
 def test_a_bare_gallery_scan_is_checked_against_the_main_photo(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
 
     def download(_src, dest):
         dest.write_bytes(b"x" * 2000)
@@ -229,7 +231,7 @@ def test_a_bare_gallery_scan_is_checked_against_the_main_photo(env, monkeypatch)
 
 def test_a_failed_main_photo_read_is_retried(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep.photos, "download", lambda _src, _dest: None)
     monkeypatch.setattr(
         sweep.slab, "read", lambda *a: {"grader": "NONE", "grade": "", "lang": "", "sure": True}
@@ -244,7 +246,7 @@ def test_a_failed_main_photo_read_is_retried(env, monkeypatch):
 
 def test_a_cached_gallery_no_slab_read_checks_the_main_photo(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
 
     def download(_src, dest):
         dest.write_bytes(b"x" * 2000)
@@ -276,7 +278,7 @@ def test_a_cached_gallery_no_slab_read_checks_the_main_photo(env, monkeypatch):
 
 def test_main_photo_fallbacks_count_against_the_read_limit(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep, "MAX_SLAB_READS", 1)
     calls = []
     monkeypatch.setattr(
@@ -315,7 +317,7 @@ def test_none_reads_from_the_old_prompt_are_read_again():
 
 def test_a_pending_check_goes_straight_to_the_main_photo(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     seen = []
 
     def read(_llm, _db, photo):
@@ -343,7 +345,7 @@ def test_a_pending_check_goes_straight_to_the_main_photo(env, monkeypatch):
 
 def test_a_known_bare_card_stays_held_while_its_new_photo_waits(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep, "MAX_SLAB_READS", 0)
     db.run("UPDATE listings SET art = ? WHERE item_id = '111'", '{"photo": "111_3.jpg"}')
     db.run(
@@ -357,7 +359,7 @@ def test_a_known_bare_card_stays_held_while_its_new_photo_waits(env, monkeypatch
 
 def test_a_good_reread_lifts_the_hold_and_a_failed_one_keeps_it(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     bare = '{"grader": "NONE", "grade": "", "lang": "", "sure": true, "photo": "", "prompt": 2}'
     db.run("UPDATE listings SET art = ? WHERE item_id = '111'", '{"photo": "111_3.jpg"}')
     db.run("UPDATE listings SET slab = ?, deal = 1 WHERE item_id = '111'", bare)
@@ -377,7 +379,7 @@ def test_a_good_reread_lifts_the_hold_and_a_failed_one_keeps_it(env, monkeypatch
 
 def test_an_unsure_reread_keeps_a_bare_card_held(env, monkeypatch):
     s, db, _ = env
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     bare = '{"grader": "NONE", "grade": "", "lang": "", "sure": true, "photo": "", "prompt": 2}'
     db.run("UPDATE listings SET art = ? WHERE item_id = '111'", '{"photo": "111.jpg"}')
     db.run("UPDATE listings SET slab = ?, deal = 1 WHERE item_id = '111'", bare)

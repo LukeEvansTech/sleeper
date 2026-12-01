@@ -161,7 +161,7 @@ def test_a_sweep_survives_an_outcome_lookup_that_raises(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
-    d = DB(s.db_path)
+    d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 1150}})
     listing(d, "55")
 
@@ -177,7 +177,7 @@ def test_a_sweep_survives_an_outcome_lookup_that_raises(tmp_path, monkeypatch):
 def web(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
-    d = DB(s.db_path)
+    d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v"})
     return d, TestClient(create_app(s, d))
 
@@ -277,7 +277,7 @@ def test_a_finished_listing_stays_retired_when_a_search_returns_it(tmp_path, mon
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
-    d = DB(s.db_path)
+    d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 1150}})
     sweep.run(d, s, browser=lambda: FakeBrowser([ROW]))
     assert d.one("SELECT active FROM listings WHERE item_id = '111'")["active"] == 1
@@ -313,7 +313,7 @@ def test_a_finished_listing_keeps_its_deal_flag_when_a_search_returns_it(tmp_pat
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
-    d = DB(s.db_path)
+    d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 1150}})
     sweep.run(d, s, browser=lambda: FakeBrowser([ROW]))
     d.run("UPDATE listings SET deal = 0 WHERE item_id = '111'")  # rated down while it ran
@@ -357,7 +357,7 @@ def test_a_re_added_want_does_not_revive_an_ended_item(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
-    d = DB(s.db_path)
+    d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 1150}})
     d.run(
         "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "

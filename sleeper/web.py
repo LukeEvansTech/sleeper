@@ -17,7 +17,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fieldkit import notify
+from fieldkit import metrics, notify
 
 from . import api, export, match, photos, summary, sweep, value
 from .config import Settings
@@ -364,31 +364,32 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             out["result"] = "lost"
         return out
 
-    @app.get("/health")
-    def health() -> dict:
-        return {"ok": True, "version": s.version}
-
-    @app.get("/metrics", response_class=PlainTextResponse)
-    def metrics() -> str:
+    def last_success() -> int:
         last = db.one(
             "SELECT strftime('%s', finished) AS t FROM runs WHERE status = 'success' AND searches > 0 "
             "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%' ORDER BY id DESC LIMIT 1"
         )
+        return int(last["t"]) if last and last["t"] else 0
+
+    def gauges() -> dict:
         live = db.one(
             f"SELECT count(*) AS n FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
         )
         wants = db.one("SELECT count(*) AS n FROM wants WHERE enabled = 1")
-        return (
-            "# HELP sleeper_last_success_timestamp_seconds End of the last sweep that searched "
-            "and alerted without a failure.\n# TYPE sleeper_last_success_timestamp_seconds gauge\n"
-            f"sleeper_last_success_timestamp_seconds {int(last['t']) if last and last['t'] else 0}\n"
-            "# TYPE sleeper_run_in_progress gauge\n"
-            f"sleeper_run_in_progress {int(sweep.LOCK.locked())}\n"
-            "# TYPE sleeper_live_deals gauge\n"
-            f"sleeper_live_deals {live['n'] if live else 0}\n"
-            "# TYPE sleeper_wants gauge\n"
-            f"sleeper_wants {wants['n'] if wants else 0}\n"
-        )
+        return {
+            "run_in_progress": int(sweep.LOCK.locked()),
+            "live_deals": live["n"] if live else 0,
+            "wants": wants["n"] if wants else 0,
+        }
+
+    metrics.mount(
+        app,
+        "sleeper",
+        s.version,
+        last_success,
+        gauges,
+        what="End of the last sweep that searched and alerted without a failure.",
+    )
 
     def listed(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str

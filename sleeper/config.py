@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from fieldkit.config import Common
+
 
 def _float(name: str, default: float) -> float:
     raw = os.environ.get(name, "")
@@ -14,15 +16,13 @@ def _float(name: str, default: float) -> float:
 
 @dataclass(frozen=True)
 class Settings:
-    data_dir: Path = field(default_factory=lambda: Path(os.environ.get("SLEEPER_DATA", "data")))
-    public_url: str = field(
-        default_factory=lambda: os.environ.get("SLEEPER_PUBLIC_URL", "").rstrip("/")
+    # The settings every collector app shares; the recipient stays in SLEEPER_SUMMARY_TO.
+    common: Common = field(
+        default_factory=lambda: Common.load("SLEEPER", mail_to="SLEEPER_SUMMARY_TO")
     )
     schedule: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_SCHEDULE", "0 2,8,14,20 * * *")
     )
-    timezone: str = field(default_factory=lambda: os.environ.get("SLEEPER_TZ", "Europe/London"))
-    apprise_urls: str = field(default_factory=lambda: os.environ.get("APPRISE_URLS", ""))
     # Alerts per run sent one by one (each opens its own deal page); the rest go in one digest.
     alert_individual: int = field(
         default_factory=lambda: int(os.environ.get("SLEEPER_ALERT_INDIVIDUAL", "5"))
@@ -39,60 +39,34 @@ class Settings:
     ebay_client_secret: str = field(
         default_factory=lambda: os.environ.get("EBAY_CLIENT_SECRET", "")
     )
-    # Daily summary email through an SMTP relay; off until host, sender and recipient are all set.
-    smtp_host: str = field(default_factory=lambda: os.environ.get("SLEEPER_SMTP_HOST", ""))
-    smtp_port: int = field(default_factory=lambda: int(os.environ.get("SLEEPER_SMTP_PORT", "25")))
-    mail_from: str = field(default_factory=lambda: os.environ.get("SLEEPER_MAIL_FROM", ""))
-    summary_to: str = field(default_factory=lambda: os.environ.get("SLEEPER_SUMMARY_TO", ""))
+    # Daily summary email: SMTP host, sender and recipient are on `common`.
     summary_schedule: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_SUMMARY_SCHEDULE", "30 8 * * *")
     )
     headless: bool = field(default_factory=lambda: os.environ.get("SLEEPER_HEADLESS", "1") != "0")
-    # OpenAI-compatible endpoint (the cluster's LiteLLM) that reads slab labels. Empty: no slab check.
-    llm_url: str = field(default_factory=lambda: os.environ.get("SLEEPER_LLM_URL", "").rstrip("/"))
-    llm_key: str = field(default_factory=lambda: os.environ.get("SLEEPER_LLM_KEY", ""))
-    llm_model: str = field(default_factory=lambda: os.environ.get("SLEEPER_LLM_MODEL", "claude"))
-    version: str = field(default_factory=lambda: os.environ.get("APP_VERSION", "0.0.0-dev"))
 
     @property
     def ebay_api(self) -> bool:
         return bool(self.ebay_client_id and self.ebay_client_secret)
 
     @property
-    def summary_on(self) -> bool:
-        # email links must be absolute, so the public URL is required too
-        return bool(
-            self.smtp_host
-            and self.mail_from
-            and self.summary_to
-            and self.public_url.startswith(("https://", "http://"))
-        )
-
-    @property
-    def db_path(self) -> Path:
-        return self.data_dir / "sleeper.db"
-
-    @property
     def refs_dir(self) -> Path:
-        return self.data_dir / "refs"
+        return self.common.data_dir / "refs"
 
     @property
     def photos_dir(self) -> Path:
-        return self.data_dir / "photos"
-
-    def link(self, path: str) -> str:
-        return f"{self.public_url}{path}" if self.public_url else path
+        return self.common.data_dir / "photos"
 
 
 def load() -> Settings:
     s = Settings()
-    for d in (s.data_dir, s.refs_dir, s.photos_dir):
+    for d in (s.common.data_dir, s.refs_dir, s.photos_dir):
         d.mkdir(parents=True, exist_ok=True)
-    old = s.data_dir / "cardhound.db"  # the app was called cardhound until 2026-11-05
-    if old.exists() and not s.db_path.exists():
+    old = s.common.data_dir / "cardhound.db"  # the app was called cardhound until 2026-11-05
+    if old.exists() and not s.common.db_path.exists():
         # sidecars first, the database last: an interrupted move resumes on the next start
         for suffix in ("-wal", "-shm", ""):
             src = old.with_name(old.name + suffix)
             if src.exists():
-                src.rename(s.db_path.with_name(s.db_path.name + suffix))
+                src.rename(s.common.db_path.with_name(s.common.db_path.name + suffix))
     return s

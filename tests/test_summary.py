@@ -50,7 +50,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     FakeSMTP.sent, FakeSMTP.fail, FakeSMTP.refused = [], False, {}
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     client = TestClient(create_app(s, db))
     client.post(
         "/api/import",
@@ -140,7 +140,7 @@ def test_summary_off_without_settings(tmp_path, monkeypatch):
     for k in ("SLEEPER_SMTP_HOST", "SLEEPER_MAIL_FROM", "SLEEPER_SUMMARY_TO"):
         monkeypatch.delenv(k, raising=False)
     s = config.load()
-    client = TestClient(create_app(s, DB(s.db_path)))
+    client = TestClient(create_app(s, DB(s.common.db_path)))
     page = client.get("/summary")
     assert page.status_code == 200 and "The daily email is off" in page.text
     assert client.post("/summary/send").status_code == 409
@@ -190,9 +190,9 @@ def test_photo_downloads_stop_when_the_cdn_is_down(env, monkeypatch):
 
 @pytest.mark.usefixtures("env")
 def test_summary_needs_an_absolute_public_url(monkeypatch):
-    assert config.load().summary_on
+    assert config.load().common.mail_on
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "")
-    assert not config.load().summary_on
+    assert not config.load().common.mail_on
 
 
 def test_plain_text_carries_sweep_health(env):

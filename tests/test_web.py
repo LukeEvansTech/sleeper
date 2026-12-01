@@ -34,7 +34,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     return s, db, TestClient(create_app(s, db))
 
 
@@ -658,7 +658,7 @@ def test_a_cardhound_database_is_carried_over(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     (tmp_path / "cardhound.db").write_bytes(b"x" * 10)
     s = config.load()
-    assert s.db_path.read_bytes() == b"x" * 10
+    assert s.common.db_path.read_bytes() == b"x" * 10
     assert not (tmp_path / "cardhound.db").exists()
 
 

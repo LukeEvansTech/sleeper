@@ -15,7 +15,7 @@ def env(tmp_path, monkeypatch):  # pylint: disable=missing-function-docstring
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     return s, db, TestClient(create_app(s, db))
 
 
@@ -36,7 +36,7 @@ OLD_METRICS = (
 def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined-outer-name
     """Same text, same series and same last-success condition as the hand-built version."""
     s, db, client = env
-    assert client.get("/health").json() == {"ok": True, "version": s.version}
+    assert client.get("/health").json() == {"ok": True, "version": s.common.version}
     empty = client.get("/metrics")
     assert empty.headers["content-type"].startswith("text/plain")
     assert empty.text == OLD_METRICS.format(last=0, running=0, live=0, wants=0)

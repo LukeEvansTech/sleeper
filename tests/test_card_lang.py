@@ -1,5 +1,7 @@
 """The raw-card language check: a Japanese print titled with no language is not the English card."""
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, slab, sweep
@@ -20,13 +22,13 @@ RAW = {
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
-    db = DB(s.db_path)
+    db = DB(s.common.db_path)
     client = TestClient(create_app(s, db))
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     want = {"set": "DBS", "who": "Envy", "q": "envy psa 10", "rawq": "envy", "nostar": True}
     client.post("/api/import", json={"wants": [{**want, "max": {"any": 300}, "raw_max": 100}]})
     sweep.run(db, s, browser=lambda: FakeBrowser([RAW]))
-    s = s.__class__(**{**s.__dict__, "llm_url": "http://llm.invalid"})
+    s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))
     monkeypatch.setattr(sweep.photos, "download", lambda _src, dest: dest)
     db.run("UPDATE listings SET deal = 1 WHERE kind = 'raw'")
     return s, db

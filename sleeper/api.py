@@ -200,7 +200,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         rows = got["rows"]
         return {
-            "version": s.version,
+            "version": s.common.version,
             "show": got["show"],
             "sort": got["sort"],
             "kind": got["kind"],

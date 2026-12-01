@@ -368,9 +368,9 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
     Each listing is read once per photo; a deal over the per-sweep limit waits, held, for the next
     sweep. A failed read is not held: an LLM outage must not stop alerts.
     """
-    if not s.llm_url:
+    if not s.common.llm_url:
         return 0
-    llm = LLM(s.llm_url, s.llm_key, s.llm_model, timeout=90)
+    llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
         "WHERE kind = 'raw' AND active = 1 AND deal = 1 AND last_run = ?",
@@ -440,9 +440,9 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     A deal whose slab could not be read this sweep (over the limit) is held out of this sweep's
     alerts and rated again next sweep. A failed read is not held: an LLM outage must not stop alerts.
     """
-    if not s.llm_url:
+    if not s.common.llm_url:
         return 0
-    llm = LLM(s.llm_url, s.llm_key, s.llm_model, timeout=90)
+    llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
         "WHERE kind = 'psa' AND active = 1 "
@@ -709,7 +709,11 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             if x
         )
         res = notify.send(
-            s.apprise_urls, title, body, s.link(f"/deal/{r['item_id']}/{r['kind']}"), "Open deal"
+            s.common.apprise_urls,
+            title,
+            body,
+            s.common.link(f"/deal/{r['item_id']}/{r['kind']}"),
+            "Open deal",
         )
         results.append(res)
         if res == "sent":
@@ -719,10 +723,10 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     if rest:
         lines = "\n".join(f"{v.rating}: {v.headline}" for _, v in rest[:15])
         res = notify.send(
-            s.apprise_urls,
+            s.common.apprise_urls,
             f"Card deals: {len(rest)} more",
             lines,
-            s.link(f"/run/{run_id}"),
+            s.common.link(f"/run/{run_id}"),
             "Open all deals",
         )
         results.append(res)
@@ -737,10 +741,10 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
 def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     """First alerting sweep: one summary alert; today's deals join the ledger only once it is sent."""
     res = notify.send(
-        s.apprise_urls,
+        s.common.apprise_urls,
         f"sleeper is watching: {deals} deals live now",
         "From now on each new deal gets its own alert.",
-        s.link(f"/run/{run_id}"),
+        s.common.link(f"/run/{run_id}"),
         "Open deals",
     )
     if res == "sent":

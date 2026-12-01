@@ -15,6 +15,7 @@ import threading
 from typing import Any, Callable, Protocol
 
 from fieldkit import notify
+from fieldkit.llm import LLM
 
 from . import health, match, outcomes, photos, slab, value
 from .config import Settings
@@ -370,6 +371,7 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
     """
     if not s.llm_url:
         return 0
+    llm = LLM(s.llm_url, s.llm_key, s.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
         "WHERE kind = 'raw' AND active = 1 AND deal = 1 AND last_run = ?",
@@ -406,7 +408,7 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
                     photos.upgrade(r["img"]), s.photos_dir / f"{r['item_id']}.jpg"
                 )
             calls += 1
-            got = slab.read_card_lang(s.llm_url, s.llm_key, s.llm_model, photo) if photo else None
+            got = slab.read_card_lang(llm, db, photo) if photo else None
             if got is None:  # retried next sweep, after listings never tried
                 now = dt.datetime.now().isoformat(timespec="seconds")
                 v = {**prev, "card_failed": now, "photo": name}
@@ -441,6 +443,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     """
     if not s.llm_url:
         return 0
+    llm = LLM(s.llm_url, s.llm_key, s.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
         "WHERE kind = 'psa' AND active = 1 "
@@ -498,7 +501,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         if not (photo and photo.exists()):
             photo = photos.download(photos.upgrade(r["img"]), main_path)
         calls += 1
-        v = slab.read(s.llm_url, s.llm_key, s.llm_model, photo) if photo else None
+        v = slab.read(llm, db, photo) if photo else None
         need_main = False
         if v is not None:
             v.update(photo=art.get("photo") or "", prompt=slab.PROMPT_V, main=photo == main_path)
@@ -510,7 +513,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
                     if calls < MAX_SLAB_READS:
                         calls += 1
                         main = photos.download(photos.upgrade(r["img"]), main_path)
-                        again = slab.read(s.llm_url, s.llm_key, s.llm_model, main) if main else None
+                        again = slab.read(llm, db, main) if main else None
                     v = None
                     if again is not None:  # keyed to the same photo choice: not read again
                         v = {**again, "photo": art.get("photo") or "", "main": True}

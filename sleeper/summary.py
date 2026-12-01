@@ -11,13 +11,10 @@ import fcntl
 import json
 import logging
 import re
-import smtplib
-import ssl
 import threading
 import time
-import urllib.request
-from email.message import EmailMessage
-from email.utils import formataddr, formatdate, make_msgid
+
+from fieldkit import images, mail
 
 from . import sweep
 from .config import Settings
@@ -129,18 +126,15 @@ def _thumb(url: str) -> bytes | None:
     """A small JPEG of the listing photo, or None (the card shows without one)."""
     if not url.startswith("https://i.ebayimg.com/"):
         return None
-    small = re.sub(r"s-l\d+\.", "s-l225.", url)
     try:
-        with urllib.request.urlopen(small, timeout=15) as resp:  # nosec B310: https eBay CDN only
-            data = resp.read(400_000)
-        return data if data[:3] == b"\xff\xd8\xff" else None
-    except OSError:
+        return mail.thumb(images.fetch(re.sub(r"s-l\d+\.", "s-l225.", url)), 225)
+    except (OSError, ValueError):
         return None
 
 
 def send(s: Settings, g: dict, render) -> str:
     """Send the email; 'sent' or 'failed: <reason>'. ``render(g, img)`` returns (html, text)."""
-    cids: dict[str, tuple[str, bytes]] = {}
+    photos = mail.Photos(domain="sleeper", limit=MAX_PHOTOS)
     shown = g["ending"][:MAX_CARDS] + g["new_graded"][:MAX_CARDS] + g["new_raw"][:MAX_CARDS]
     tried: set[str] = set()
     misses = 0
@@ -148,38 +142,19 @@ def send(s: Settings, g: dict, render) -> str:
         if r["img"] in tried or len(tried) >= MAX_PHOTOS or misses >= 3:
             continue  # three misses in a row: the CDN is down, send without photos
         tried.add(r["img"])
-        data = _thumb(r["img"])
-        if data:
-            cids[r["img"]] = (make_msgid(domain="sleeper")[1:-1], data)
-            misses = 0
-        else:
-            misses += 1
-    html, text = render(g, lambda r: f"cid:{cids[r['img']][0]}" if r["img"] in cids else "")
-    msg = EmailMessage()
-    msg["Subject"] = subject(g)
-    msg["From"] = formataddr(("Sleeper", s.mail_from))
-    msg["To"] = s.summary_to
-    msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=s.mail_from.rpartition("@")[2] or "sleeper")
-    msg.set_content(text)
-    msg.add_alternative(html, subtype="html")
-    body = msg.get_body(("html",))
-    for cid, data in cids.values():
-        if isinstance(body, EmailMessage):
-            body.add_related(data, "image", "jpeg", cid=f"<{cid}>", disposition="inline")
-    try:
-        with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=60) as smtp:
-            smtp.ehlo()
-            if smtp.has_extn("starttls"):
-                smtp.starttls(context=ssl.create_default_context())
-                smtp.ehlo()
-            refused = smtp.send_message(msg)
-    except (OSError, smtplib.SMTPException) as e:
-        log.warning("summary email failed: %s", type(e).__name__)
-        return f"failed: {type(e).__name__}"
-    if refused:  # some recipients accepted, some not: retry them all next time
-        return f"failed: {len(refused)} recipient(s) refused"
-    return "sent"
+        misses = 0 if photos.add(r["img"], _thumb(r["img"])) else misses + 1
+    html, text = render(g, lambda r: photos.src(r["img"]))
+    return mail.send(
+        s.smtp_host,
+        s.smtp_port,
+        s.mail_from,
+        s.summary_to,
+        subject(g),
+        html,
+        text,
+        photos,
+        from_name="Sleeper",
+    )
 
 
 def web_img(r: dict) -> str:

@@ -45,7 +45,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_SMTP_HOST", "smtp.example")
     monkeypatch.setenv("SLEEPER_MAIL_FROM", "noreply@example.com")
     monkeypatch.setenv("SLEEPER_SUMMARY_TO", "luke@example.com")
-    monkeypatch.setattr(summary.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
     monkeypatch.setattr(summary, "_thumb", lambda url: JPEG)
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     FakeSMTP.sent, FakeSMTP.fail, FakeSMTP.refused = [], False, {}

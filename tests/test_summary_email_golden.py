@@ -96,9 +96,15 @@ def render(g, img):
     return html + "</body></html>", "\n".join(c["item_id"] for c in cards)
 
 
+def body(msg, kind: str) -> str:
+    part = msg.get_body((kind,))
+    assert part is not None
+    return part.get_content()
+
+
 def capture(msg) -> dict:
     raw = message_from_bytes(msg.as_bytes(), policy=policy.default)
-    html = raw.get_body(("html",)).get_content()
+    html = body(raw, "html")
     cids = [p["Content-ID"] for p in raw.walk() if p.get_content_type() == "image/jpeg"]
     order = sorted((c for c in set(cids) if c[1:-1] in html), key=lambda c: html.index(c[1:-1]))
     norm = html
@@ -131,7 +137,7 @@ def capture(msg) -> dict:
             [p.get_content_type(), p.get_content_disposition(), p.get_content_charset()]
             for p in raw.walk()
         ],
-        "plain": raw.get_body(("plain",)).get_content(),
+        "plain": body(raw, "plain"),
         "html": norm,
         "images": images,
     }
@@ -176,3 +182,13 @@ def test_the_email_a_person_receives_is_unchanged(run):
     if os.environ.get("UPDATE_GOLDEN"):
         GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
+
+
+def test_a_photo_link_that_is_not_public_is_left_out_not_fatal(run, monkeypatch):
+    def refuse(*_a, **_k):
+        raise ValueError("not a public address")
+
+    monkeypatch.setattr(net, "get_public", refuse)
+    result, _ = run()
+    assert result == "sent"
+    assert not [p for p in FakeSMTP.sent[0].walk() if p.get_content_type() == "image/jpeg"]

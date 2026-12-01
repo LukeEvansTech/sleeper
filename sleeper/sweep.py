@@ -14,7 +14,9 @@ import re
 import threading
 from typing import Any, Callable, Protocol
 
-from . import health, match, notify, outcomes, photos, slab, value
+from fieldkit import notify
+
+from . import health, match, outcomes, photos, slab, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser

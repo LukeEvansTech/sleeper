@@ -17,8 +17,9 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from fieldkit import notify
 
-from . import api, export, match, notify, photos, summary, sweep, value
+from . import api, export, match, photos, summary, sweep, value
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets

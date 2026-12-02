@@ -794,7 +794,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             public_url=s.common.public_url,
             defaults=db.defaults(),
             gem_rates=db.gem_rates(),
-            **ops_panel(db),
+            **ops_panel(db, s.refs_dir),
         )
 
     @app.get("/summary", response_class=HTMLResponse)

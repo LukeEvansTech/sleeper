@@ -118,86 +118,42 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
     ]
 
 
-# A print a card list names: "UE15BT/EVA-1-081_p1" (set prefix and parallel optional) or a bare "081".
-Print = tuple[str | None, str, str | None]  # (set prefix, card number, parallel); None matches any
-
-
-def read_prints(text: str) -> set[Print]:
-    out: set[Print] = set()
-    # "UEPR/FMA-AP01" has no "-1-", which photos.prints_in() needs; match.PRINT_ID reads it
-    found = match.PRINT_ID.findall(text) + list(photos.prints_in(match.PRINT_ID.sub(" ", text)))
-    for prefix, pid in found:
-        number, _, parallel = pid.rsplit("-", 1)[-1].upper().partition("_")
-        if prefix or parallel:
-            out.add((prefix.upper() or None, number, parallel.lower() or ""))
-        else:
-            out.add((None, number, None))
-    return out
-
-
-def card_prints(w: dict) -> set[Print]:
-    """The prints a want covers, as photos.py reads them: the prints its card list and its chosen art
-    name, plus every print of a number listed on its own ("081") unless the want names its art. A
-    print id with no set prefix and no parallel ("EVA-1-081") also stands for every print."""
-    cards = str(w.get("cards") or "")
-    out = read_prints(cards) | {p for x in w.get("refs") or [] for p in read_prints(Path(x).stem)}
-    named = {n for _, n, _ in out}
-    if not w.get("refs"):
-        out |= {(None, n, None) for n in match.card_numbers(cards) - named}
-    return out
-
-
-def skipped(w: dict) -> set[Print]:
-    """Prints left out by the art choices of a want."""
-    return {p for x in w.get("skip") or [] for p in read_prints(Path(x).stem)}
-
-
-def same_card(a: Print, b: Print) -> bool:
-    return a[1] == b[1] and all(
-        x is None or y is None or x == y for x, y in ((a[0], b[0]), (a[2], b[2]))
-    )
-
-
-def overlap(a: dict, pa: Print, b: dict, pb: Print) -> bool:
-    """Both wants cover one print: the two match, and neither leaves the other's print out."""
-    return (
-        same_card(pa, pb)
-        and not any(same_card(pb, s) for s in skipped(a) if pb[2] is not None)
-        and not any(same_card(pa, s) for s in skipped(b) if pa[2] is not None)
-    )
-
-
-def duplicates(db: DB) -> list[dict[str, Any]]:
-    """Cards that more than one enabled want of a set and language covers with the same kind of
-    search. The sweep gives each listing to one of them, so the other shows nothing for it and its
-    searches are spent twice. Usually a want split out of a family whose old copy is still on."""
-    by_number: dict[tuple[str, str, str], list[tuple[dict, Print, set[str]]]] = {}
+def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
+    """Catalogued prints that more than one enabled want of a language would take with the same kind
+    of search, judged by photos.wants_print() as the photo check judges them. The sweep gives each
+    listing to one of them, so the other shows nothing for it and its searches are spent twice.
+    Usually a want split out of a family whose old copy is still on. Wants whose art names no known
+    print are left out: the photo check, not their card list, decides what they take."""
+    catalogue = sorted(f.stem for f in (refs_dir / photos.PRINTS).glob("*.png"))
+    takers: dict[tuple[str, str, str], dict[int, str]] = {}
     for w in db.wants(enabled_only=True):
-        kinds = {k for k, _ in match.searches(w)}
-        key = (str(w.get("set") or ""), str(w.get("lang") or "english"))
-        for p in card_prints(w):
-            by_number.setdefault((*key, p[1]), []).append((w, p, kinds))
-    out = []
-    for (set_name, lang, number), entries in sorted(by_number.items()):
-        hit: dict[int, str] = {}
-        for i, (a, pa, ka) in enumerate(entries):
-            for b, pb, kb in entries[i + 1 :]:
-                if a["_id"] != b["_id"] and ka & kb and overlap(a, pa, b, pb):
-                    hit[a["_id"]], hit[b["_id"]] = a["who"], b["who"]
-        if hit:
-            label = f"{set_name} {number}" + ("" if lang == "english" else f" ({lang})")
-            out.append(
-                {
-                    "card": label.strip(),
-                    "wants": [{"want_id": k, "who": v} for k, v in sorted(hit.items())],
-                }
-            )
-    return out
+        stems = [r.stem for r in photos.refs_for(w, refs_dir)] + [
+            Path(x).stem for x in w.get("refs") or []
+        ]
+        if any(not photos.prints_in(x) for x in stems):
+            continue
+        codes = photos.card_codes(w, refs_dir)
+        lang = str(w.get("lang") or "english")
+        for name in catalogue:
+            if any(f"_{c}" in name for c in codes) and photos.wants_print(w, name, refs_dir):
+                for kind, _ in match.searches(w):
+                    takers.setdefault((lang, name, kind), {})[w["_id"]] = w["who"]
+    out: dict[tuple[str, str], dict[int, str]] = {}
+    for (lang, name, _), ws in takers.items():
+        if len(ws) > 1:
+            out.setdefault((lang, name), {}).update(ws)
+    return [
+        {
+            "card": name + ("" if lang == "english" else f" ({lang})"),
+            "wants": [{"want_id": k, "who": v} for k, v in sorted(ws.items())],
+        }
+        for (lang, name), ws in sorted(out.items(), key=lambda x: x[0][1])
+    ]
 
 
-def ops_panel(db: DB) -> dict[str, list[dict[str, Any]]]:
+def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The want checks the ops page shows."""
-    return {"never": never_matches(db), "raw_off": raw_off(db), "dupes": duplicates(db)}
+    return {"never": never_matches(db), "raw_off": raw_off(db), "dupes": duplicates(db, refs_dir)}
 
 
 def explain(

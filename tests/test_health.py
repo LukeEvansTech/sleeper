@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sleeper import config, health, match, sweep
+from sleeper import config, health, match, photos, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -165,59 +165,39 @@ def test_changing_a_want_clears_its_tallies(env):
     assert health.never_matches(db) == []
 
 
-def test_a_card_two_enabled_wants_search_for_is_listed_once_with_both(env):
-    _, db, client = env
-    kaworu = {"set": "EVA", "match": "kaworu"}
+def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
+    s, db, client = env
+    (s.refs_dir / photos.PRINTS).mkdir(parents=True, exist_ok=True)
+    catalogue = ["039_p1", "039_p2", "081", "081_p1", "083_p1", "083_p2", "071_p1"]
+    for n in catalogue:
+        (s.refs_dir / photos.PRINTS / f"UE15BT_EVA-1-{n}.png").touch()
+        (s.refs_dir / f"UE15BT_EVA-1-{n}.png").touch()
+    eva = {"set": "EVA", "match": "eva"}
     load(
         client,
-        {**kaworu, "who": "Kaworu 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
-        {**kaworu, "who": "2-star 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
-        {**kaworu, "who": "Kaworu 039 SR2", "cards": "UE15BT/EVA-1-039_p2 SR★★"},
-        # a family listing bare numbers covers each print split out of it
-        {"set": "EVA", "who": "Unit 00 family", "match": "00", "cards": "081, 082"},
-        {"set": "EVA", "who": "Unit 00 · 081", "match": "00", "cards": "EVA-1-081_p1"},
-        # the promo is another print of 079 than the booster parallel
-        {"set": "EVA", "who": "DMS promo 079", "match": "dms", "cards": "UEPR/EVA-1-079 UR"},
-        {"set": "EVA", "who": "DMS 079 SR", "match": "dms", "cards": "UE15BT/EVA-1-079_p1 SR★"},
-        {"set": "FMA", "who": "AP01 starter", "match": "ap", "cards": "UE09ST/FMA-1-AP01 AP"},
-        {"set": "FMA", "who": "AP01 promo", "match": "ap", "cards": "UEPR/FMA-AP01 AP"},
-        # chosen art and unticked art narrow a bare number to the prints they name
-        {
-            "set": "FMA",
-            "who": "Ed 091 p1",
-            "match": "ed",
-            "cards": "091",
-            "refs": ["UE09BT_FMA-1-091_p1.jpg"],
-        },
-        {
-            "set": "FMA",
-            "who": "Ed 091 p2",
-            "match": "ed",
-            "cards": "091",
-            "refs": ["UE09BT_FMA-1-091_p2.jpg"],
-        },
-        {
-            "set": "EVA",
-            "who": "Unit 02 family",
-            "match": "02",
-            "cards": "083",
-            "skip": ["UE15BT_EVA-1-083_p1.jpg"],
-        },
-        {"set": "EVA", "who": "Unit 02 · 083", "match": "02", "cards": "UE15BT/EVA-1-083_p1"},
+        {**eva, "who": "Kaworu 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {**eva, "who": "2-star 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {**eva, "who": "Kaworu 039 SR2", "cards": "UE15BT/EVA-1-039_p2 SR★★"},
+        # a number on its own takes its parallels and promos, not the plain booster print
+        {**eva, "who": "Unit 00 family", "cards": "081"},
+        {**eva, "who": "Unit 00 · 081", "cards": "UE15BT/EVA-1-081_p1"},
+        {**eva, "who": "Unit 00 plain", "cards": "UE15BT/EVA-1-081"},
+        # an unticked print is not taken
+        {**eva, "who": "Unit 02 family", "cards": "083", "skip": ["UE15BT_EVA-1-083_p1.png"]},
+        {**eva, "who": "Unit 02 · 083", "cards": "UE15BT/EVA-1-083_p1"},
         # a Japanese want is another listing than an English one
-        {"set": "EVA", "who": "Rei 071 JP", "match": "rei", "cards": "071", "lang": "japanese"},
-        {"set": "EVA", "who": "Rei 071", "match": "rei", "cards": "071"},
-        # the same number in another set is another card
-        {"set": "FMA", "who": "Ed 090", "match": "edward", "cards": "090"},
-        {"set": "CSM", "who": "Denji 090", "match": "denji", "cards": "090"},
-        {"set": "EVA", "who": "Off copy", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p2"},
+        {**eva, "who": "Rei 071 JP", "cards": "UE15BT/EVA-1-071_p1", "lang": "japanese"},
+        {**eva, "who": "Rei 071", "cards": "UE15BT/EVA-1-071_p1"},
+        {**eva, "who": "Off copy", "cards": "UE15BT/EVA-1-039_p2"},
     )
     off = next(w["_id"] for w in db.wants() if w["who"] == "Off copy")
     db.run("UPDATE wants SET enabled = 0 WHERE id = ?", off)
-    dupes = {d["card"]: sorted(x["who"] for x in d["wants"]) for d in health.duplicates(db)}
+    dupes = {
+        d["card"]: sorted(x["who"] for x in d["wants"]) for d in health.duplicates(db, s.refs_dir)
+    }
     assert dupes == {
-        "EVA 039": ["2-star 039 SR", "Kaworu 039 SR"],
-        "EVA 081": ["Unit 00 family", "Unit 00 · 081"],
+        "UE15BT_EVA-1-039_p1": ["2-star 039 SR", "Kaworu 039 SR"],
+        "UE15BT_EVA-1-081_p1": ["Unit 00 family", "Unit 00 · 081"],
     }
     assert "Cards wanted twice" in client.get("/ops").text
     assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 2

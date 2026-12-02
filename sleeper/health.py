@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from pathlib import Path
 from typing import Any, Protocol
 
 from . import match, photos
@@ -121,23 +122,34 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
 Print = tuple[str | None, str, str | None]  # (set prefix, card number, parallel); None matches any
 
 
-def card_prints(w: dict) -> set[Print]:
-    """The prints a want covers, read as match.card_numbers() reads the list. A print id with no set
-    prefix and no parallel ("EVA-1-081"), like a bare number, stands for every print of that number.
-    """
-    cards = str(w.get("cards") or "")
+def read_prints(text: str) -> set[Print]:
     out: set[Print] = set()
     # "UEPR/FMA-AP01" has no "-1-", which photos.prints_in() needs; match.PRINT_ID reads it
-    found = match.PRINT_ID.findall(cards) + list(photos.prints_in(match.PRINT_ID.sub(" ", cards)))
+    found = match.PRINT_ID.findall(text) + list(photos.prints_in(match.PRINT_ID.sub(" ", text)))
     for prefix, pid in found:
         number, _, parallel = pid.rsplit("-", 1)[-1].upper().partition("_")
         if prefix or parallel:
             out.add((prefix.upper() or None, number, parallel.lower() or ""))
         else:
             out.add((None, number, None))
-    named = {n for _, n, _ in out}
-    out |= {(None, n, None) for n in match.card_numbers(cards) - named}
     return out
+
+
+def card_prints(w: dict) -> set[Print]:
+    """The prints a want covers, as photos.py reads them: the prints its card list and its chosen art
+    name, plus every print of a number listed on its own ("081") unless the want names its art. A
+    print id with no set prefix and no parallel ("EVA-1-081") also stands for every print."""
+    cards = str(w.get("cards") or "")
+    out = read_prints(cards) | {p for x in w.get("refs") or [] for p in read_prints(Path(x).stem)}
+    named = {n for _, n, _ in out}
+    if not w.get("refs"):
+        out |= {(None, n, None) for n in match.card_numbers(cards) - named}
+    return out
+
+
+def skipped(w: dict) -> set[Print]:
+    """Prints the want's art choices leave out."""
+    return {p for x in w.get("skip") or [] for p in read_prints(Path(x).stem)}
 
 
 def same_card(a: Print, b: Print) -> bool:
@@ -146,26 +158,37 @@ def same_card(a: Print, b: Print) -> bool:
     )
 
 
+def overlap(a: dict, pa: Print, b: dict, pb: Print) -> bool:
+    """Both wants cover one print: the two match, and neither leaves the other's print out."""
+    return (
+        same_card(pa, pb)
+        and not any(same_card(pb, s) for s in skipped(a) if pb[2] is not None)
+        and not any(same_card(pa, s) for s in skipped(b) if pa[2] is not None)
+    )
+
+
 def duplicates(db: DB) -> list[dict[str, Any]]:
-    """Cards that more than one enabled want of a set covers with the same kind of search. The sweep
-    gives each listing to one of them, so the other shows nothing for it and its searches are spent
-    twice. Usually a want split out of a family whose old copy is still on."""
-    by_number: dict[tuple[str, str], list[tuple[dict, Print, set[str]]]] = {}
+    """Cards that more than one enabled want of a set and language covers with the same kind of
+    search. The sweep gives each listing to one of them, so the other shows nothing for it and its
+    searches are spent twice. Usually a want split out of a family whose old copy is still on."""
+    by_number: dict[tuple[str, str, str], list[tuple[dict, Print, set[str]]]] = {}
     for w in db.wants(enabled_only=True):
         kinds = {k for k, _ in match.searches(w)}
+        key = (str(w.get("set") or ""), str(w.get("lang") or "english"))
         for p in card_prints(w):
-            by_number.setdefault((str(w.get("set") or ""), p[1]), []).append((w, p, kinds))
+            by_number.setdefault((*key, p[1]), []).append((w, p, kinds))
     out = []
-    for (set_name, number), entries in sorted(by_number.items()):
+    for (set_name, lang, number), entries in sorted(by_number.items()):
         hit: dict[int, str] = {}
         for i, (a, pa, ka) in enumerate(entries):
             for b, pb, kb in entries[i + 1 :]:
-                if a["_id"] != b["_id"] and ka & kb and same_card(pa, pb):
+                if a["_id"] != b["_id"] and ka & kb and overlap(a, pa, b, pb):
                     hit[a["_id"]], hit[b["_id"]] = a["who"], b["who"]
         if hit:
+            label = f"{set_name} {number}" + ("" if lang == "english" else f" ({lang})")
             out.append(
                 {
-                    "card": f"{set_name} {number}".strip(),
+                    "card": label.strip(),
                     "wants": [{"want_id": k, "who": v} for k, v in sorted(hit.items())],
                 }
             )

@@ -181,6 +181,32 @@ def test_a_card_two_enabled_wants_search_for_is_listed_once_with_both(env):
         {"set": "EVA", "who": "DMS 079 SR", "match": "dms", "cards": "UE15BT/EVA-1-079_p1 SR★"},
         {"set": "FMA", "who": "AP01 starter", "match": "ap", "cards": "UE09ST/FMA-1-AP01 AP"},
         {"set": "FMA", "who": "AP01 promo", "match": "ap", "cards": "UEPR/FMA-AP01 AP"},
+        # chosen art and unticked art narrow a bare number to the prints they name
+        {
+            "set": "FMA",
+            "who": "Ed 091 p1",
+            "match": "ed",
+            "cards": "091",
+            "refs": ["UE09BT_FMA-1-091_p1.jpg"],
+        },
+        {
+            "set": "FMA",
+            "who": "Ed 091 p2",
+            "match": "ed",
+            "cards": "091",
+            "refs": ["UE09BT_FMA-1-091_p2.jpg"],
+        },
+        {
+            "set": "EVA",
+            "who": "Unit 02 family",
+            "match": "02",
+            "cards": "083",
+            "skip": ["UE15BT_EVA-1-083_p1.jpg"],
+        },
+        {"set": "EVA", "who": "Unit 02 · 083", "match": "02", "cards": "UE15BT/EVA-1-083_p1"},
+        # a Japanese want is another listing than an English one
+        {"set": "EVA", "who": "Rei 071 JP", "match": "rei", "cards": "071", "lang": "japanese"},
+        {"set": "EVA", "who": "Rei 071", "match": "rei", "cards": "071"},
         # the same number in another set is another card
         {"set": "FMA", "who": "Ed 090", "match": "edward", "cards": "090"},
         {"set": "CSM", "who": "Denji 090", "match": "denji", "cards": "090"},

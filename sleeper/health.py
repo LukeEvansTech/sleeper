@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from pathlib import Path
 from typing import Any, Protocol
 
-from . import match
+from . import match, photos
 from .db import DB
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
@@ -115,6 +116,50 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
         for w in db.wants(enabled_only=True)
         if w.get("rawq") and w.get("raw", True) is False
     ]
+
+
+def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
+    """Catalogued prints that more than one enabled want of a language would take with the same kind
+    of search, judged by photos.wants_print() as the photo check judges them. The sweep gives each
+    listing to one of them, so the other shows nothing for it and its searches are spent twice.
+    Usually a want split out of a family whose old copy is still on. Wants whose art names no known
+    print are left out: the photo check, not their card list, decides what they take."""
+    catalogue = sorted(
+        {f.stem for f in (refs_dir / photos.PRINTS).glob("*") if f.suffix in (".png", ".jpg")}
+    )
+    takers: dict[tuple[str, str, str], dict[int, str]] = {}
+    for w in db.wants(enabled_only=True):
+        stems = [r.stem for r in photos.refs_for(w, refs_dir)] + [
+            Path(x).stem for x in w.get("refs") or []
+        ]
+        if any(not photos.prints_in(x) for x in stems):
+            continue
+        # its card numbers, listed or in its art: a print of any of them may be one it takes
+        nums = match.card_numbers(" ".join([str(w.get("cards") or "")] + stems))
+        nums |= {c.rsplit("-", 1)[-1] for c in photos.card_codes(w, refs_dir)}
+        tag = f"_{w.get('set')}-"
+        lang = str(w.get("lang") or "english")
+        for name in catalogue:
+            num = name.rsplit("-", 1)[-1].split("_")[0]
+            if tag in name and num in nums and photos.wants_print(w, name, refs_dir):
+                for kind, _ in match.searches(w):
+                    takers.setdefault((lang, name, kind), {})[w["_id"]] = w["who"]
+    out: dict[tuple[str, str], dict[int, str]] = {}
+    for (lang, name, _), ws in takers.items():
+        if len(ws) > 1:
+            out.setdefault((lang, name), {}).update(ws)
+    return [
+        {
+            "card": name + ("" if lang == "english" else f" ({lang})"),
+            "wants": [{"want_id": k, "who": v} for k, v in sorted(ws.items())],
+        }
+        for (lang, name), ws in sorted(out.items(), key=lambda x: x[0][1])
+    ]
+
+
+def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    """The want checks the ops page shows."""
+    return {"never": never_matches(db), "raw_off": raw_off(db), "dupes": duplicates(db, refs_dir)}
 
 
 def explain(

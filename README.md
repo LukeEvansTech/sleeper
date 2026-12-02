@@ -104,7 +104,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `GET /api/v1/deals/<item>/<kind>`        | One listing with its reasons, photos, sold prices and the card's other listings.                                                |
 | `POST /api/v1/deals/<item>/<kind>/block` | Take a listing off the live lists. Optional body `{reason}`.                                                                    |
 | `GET /api/v1/ended`                      | Deals whose listing has ended, with how each finished.                                                                          |
-| `GET /api/v1/wants`                      | Every want by set, with its live listing and deal counts, and the IDs in `neverMatches`.                                        |
+| `GET /api/v1/wants`                      | Every want by set, with its live listing and deal counts, the IDs in `neverMatches`, and `duplicateCards`.                      |
 | `GET /api/v1/wants/<id>/explain`         | Runs the searches of one want now and gives, row by row, whether it was kept and if not which rule dropped it.                  |
 | `GET /health`                            | Process is up.                                                                                                                  |
 | `GET /metrics`                           | `sleeper_last_success_timestamp_seconds` and friends, for alerting.                                                             |

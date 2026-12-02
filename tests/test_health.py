@@ -190,6 +190,8 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
         {**eva, "who": "Rei 071", "cards": "UE15BT/EVA-1-071_p1"},
         {**eva, "who": "Asuka 090 family", "cards": "090"},
         {**eva, "who": "Asuka 090", "cards": "UE15BT/EVA-1-090_p1"},
+        # art chosen by name whose file is only in the catalogue
+        {**eva, "who": "Rei 071 by art", "cards": "", "refs": ["UE15BT_EVA-1-071_p1.jpg"]},
         {**eva, "who": "Off copy", "cards": "UE15BT/EVA-1-039_p2"},
     )
     off = next(w["_id"] for w in db.wants() if w["who"] == "Off copy")
@@ -200,7 +202,8 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
     assert dupes == {
         "UE15BT_EVA-1-039_p1": ["2-star 039 SR", "Kaworu 039 SR"],
         "UE15BT_EVA-1-081_p1": ["Unit 00 family", "Unit 00 · 081"],
+        "UE15BT_EVA-1-071_p1": ["Rei 071", "Rei 071 by art"],
         "UE15BT_EVA-1-090_p1": ["Asuka 090", "Asuka 090 family"],
     }
     assert "Cards wanted twice" in client.get("/ops").text
-    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 3
+    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 4

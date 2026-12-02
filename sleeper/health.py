@@ -135,7 +135,7 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
         if any(not photos.prints_in(x) for x in stems):
             continue
         # its card numbers, listed or in its art: a print of any of them may be one it takes
-        nums = match.card_numbers(str(w.get("cards") or ""))
+        nums = match.card_numbers(" ".join([str(w.get("cards") or "")] + stems))
         nums |= {c.rsplit("-", 1)[-1] for c in photos.card_codes(w, refs_dir)}
         tag = f"_{w.get('set')}-"
         lang = str(w.get("lang") or "english")

@@ -169,9 +169,24 @@ def test_a_card_two_enabled_wants_search_for_is_listed_once_with_both(env):
     _, db, client = env
     load(
         client,
-        {"set": "EVA", "who": "Kaworu Nagisa", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p1 SR★"},
-        {"set": "EVA", "who": "EVA SR** 2-star", "q": "evangelion psa 10", "cards": "UE15BT/EVA-1-039_p1 SR★"},
-        {"set": "EVA", "who": "Kaworu Nagisa", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p2 SR★★"},
+        {
+            "set": "EVA",
+            "who": "Kaworu Nagisa",
+            "match": "kaworu",
+            "cards": "UE15BT/EVA-1-039_p1 SR★",
+        },
+        {
+            "set": "EVA",
+            "who": "EVA SR** 2-star",
+            "q": "evangelion psa 10",
+            "cards": "UE15BT/EVA-1-039_p1 SR★",
+        },
+        {
+            "set": "EVA",
+            "who": "Kaworu Nagisa",
+            "match": "kaworu",
+            "cards": "UE15BT/EVA-1-039_p2 SR★★",
+        },
         {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "cards": "FIN 7004"},
         {"set": "FIN", "who": "Shiva raw", "q": "shiva psa 10", "cards": "fin 7004"},
     )

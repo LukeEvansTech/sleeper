@@ -118,7 +118,7 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
 
 
 def card_keys(w: dict) -> set[str]:
-    """The prints a want's card list names ("UE15BT/EVA-1-039_p1"), or the whole list when it names none."""
+    """The prints named in the card list of a want ("UE15BT/EVA-1-039_p1"), or the whole list when it names none."""
     cards = str(w.get("cards") or "").strip()
     found = {f"{s}/{p}" if s else p for s, p in photos.prints_in(cards)}
     return found or ({cards.casefold()} if cards else set())
@@ -140,11 +140,19 @@ def duplicates(db: DB) -> list[dict[str, Any]]:
             entry["wants"].update({w["_id"]: w["who"] for w in ws})
     return sorted(
         (
-            {"card": c["card"], "wants": [{"want_id": i, "who": who} for i, who in sorted(c["wants"].items())]}
+            {
+                "card": c["card"],
+                "wants": [{"want_id": i, "who": who} for i, who in sorted(c["wants"].items())],
+            }
             for c in out.values()
         ),
         key=lambda x: x["card"],
     )
+
+
+def ops_panel(db: DB) -> dict[str, list[dict[str, Any]]]:
+    """The want checks the ops page shows."""
+    return {"never": never_matches(db), "raw_off": raw_off(db), "dupes": duplicates(db)}
 
 
 def explain(

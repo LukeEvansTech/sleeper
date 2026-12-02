@@ -163,3 +163,22 @@ def test_changing_a_want_clears_its_tallies(env):
     assert len(health.never_matches(db)) == 1
     db.save_want({k: v for k, v in w.items() if k != "match"}, w["_id"])
     assert health.never_matches(db) == []
+
+
+def test_a_card_two_enabled_wants_search_for_is_listed_once_with_both(env):
+    _, db, client = env
+    load(
+        client,
+        {"set": "EVA", "who": "Kaworu Nagisa", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {"set": "EVA", "who": "EVA SR** 2-star", "q": "evangelion psa 10", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {"set": "EVA", "who": "Kaworu Nagisa", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p2 SR★★"},
+        {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "cards": "FIN 7004"},
+        {"set": "FIN", "who": "Shiva raw", "q": "shiva psa 10", "cards": "fin 7004"},
+    )
+    off = next(w["_id"] for w in db.wants() if w["who"] == "Shiva raw")
+    db.run("UPDATE wants SET enabled = 0 WHERE id = ?", off)
+    dupes = health.duplicates(db)
+    assert [d["card"] for d in dupes] == ["UE15BT/EVA-1-039_p1"]
+    assert sorted(x["who"] for x in dupes[0]["wants"]) == ["EVA SR** 2-star", "Kaworu Nagisa"]
+    assert "Cards wanted twice" in client.get("/ops").text
+    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 1

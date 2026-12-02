@@ -25,7 +25,7 @@ from . import api, export, match, photos, summary, sweep, value
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
-from .health import never_matches, raw_off
+from .health import duplicates, never_matches, raw_off
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -796,6 +796,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             gem_rates=db.gem_rates(),
             never=never_matches(db),
             raw_off=raw_off(db),
+            dupes=duplicates(db),
         )
 
     @app.get("/summary", response_class=HTMLResponse)

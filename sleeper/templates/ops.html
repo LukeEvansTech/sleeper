@@ -24,6 +24,16 @@
   {% endfor %}
 </table>
 {% endif %}
+{% if dupes %}
+<h2>Cards wanted twice</h2>
+<p class="muted small">Each listing of these cards is found and alerted once per want. Switch off the copy you don't need.</p>
+<table class="list">
+  <tr><th>Card</th><th>Wants</th></tr>
+  {% for d in dupes %}
+  <tr><td><code>{{ d.card }}</code></td><td>{% for x in d.wants %}<a href="/wants/{{ x.want_id }}">{{ x.who }}</a>{{ '; ' if not loop.last }}{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
 {% if log %}
 <h2>Live log</h2>
 <pre class="log" id="log">{{ log | join('\n') }}</pre>

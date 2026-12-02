@@ -336,6 +336,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "total": sum(len(v) for v in by_set.values()),
             # wants whose settings rule out every listing their search returns (see health.py)
             "neverMatches": [x["want_id"] for x in health.never_matches(db)],
+            # cards more than one enabled want searches for: each lists the want IDs that cover it
+            "duplicateCards": [[x["want_id"] for x in d["wants"]] for d in health.duplicates(db)],
             # the 1-star ceilings a want falls back on when it sets none of its own
             "defaults": db.defaults(),
             "sets": [

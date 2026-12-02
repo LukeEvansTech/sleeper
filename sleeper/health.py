@@ -12,7 +12,7 @@ import json
 from collections import Counter
 from typing import Any, Protocol
 
-from . import match
+from . import match, photos
 from .db import DB
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
@@ -115,6 +115,36 @@ def raw_off(db: DB) -> list[dict[str, Any]]:
         for w in db.wants(enabled_only=True)
         if w.get("rawq") and w.get("raw", True) is False
     ]
+
+
+def card_keys(w: dict) -> set[str]:
+    """The prints a want's card list names ("UE15BT/EVA-1-039_p1"), or the whole list when it names none."""
+    cards = str(w.get("cards") or "").strip()
+    found = {f"{s}/{p}" if s else p for s, p in photos.prints_in(cards)}
+    return found or ({cards.casefold()} if cards else set())
+
+
+def duplicates(db: DB) -> list[dict[str, Any]]:
+    """Cards that more than one enabled want covers with the same kind of search, so each listing of
+    them is found, priced and alerted twice. Usually a want split out of a family whose old copy is
+    still on."""
+    by_card: dict[tuple[str, str], list[dict]] = {}
+    for w in db.wants(enabled_only=True):
+        for kind in {k for k, _ in match.searches(w)}:
+            for card in card_keys(w):
+                by_card.setdefault((card, kind), []).append(w)
+    out: dict[str, dict[str, Any]] = {}
+    for (card, _kind), ws in by_card.items():
+        if len(ws) > 1:
+            entry = out.setdefault(card, {"card": card, "wants": {}})
+            entry["wants"].update({w["_id"]: w["who"] for w in ws})
+    return sorted(
+        (
+            {"card": c["card"], "wants": [{"want_id": i, "who": who} for i, who in sorted(c["wants"].items())]}
+            for c in out.values()
+        ),
+        key=lambda x: x["card"],
+    )
 
 
 def explain(

@@ -124,7 +124,9 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
     listing to one of them, so the other shows nothing for it and its searches are spent twice.
     Usually a want split out of a family whose old copy is still on. Wants whose art names no known
     print are left out: the photo check, not their card list, decides what they take."""
-    catalogue = sorted(f.stem for f in (refs_dir / photos.PRINTS).glob("*.png"))
+    catalogue = sorted(
+        {f.stem for f in (refs_dir / photos.PRINTS).glob("*") if f.suffix in (".png", ".jpg")}
+    )
     takers: dict[tuple[str, str, str], dict[int, str]] = {}
     for w in db.wants(enabled_only=True):
         stems = [r.stem for r in photos.refs_for(w, refs_dir)] + [
@@ -132,10 +134,14 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
         ]
         if any(not photos.prints_in(x) for x in stems):
             continue
-        codes = photos.card_codes(w, refs_dir)
+        # its card numbers, listed or in its art: a print of any of them may be one it takes
+        nums = match.card_numbers(str(w.get("cards") or ""))
+        nums |= {c.rsplit("-", 1)[-1] for c in photos.card_codes(w, refs_dir)}
+        tag = f"_{w.get('set')}-"
         lang = str(w.get("lang") or "english")
         for name in catalogue:
-            if any(f"_{c}" in name for c in codes) and photos.wants_print(w, name, refs_dir):
+            num = name.rsplit("-", 1)[-1].split("_")[0]
+            if tag in name and num in nums and photos.wants_print(w, name, refs_dir):
                 for kind, _ in match.searches(w):
                     takers.setdefault((lang, name, kind), {})[w["_id"]] = w["who"]
     out: dict[tuple[str, str], dict[int, str]] = {}

@@ -171,7 +171,7 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
     catalogue = ["039_p1", "039_p2", "081", "081_p1", "083_p1", "083_p2", "071_p1"]
     for n in catalogue:
         (s.refs_dir / photos.PRINTS / f"UE15BT_EVA-1-{n}.png").touch()
-        (s.refs_dir / f"UE15BT_EVA-1-{n}.png").touch()
+    (s.refs_dir / photos.PRINTS / "UE15BT_EVA-1-090_p1.jpg").touch()  # no art beside it
     eva = {"set": "EVA", "match": "eva"}
     load(
         client,
@@ -188,6 +188,8 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
         # a Japanese want is another listing than an English one
         {**eva, "who": "Rei 071 JP", "cards": "UE15BT/EVA-1-071_p1", "lang": "japanese"},
         {**eva, "who": "Rei 071", "cards": "UE15BT/EVA-1-071_p1"},
+        {**eva, "who": "Asuka 090 family", "cards": "090"},
+        {**eva, "who": "Asuka 090", "cards": "UE15BT/EVA-1-090_p1"},
         {**eva, "who": "Off copy", "cards": "UE15BT/EVA-1-039_p2"},
     )
     off = next(w["_id"] for w in db.wants() if w["who"] == "Off copy")
@@ -198,6 +200,7 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
     assert dupes == {
         "UE15BT_EVA-1-039_p1": ["2-star 039 SR", "Kaworu 039 SR"],
         "UE15BT_EVA-1-081_p1": ["Unit 00 family", "Unit 00 · 081"],
+        "UE15BT_EVA-1-090_p1": ["Asuka 090", "Asuka 090 family"],
     }
     assert "Cards wanted twice" in client.get("/ops").text
-    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 2
+    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 3

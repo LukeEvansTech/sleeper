@@ -167,33 +167,31 @@ def test_changing_a_want_clears_its_tallies(env):
 
 def test_a_card_two_enabled_wants_search_for_is_listed_once_with_both(env):
     _, db, client = env
+    kaworu = {"set": "EVA", "match": "kaworu"}
     load(
         client,
-        {
-            "set": "EVA",
-            "who": "Kaworu Nagisa",
-            "match": "kaworu",
-            "cards": "UE15BT/EVA-1-039_p1 SR★",
-        },
-        {
-            "set": "EVA",
-            "who": "EVA SR** 2-star",
-            "q": "evangelion psa 10",
-            "cards": "UE15BT/EVA-1-039_p1 SR★",
-        },
-        {
-            "set": "EVA",
-            "who": "Kaworu Nagisa",
-            "match": "kaworu",
-            "cards": "UE15BT/EVA-1-039_p2 SR★★",
-        },
-        {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "cards": "FIN 7004"},
-        {"set": "FIN", "who": "Shiva raw", "q": "shiva psa 10", "cards": "fin 7004"},
+        {**kaworu, "who": "Kaworu 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {**kaworu, "who": "2-star 039 SR", "cards": "UE15BT/EVA-1-039_p1 SR★"},
+        {**kaworu, "who": "Kaworu 039 SR2", "cards": "UE15BT/EVA-1-039_p2 SR★★"},
+        # a family listing bare numbers covers each print split out of it
+        {"set": "EVA", "who": "Unit 00 family", "match": "00", "cards": "081, 082"},
+        {"set": "EVA", "who": "Unit 00 · 081", "match": "00", "cards": "EVA-1-081_p1"},
+        # the promo is another print of 079 than the booster parallel
+        {"set": "EVA", "who": "DMS promo 079", "match": "dms", "cards": "UEPR/EVA-1-079 UR"},
+        {"set": "EVA", "who": "DMS 079 SR", "match": "dms", "cards": "UE15BT/EVA-1-079_p1 SR★"},
+        {"set": "FMA", "who": "AP01 starter", "match": "ap", "cards": "UE09ST/FMA-1-AP01 AP"},
+        {"set": "FMA", "who": "AP01 promo", "match": "ap", "cards": "UEPR/FMA-AP01 AP"},
+        # the same number in another set is another card
+        {"set": "FMA", "who": "Ed 090", "match": "edward", "cards": "090"},
+        {"set": "CSM", "who": "Denji 090", "match": "denji", "cards": "090"},
+        {"set": "EVA", "who": "Off copy", "match": "kaworu", "cards": "UE15BT/EVA-1-039_p2"},
     )
-    off = next(w["_id"] for w in db.wants() if w["who"] == "Shiva raw")
+    off = next(w["_id"] for w in db.wants() if w["who"] == "Off copy")
     db.run("UPDATE wants SET enabled = 0 WHERE id = ?", off)
-    dupes = health.duplicates(db)
-    assert [d["card"] for d in dupes] == ["UE15BT/EVA-1-039_p1"]
-    assert sorted(x["who"] for x in dupes[0]["wants"]) == ["EVA SR** 2-star", "Kaworu Nagisa"]
+    dupes = {d["card"]: sorted(x["who"] for x in d["wants"]) for d in health.duplicates(db)}
+    assert dupes == {
+        "EVA 039": ["2-star 039 SR", "Kaworu 039 SR"],
+        "EVA 081": ["Unit 00 family", "Unit 00 · 081"],
+    }
     assert "Cards wanted twice" in client.get("/ops").text
-    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 1
+    assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 2

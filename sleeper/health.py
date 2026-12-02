@@ -148,7 +148,7 @@ def card_prints(w: dict) -> set[Print]:
 
 
 def skipped(w: dict) -> set[Print]:
-    """Prints the want's art choices leave out."""
+    """Prints left out by the art choices of a want."""
     return {p for x in w.get("skip") or [] for p in read_prints(Path(x).stem)}
 
 

@@ -7,6 +7,19 @@
 <aside class="want-art">
   {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}">{% else %}<span class="noart">{{ w.set or 'New card' }}</span>{% endif %}
   {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
+  {% if w._owned %}
+  <form class="owned-box" method="post" action="/wants/{{ w._id }}/want-again">
+    <p><strong>Owned</strong>, {{ w._owned.grade }} since {{ w._owned.owned_on }}. <a href="/owned">All owned cards</a></p>
+    <button>Want again</button>
+  </form>
+  {% elif w._id %}
+  <form class="owned-box" method="post" action="/wants/{{ w._id }}/owned">
+    <p>Have this card now? It moves to Owned and stops being searched.</p>
+    <label class="mini">Grade <input name="grade" value="PSA 10" list="grades" maxlength="20"></label>
+    <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
+    <button>Got it</button>
+  </form>
+  {% endif %}
 </aside>
 <div>
 <h1>{{ w.who or 'Add a card to watch' }}</h1>

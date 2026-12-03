@@ -23,11 +23,12 @@
 <header class="top">
   <a class="brand" href="/"><img class="brand-mark" src="/static/mark.svg" alt="" width="22" height="34">sleeper</a>
   {% set here = request.url.path %}
-  {% set in_more = here.startswith('/export') or here.startswith('/summary') or here.startswith('/ops') or here.startswith('/run') %}
+  {% set in_more = here.startswith('/owned') or here.startswith('/export') or here.startswith('/summary') or here.startswith('/ops') or here.startswith('/run') %}
   <nav class="tabs" aria-label="Pages">
     <a class="i-deals" href="/" {{ 'aria-current=page' if here == '/' or here.startswith('/deal') }}>Deals</a>
     <a class="i-ended" href="/ended" {{ 'aria-current=page' if here.startswith('/ended') }}>Ended</a>
     <a class="i-wants" href="/wants" {{ 'aria-current=page' if here.startswith('/wants') and here != '/wants/new' }}>Wants</a>
+    <a class="i-owned wide" href="/owned" {{ 'aria-current=page' if here.startswith('/owned') }}>Owned</a>
     <a class="i-add" href="/wants/new" {{ 'aria-current=page' if here == '/wants/new' }}>Add card</a>
     <a class="i-export wide" href="/export" {{ 'aria-current=page' if here.startswith('/export') }}>Export</a>
     <a class="i-summary wide" href="/summary" {{ 'aria-current=page' if here.startswith('/summary') }}>Summary</a>
@@ -35,6 +36,7 @@
     <details class="more">
       <summary class="i-more{{ ' here' if in_more }}">More</summary>
       <div class="more-menu">
+        <a class="i-owned" href="/owned" {{ 'aria-current=page' if here.startswith('/owned') }}>Owned</a>
         <a class="i-export" href="/export" {{ 'aria-current=page' if here.startswith('/export') }}>Export</a>
         <a class="i-summary" href="/summary" {{ 'aria-current=page' if here.startswith('/summary') }}>Summary</a>
         <a class="i-runs" href="/ops" {{ 'aria-current=page' if here.startswith('/ops') or here.startswith('/run') }}>Runs</a>

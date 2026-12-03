@@ -990,7 +990,14 @@ textarea {
   font-size: 0.85rem;
 }
 
-.want-tile :where(.tile-actions) a {
+.want-tile :where(.tile-actions) :is(a, button) {
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  line-height: inherit;
+  min-height: 0;
+  cursor: pointer;
   text-decoration: none;
   font-weight: 600;
   background: linear-gradient(currentcolor, currentcolor) right bottom / 0 1px
@@ -998,7 +1005,7 @@ textarea {
   transition: background-size var(--m-out) var(--m-ease);
 }
 
-.want-tile :where(.tile-actions) a:where(:hover) {
+.want-tile :where(.tile-actions) :is(a, button):where(:hover) {
   background-size: 100% 1px;
   background-position: left bottom;
   transition-duration: var(--m-in);
@@ -1434,6 +1441,23 @@ textarea {
   --icon: url("/static/icons/plus.svg");
 }
 
+.i-owned {
+  --icon: url("/static/icons/badge-check.svg");
+}
+
+.owned-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 8px);
+}
+
+.owned-box p {
+  margin: 0;
+}
+
 .i-export {
   --icon: url("/static/icons/file-down.svg");
 }
@@ -1450,7 +1474,7 @@ textarea {
   --icon: url("/static/icons/ellipsis.svg");
 }
 
-/* The phone's More menu; on a wide screen its three pages sit in the bar itself. */
+/* The phone's More menu; on a wide screen its pages sit in the bar itself. */
 .top .more {
   display: none;
 }

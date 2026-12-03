@@ -673,8 +673,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         step = {"up": -1, "down": 1}.get(str(form.get("dir", "")), 0)
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
-        anchor = f"set-{name.lower()}-row"
-        return RedirectResponse(f"/wants#{urllib.parse.quote(anchor)}", status_code=303)
+        anchor = urllib.parse.quote(f"set-{name.lower()}-row")
+        return RedirectResponse(f"/wants#{anchor}", status_code=303)
 
     @app.post("/wants/defaults")
     async def wants_defaults(request: Request):
@@ -888,8 +888,7 @@ def _file(base: Path, name: str) -> FileResponse:
     return FileResponse(base / name, headers={"Cache-Control": "max-age=86400"})
 
 
-def rating_tone(rating: str) -> str:
-    """The shared badge colour for a rating word; an unrated listing gets none."""
+def rating_tone(rating: str) -> str:  # shared badge colour; an unrated listing gets none
     return {"great": "ok", "good": "ok", "fair": "warn", "high": "bad"}.get(rating, "")
 
 

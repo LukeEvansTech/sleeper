@@ -35,7 +35,7 @@
       <select class="input" name="want">
         <option value="0">Every card</option>
         {% for set_name, cards in picker %}<optgroup label="{{ set_name }}">
-          {% for w in cards %}<option value="{{ w.id }}"{{ ' selected' if cur_want and cur_want._id == w.id }}>{{ w.who | truncate(32, true) }} ({{ w.n }})</option>{% endfor %}
+          {% for w in cards %}<option value="{{ w.id }}"{{ ' selected' if cur_want and cur_want._id == w.id }}>{{ w.who }} ({{ w.n }})</option>{% endfor %}
         </optgroup>{% endfor %}
       </select></label>
     {% if not cur_want %}<label class="field">Set

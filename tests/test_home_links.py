@@ -3,7 +3,6 @@
 import html
 
 from fastapi.testclient import TestClient
-
 from sleeper import config
 from sleeper.db import DB
 from sleeper.web import create_app

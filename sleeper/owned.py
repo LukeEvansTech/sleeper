@@ -27,15 +27,19 @@ def unowned(db: DB) -> list[dict]:
 
 def value(db: DB, w: dict) -> dict | None:
     """Median of the last COMPS PSA 10 sales of the card, with how many and the latest date. Split
-    prints share their family's comps, so a print whose card list names a star count ("SR★★") counts
-    only sales in that star bucket."""
-    stars = str(w.get("cards") or "").count("★")
+    prints share their family's comps, so a print with a card list counts only sales in its star
+    bucket: "SR★★" is 2, "UR" with no star is "-"."""
+    cards = str(w.get("cards") or "")
+    stars = cards.count("★")
+    bucket = (
+        (str(stars) if stars else "-") if cards.strip() else ""
+    )  # "": the card list says nothing
     rows = db.all(
         "SELECT usd, date FROM sold WHERE want_id = ? AND kind = 'psa' AND (? = '' OR star = ?) "
         "ORDER BY date DESC LIMIT ?",
         match.comp_id(w),
-        str(stars or ""),
-        str(stars or ""),
+        bucket,
+        bucket,
         COMPS,
     )
     if not rows:

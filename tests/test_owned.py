@@ -90,5 +90,15 @@ def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_
         )
     db.mark_owned(two, "PSA 10")
     assert owned.value(db, db.want(two))["usd"] == 900
+    promo = db.save_want(
+        {
+            "set": "EVA",
+            "who": "Kaworu promo",
+            "match": "kaworu",
+            "family": fam,
+            "cards": "UEPR/EVA-1-039 UR",
+        }
+    )
+    assert owned.value(db, db.want(promo)) is None  # no unstarred sale yet
     db.save_want(db.want(two), two, enabled=True)
     assert db.want(two)["_enabled"] is False

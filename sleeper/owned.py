@@ -26,10 +26,16 @@ def unowned(db: DB) -> list[dict]:
 
 
 def value(db: DB, w: dict) -> dict | None:
-    """Median of the last COMPS PSA 10 sales of the card, with how many and the latest date."""
+    """Median of the last COMPS PSA 10 sales of the card, with how many and the latest date. Split
+    prints share their family's comps, so a print whose card list names a star count ("SR★★") counts
+    only sales in that star bucket."""
+    stars = str(w.get("cards") or "").count("★")
     rows = db.all(
-        "SELECT usd, date FROM sold WHERE want_id = ? AND kind = 'psa' ORDER BY date DESC LIMIT ?",
+        "SELECT usd, date FROM sold WHERE want_id = ? AND kind = 'psa' AND (? = '' OR star = ?) "
+        "ORDER BY date DESC LIMIT ?",
         match.comp_id(w),
+        str(stars or ""),
+        str(stars or ""),
         COMPS,
     )
     if not rows:

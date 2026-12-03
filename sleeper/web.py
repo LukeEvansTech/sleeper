@@ -674,7 +674,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         form = await request.form()
         name, view = str(form.get("set", "")), str(form.get("view", "cards"))
         step = {"up": -1, "down": 1}.get(str(form.get("dir", "")), 0)
-        sets = ordered_sets((w.get("set", "") for w in db.wants()), db.get(SET_ORDER, []))
+        sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
         anchor = f"set-{name.lower()}" + ("-row" if view == "table" else "")
         view = "table" if view == "table" else "cards"

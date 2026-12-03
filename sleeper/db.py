@@ -169,6 +169,8 @@ class DB(fkdb.DB):
 
     def save_want(self, spec: dict, want_id: int | None = None, enabled: bool = True) -> int:
         clean = {k: v for k, v in spec.items() if not k.startswith("_")}
+        if want_id is not None and self.one("SELECT 1 FROM owned WHERE want_id = ?", want_id):
+            enabled = False  # an owned card stays off, whatever an import or the form says
         body = json.dumps(clean, ensure_ascii=False)
         if want_id is None:
             return self.run("INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled))

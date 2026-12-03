@@ -63,3 +63,32 @@ def test_deleting_an_owned_want_drops_it_from_owned(env):
     db.mark_owned(w, "PSA 10")
     client.post(f"/wants/{w}/delete")
     assert not db.owned() and "Cloud" not in client.get("/owned").text
+
+
+def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_import(env):
+    db, client = env
+    fam = db.save_want({"set": "EVA", "who": "Kaworu", "match": "kaworu"})
+    two = db.save_want(
+        {
+            "set": "EVA",
+            "who": "Kaworu 039 SR2",
+            "match": "kaworu",
+            "family": fam,
+            "cards": "UE15BT/EVA-1-039_p2 SR★★",
+        }
+    )
+    sales = [("2", 900)] + [("1", 100 + i) for i in range(4)]
+    for i, (star, usd) in enumerate(sales):
+        db.run(
+            "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
+            "VALUES (?, ?, 'psa', ?, ?, ?, 'Kaworu PSA 10')",
+            f"k{i}",
+            fam,
+            star,
+            usd,
+            f"2026-11-1{i}",
+        )
+    db.mark_owned(two, "PSA 10")
+    assert owned.value(db, db.want(two))["usd"] == 900
+    db.save_want(db.want(two), two, enabled=True)
+    assert db.want(two)["_enabled"] is False

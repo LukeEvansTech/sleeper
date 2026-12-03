@@ -66,7 +66,7 @@ def test_deleting_an_owned_want_drops_it_from_owned(env):
 
 
 def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_import(env):
-    db, client = env
+    db, _ = env
     fam = db.save_want({"set": "EVA", "who": "Kaworu", "match": "kaworu"})
     two = db.save_want(
         {

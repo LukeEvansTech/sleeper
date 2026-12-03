@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import match, photos
 from .db import DB
+from .groups import UA_RARITY
 
 COMPS = 5  # recent PSA 10 sales the value is the median of
 
@@ -27,13 +28,11 @@ def unowned(db: DB) -> list[dict]:
 
 def value(db: DB, w: dict) -> dict | None:
     """Median of the last COMPS PSA 10 sales of the card, with how many and the latest date. Split
-    prints share their family's comps, so a print with a card list counts only sales in its star
-    bucket: "SR★★" is 2, "UR" with no star is "-"."""
-    cards = str(w.get("cards") or "")
-    stars = cards.count("★")
-    bucket = (
-        (str(stars) if stars else "-") if cards.strip() else ""
-    )  # "": the card list says nothing
+    prints share their family's comps, so a print whose card list names one rarity counts only sales
+    in its star bucket: "SR★★" is 2, "UR" is "-". None named, or several, leave every sale in."""
+    found = {a + b for a, b in UA_RARITY.findall(str(w.get("cards") or ""))}
+    stars = next(iter(found)).count("★") if len(found) == 1 else None
+    bucket = "" if stars is None else str(stars) if stars else "-"
     rows = db.all(
         "SELECT usd, date FROM sold WHERE want_id = ? AND kind = 'psa' AND (? = '' OR star = ?) "
         "ORDER BY date DESC LIMIT ?",

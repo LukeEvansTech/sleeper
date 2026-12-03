@@ -100,5 +100,15 @@ def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_
         }
     )
     assert owned.value(db, db.want(promo)) is None  # no unstarred sale yet
+    mixed = db.save_want(
+        {
+            "set": "EVA",
+            "who": "Kaworu 039 both",
+            "match": "kaworu",
+            "family": fam,
+            "cards": "UE15BT/EVA-1-039_p1 SR★, UE15BT/EVA-1-039_p2 SR★★",
+        }
+    )
+    assert owned.value(db, db.want(mixed))["n"] == 5  # two rarities: every sale counts
     db.save_want(db.want(two), two, enabled=True)
     assert db.want(two)["_enabled"] is False

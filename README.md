@@ -46,7 +46,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   not a win, because eBay hides the winner's own maximum, and the page totals the results.
 - **Owned**: **Got it** on a want records the grade and the day, switches the want off and moves it from
   Wants to the Owned page, which shows what PSA 10 copies have sold for since (median of the last
-  five). **Want again** undoes it. `/api/v1/wants` gives each want's `owned` grade, or null.
+  five). **Want again** undoes it. In `/api/v1/wants`, `owned` holds the grade of an owned card, or null.
 - **Verdict**: `great` / `good` / `fair` / `high` against the 90-day sold median for the same
   card, kind (PSA 10 or raw) and star bucket, plus the cost of one PSA 10 by grading a raw copy:
   `(raw price + grading fee + shipping) / gem rate`. The gem rate is the card's own PSA pop when 10

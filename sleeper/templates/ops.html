@@ -1,49 +1,70 @@
 {% extends "base.html" %}
-{% block title %}Runs · sleeper{% endblock %}
+{% block title %}Runs · Sleeper{% endblock %}
+{# no script: the page reloads itself while a sweep runs, so the log keeps moving #}
+{% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block body %}
-<section class="head-row">
+<header class="pager-row">
   <h1>Runs</h1>
-  <form method="post" action="/ops/run"><button class="primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>
-</section>
-<dl class="settings">
-  <div><dt>Next sweep</dt><dd>{{ next_at.strftime('%a %d %b, %H:%M %Z') }} <span class="muted small">(cron {{ schedule }})</span></dd></div>
-  <div><dt>Alerts</dt><dd>{{ channels }} channel{{ 's' if channels != 1 }}{% if not public_url %} <span class="muted small">(no public URL set, so alert links are relative)</span>{% endif %}</dd></div>
-  <div><dt>1★ ceilings</dt><dd>PSA 10 {{ defaults.psa_1star_max | money }}, raw {{ defaults.raw_1star_max | money }} <a href="/wants">Change</a></dd></div>
-  <div><dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} {{ v | pct }}{{ ', ' if not loop.last }}{% endfor %}</dd></div>
-</dl>
-<form method="post" action="/ops/test-alert" class="inline"><button>Send a test alert</button></form>
+  <form method="post" action="/ops/run"><button class="btn primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>
+</header>
+{% set last = runs[0] if runs else none %}
+{% include "_status.html" %}
+<div class="panel"><div class="pad"><dl class="facts">
+  <dt>Next sweep</dt><dd><span class="num">{{ next_at.strftime('%a %d %b, %H:%M %Z') }}</span> <span class="muted">(cron {{ schedule }})</span></dd>
+  <dt>Alerts</dt><dd>{{ channels }} channel{{ 's' if channels != 1 }}{% if not public_url %} <span class="muted">(no public URL set, so alert links are relative)</span>{% endif %}</dd>
+  <dt>1★ ceilings</dt><dd>PSA 10 <span class="num">{{ defaults.psa_1star_max | money }}</span>, raw <span class="num">{{ defaults.raw_1star_max | money }}</span> <a href="/wants">Change</a></dd>
+  <dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} <span class="num">{{ v | pct }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None</span>{% endfor %}</dd>
+</dl></div></div>
+<form method="post" action="/ops/test-alert"><button class="btn">Send a test alert</button></form>
 {% if never or raw_off %}
-<h2>Wants that cannot match</h2>
-<table class="list">
-  <tr><th>Want</th><th>Search</th><th>Why</th></tr>
+<section class="panel">
+<header><h2>Wants that cannot match</h2></header>
+<div class="scroll" tabindex="0" role="region" aria-label="Wants that cannot match"><table>
+  <thead><tr><th>Want</th><th>Search</th><th>Why</th></tr></thead>
+  <tbody>
   {% for x in never %}
-  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td>{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td>Kept none of {{ x.returned }} results in the last 3 sweeps, mostly for a missing required word{% if x.words %} (<code>{{ x.words }}</code>){% endif %}. <a href="/api/v1/wants/{{ x.want_id }}/explain">Explain</a></td></tr>
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td data-label="Why">Kept none of {{ x.returned }} results in the last 3 sweeps, mostly for a missing required word{% if x.words %} (<code>{{ x.words }}</code>){% endif %}. <a href="/api/v1/wants/{{ x.want_id }}/explain">Explain</a></td></tr>
   {% endfor %}
   {% for x in raw_off %}
-  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td>Raw</td><td>Has a raw query, but <code>"raw": false</code> stops it running.</td></tr>
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">Raw</td><td data-label="Why">Has a raw query, but <code>"raw": false</code> stops it running.</td></tr>
   {% endfor %}
-</table>
+  </tbody>
+</table></div>
+</section>
 {% endif %}
 {% if dupes %}
-<h2>Cards wanted twice</h2>
-<p class="muted small">More than one want searches for each of these cards. A listing goes to only one of them, so switch off the copy you don't need.</p>
-<table class="list">
-  <tr><th>Card</th><th>Wants</th></tr>
+<section class="panel">
+<header><h2>Cards wanted twice</h2></header>
+<div class="pad"><p class="muted">More than one want searches for each of these cards. A listing goes to only one of them, so switch off the copy you don't need.</p></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Cards wanted twice"><table>
+  <thead><tr><th>Card</th><th>Wants</th></tr></thead>
+  <tbody>
   {% for d in dupes %}
-  <tr><td><code>{{ d.card }}</code></td><td>{% for x in d.wants %}<a href="/wants/{{ x.want_id }}">{{ x.who }}</a>{{ '; ' if not loop.last }}{% endfor %}</td></tr>
+  <tr><td><code>{{ d.card }}</code></td><td data-label="Wants">{% for x in d.wants %}<a href="/wants/{{ x.want_id }}">{{ x.who }}</a>{{ '; ' if not loop.last }}{% endfor %}</td></tr>
   {% endfor %}
-</table>
+  </tbody>
+</table></div>
+</section>
 {% endif %}
 {% if log %}
-<h2>Live log</h2>
-<pre class="log" id="log">{{ log | join('\n') }}</pre>
-{% if running %}<script>setInterval(async()=>{const r=await fetch('/ops/log');document.getElementById('log').textContent=await r.text()},5000)</script>{% endif %}
+<section class="panel">
+<header><h2>Live log</h2></header>
+<div class="pad"><pre class="cmd" id="log" tabindex="0">{{ log | join('\n') }}</pre></div>
+</section>
 {% endif %}
-<h2>History</h2>
-<table class="list">
-  <tr><th>Run</th><th>Started (UTC)</th><th>Trigger</th><th>Status</th><th class="n">Searches</th><th class="n">Listings</th><th class="n">Deals</th><th>Alerted</th></tr>
+<section class="panel">
+<header><h2>History</h2></header>
+{% if runs %}
+<div class="scroll" tabindex="0" role="region" aria-label="Sweep history"><table class="wide-table">
+  <thead><tr><th>Run</th><th>Started (UTC)</th><th>Trigger</th><th>Status</th><th class="r">Searches</th><th class="r">Listings</th><th class="r">Deals</th><th>Alerted</th></tr></thead>
+  <tbody>
   {% for x in runs %}
-  <tr><td><a href="/run/{{ x.id }}">{{ x.id }}</a></td><td>{{ x.started }}</td><td>{{ x.trigger }}</td><td>{{ x.status }}{% if x.error %} <span class="warn small">{{ x.error }}</span>{% endif %}</td><td class="n">{{ x.searches }}</td><td class="n">{{ x.listings }}</td><td class="n">{{ x.deals }}</td><td>{{ x.new_deals }} <span class="muted small">{{ x.alerts }}</span></td></tr>
+  <tr><td><a class="num" href="/run/{{ x.id }}">#{{ x.id }}</a></td><td class="num" data-label="Started (UTC)">{{ x.started }}</td><td data-label="Trigger">{{ x.trigger }}</td><td data-label="Status"><span class="badge {{ 'ok' if x.status == 'success' else 'warn' if x.status in ('partial', 'running') else 'bad' }}">{{ x.status }}</span>{% if x.error %} <span class="muted">{{ x.error }}</span>{% endif %}</td><td class="r num" data-label="Searches">{{ x.searches }}</td><td class="r num" data-label="Listings">{{ x.listings }}</td><td class="r num" data-label="Deals">{{ x.deals }}</td><td data-label="Alerted"><span class="num">{{ x.new_deals }}</span> <span class="muted">{{ x.alerts }}</span></td></tr>
   {% endfor %}
-</table>
+  </tbody>
+</table></div>
+{% else %}
+<div class="state"><p>No sweeps yet.</p><p class="muted">Press Sweep now, or wait for the next scheduled one.</p></div>
+{% endif %}
+</section>
 {% endblock %}

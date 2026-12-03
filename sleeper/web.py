@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 import datetime as dt
 import json
 import math
@@ -17,7 +16,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fieldkit import metrics, notify
+from fieldkit import design, metrics, notify
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -141,6 +140,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     db = db or DB(s.common.db_path)
     app = FastAPI(title="sleeper", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    design.mount(app)
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
@@ -158,6 +158,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.filters["star"] = star_label
     tpl.env.filters["ebay_img"] = ebay_img
     tpl.env.filters["pct"] = pct
+    tpl.env.filters["rating_tone"] = rating_tone
     tpl.env.globals["gixen_link"] = gixen_link
     tpl.env.globals["caution"] = match.caution
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
@@ -486,9 +487,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             counts=counts,
             picker=picker,
             price_max=cap,
-            price_step=builtins.next(
-                (i for i, v in enumerate(PRICE_SCALE) if cap and v >= cap), len(PRICE_SCALE)
-            ),
             price_scale=PRICE_SCALE,
             show=show,
             cur_want=cur_want,
@@ -627,7 +625,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     owned.add_routes(app, db, s.refs_dir, page)
 
     @app.get("/wants", response_class=HTMLResponse)
-    def wants_page(request: Request, set: str = "", view: str = "cards"):
+    def wants_page(request: Request, set: str = ""):
         wants = owned.unowned(db)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
@@ -664,7 +662,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             counts=counts,
             sets=sets,
             cur_set=set,
-            view="table" if view == "table" else "cards",
             thumbs=thumbs,
             defaults=db.defaults(),
         )
@@ -672,13 +669,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.post("/wants/sets/move")
     async def wants_set_move(request: Request):
         form = await request.form()
-        name, view = str(form.get("set", "")), str(form.get("view", "cards"))
+        name = str(form.get("set", ""))
         step = {"up": -1, "down": 1}.get(str(form.get("dir", "")), 0)
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
-        anchor = f"set-{name.lower()}" + ("-row" if view == "table" else "")
-        view = "table" if view == "table" else "cards"
-        return RedirectResponse(f"/wants?view={view}#{urllib.parse.quote(anchor)}", status_code=303)
+        anchor = urllib.parse.quote(f"set-{name.lower()}-row")
+        return RedirectResponse(f"/wants#{anchor}", status_code=303)
 
     @app.post("/wants/defaults")
     async def wants_defaults(request: Request):
@@ -890,6 +886,10 @@ def _file(base: Path, name: str) -> FileResponse:
     if not SAFE_NAME.match(name) or not (base / name).is_file():
         raise HTTPException(404, "no such image")
     return FileResponse(base / name, headers={"Cache-Control": "max-age=86400"})
+
+
+def rating_tone(rating: str) -> str:  # shared badge colour; an unrated listing gets none
+    return {"great": "ok", "good": "ok", "fair": "warn", "high": "bad"}.get(rating, "")
 
 
 def pct(v) -> str:

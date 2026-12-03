@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Ended · sleeper{% endblock %}
+{% from "_deals.html" import table %}
+{% block title %}Ended · Sleeper{% endblock %}
 {% block body %}
-<section class="head-row">
-  <h1>{{ total }} ended deal{{ 's' if total != 1 }}</h1>
-  <p class="muted small">Deals and alerts whose listing has since ended, newest first: {{ sold }} sold, {{ total - sold }} not sold. Final prices come from eBay.</p>
-  {% if tally.open or tally.range or tally.lost %}<p class="small">Sniping each auction at sleeper's max bid: {{ tally.lost }} lost, {{ tally.range }} in range (beat the final price, so a chance depending on the winner's hidden max and timing){% if tally.open %}, {{ tally.open }} probably won with no other bids{% endif %}. Each max bid is recalculated from sales before that auction's end day, never its own result, with the ceiling the listing had when sleeper saw it.</p>{% endif %}
-</section>
-<div class="grid">
-{% set show_outcome = true %}
-{% for r in rows %}{% include "_card.html" %}{% else %}<p class="muted empty">Nothing has ended yet. Sleeper asks eBay how each dropped deal finished on every sweep.</p>{% endfor %}
-</div>
+<h1><span class="num">{{ total }}</span> ended deal{{ 's' if total != 1 }}</h1>
+<p class="muted">Deals and alerts whose listing has since ended, newest first: <span class="num">{{ sold }}</span> sold, <span class="num">{{ total - sold }}</span> not sold. Final prices come from eBay.</p>
+{% if tally.open or tally.range or tally.lost %}<p>Sniping each auction at sleeper's max bid: <span class="num">{{ tally.lost }}</span> lost, <span class="num">{{ tally.range }}</span> in range (beat the final price, so a chance depending on the winner's hidden max and timing){% if tally.open %}, <span class="num">{{ tally.open }}</span> probably won with no other bids{% endif %}. Each max bid is recalculated from sales before that auction's end day, never its own result, with the ceiling the listing had when sleeper saw it.</p>{% endif %}
+{% if rows %}
+{{ table(rows, 'Ended deals', true) }}
+{% else %}
+<div class="panel"><div class="state"><p>Nothing has ended yet.</p><p class="muted">Sleeper asks eBay how each dropped deal finished on every sweep.</p></div></div>
+{% endif %}
 {% endblock %}

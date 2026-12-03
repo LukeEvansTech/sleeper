@@ -4,6 +4,7 @@ import datetime as dt
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import plain
 from sleeper import config, ebay_api, outcomes, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -196,7 +197,7 @@ def test_ended_page_lists_an_ended_deal_and_not_a_live_one(web):
     assert "/deal/100/psa" in html and "/deal/400/psa" in html
     assert "/deal/200/" not in html and "/deal/300/" not in html
     assert "$72.00" in html and "25 bids" in html and "Sold" in html and "over your" in html
-    assert '<span class="rating">' not in html and "of market" not in html  # no stale live rating
+    assert "<th>Rating</th>" not in html and "of market" not in html  # no stale live rating
     assert 'href="/ended"' in client.get("/").text  # in the main nav
     assert "/deal/100/" not in client.get("/").text  # not on the live deals list
     deal = client.get("/deal/100/psa").text
@@ -256,7 +257,7 @@ def test_max_bid_keeps_its_cents(web):
     listing(d, "1", active=1, ends="2099-01-01T00:00")
     d.run("UPDATE listings SET usd = 480, cap = 500, ship = 0, bids = '2 bids', cur = 'USD'")
     html = client.get("/?show=all").text
-    assert "Max bid $499.98" in html and "max bid $499.98" in html
+    assert "Max bid $499.98" in plain(html) and "max bid $499.98" in html
 
 
 def test_sold_out_stock_without_an_end_date_is_not_final(db):
@@ -466,8 +467,8 @@ def test_ended_auction_says_a_snipe_would_have_lost(web):
     html = client.get("/ended").text
     assert "Snipe would have lost" in html and "$34.98" in html and "it went for $72.00" in html
     assert "counts in the sold prices" in html  # the sale feeds the comps
-    assert "1 lost, 0 in range" in html
-    assert "$37.00 over your $40.00 ceiling" in html  # $72 + $5 delivery
+    assert "1 lost, 0 in range" in plain(html)
+    assert "$37.00 over your $40.00 ceiling" in plain(html)  # $72 + $5 delivery
 
 
 def test_a_max_bid_over_the_final_price_is_in_range_not_a_sure_win(web):
@@ -478,7 +479,7 @@ def test_a_max_bid_over_the_final_price_is_in_range_not_a_sure_win(web):
     # the winner's own maximum and the bid timing are hidden
     assert "Snipe in range" in html and "more than $30.00" in html
     assert "would probably have won" not in html
-    assert "0 lost, 1 in range" in html
+    assert "0 lost, 1 in range" in plain(html)
     assert "Snipe in range" in client.get("/deal/1/psa").text
 
 

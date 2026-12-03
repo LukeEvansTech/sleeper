@@ -5,6 +5,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import plain
 from sleeper import config, photos, sweep
 from sleeper.db import DB
 from sleeper.export import print_set as export_print_set
@@ -74,14 +75,12 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     page = client.get("/deal/222/psa")
     assert page.status_code == 200
     assert "Vegito" in page.text and "$656" in page.text
-    assert "Max bid" in page.text and "<b>$1,144.36</b>" in page.text
+    assert "Max bid" in page.text and "$1,144.36" in plain(page.text)
     assert client.get("/").status_code == 200
     # the listings page groups by deal rating unless asked otherwise; an unknown grouping falls back
     every = client.get("/?show=all").text
-    assert '<section class="deal-group" aria-label="' in every and "Group by" in every
-    assert (
-        '<h2>DBS <span class="muted small">2</span></h2>' in client.get("/?show=all&group=set").text
-    )
+    assert "</h2>" in every and "Group by" in every
+    assert "<h2>DBS <span" in client.get("/?show=all&group=set").text
     assert "<h2>Vegito <span" in client.get("/?show=all&group=card").text
     assert "<h2>" not in client.get("/?show=all&group=none").text.split("<main")[-1]
     assert client.get("/?group=bogus").text == client.get("/").text
@@ -319,27 +318,26 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     )
     page = client.get("/wants")
     assert "/refs/a.jpg" in page.text and "2 of 2 arts" in page.text
-    assert "<table" in client.get("/wants?view=table").text
+    assert "<table" in page.text
     client.post("/api/import", json={"wants": [{"set": "FMA", "who": "Scar", "q": "s"}]})
     grouped = client.get("/wants").text
     assert (
-        grouped.index('id="set-dbs-h"') < grouped.index("Vegito") < grouped.index('id="set-fma-h"')
+        grouped.index('id="set-dbs-row"')
+        < grouped.index("Vegito")
+        < grouped.index('id="set-fma-row"')
     )
-    assert grouped.index('id="set-fma-h"') < grouped.index("Scar")
-    assert 'id="set-fma-row"' in client.get("/wants?view=table").text
+    assert grouped.index('id="set-fma-row"') < grouped.index("Scar")
     # sets can be put in any order; the order holds on both views and the listings page chips
     r = client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("#set-fma")
-    moved_page = client.get("/wants").text
-    assert moved_page.index('id="set-fma-h"') < moved_page.index('id="set-dbs-h"')
-    table = client.get("/wants?view=table").text
+    assert r.status_code == 303 and r.headers["location"].endswith("#set-fma-row")
+    table = client.get("/wants").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
     home = client.get("/").text
-    assert home.index(">FMA</a>") < home.index(">DBS</a>")
+    assert home.index("<option>FMA</option>") < home.index("<option>DBS</option>")
     client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"})  # already first: no change
     client.post("/wants/sets/move", data={"set": "Nope", "dir": "down"})  # unknown set: ignored
-    assert client.get("/wants").text.index('id="set-fma-h"') < client.get("/wants").text.index(
-        'id="set-dbs-h"'
+    assert client.get("/wants").text.index('id="set-fma-row"') < client.get("/wants").text.index(
+        'id="set-dbs-row"'
     )
     client.post("/api/import", json={"wants": [{"who": "Setless", "q": "x"}]})  # set is optional
     assert (
@@ -366,7 +364,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     assert db.want(1)["skip"] == ["b.jpg"]
     assert "1 of 2 arts" in client.get("/wants").text
     # a card's own listings page shows the card it looks for, leaving out unticked art
-    assert '<a class="want-thumb" href="/refs/a.jpg">' in client.get("/?want=1&show=all").text
+    assert 'src="/refs/a.jpg"' in client.get("/?want=1&show=all").text
     r = client.post(
         "/wants/defaults",
         data={"psa_1star_max": "70", "raw_1star_max": "$12"},
@@ -480,9 +478,9 @@ def test_deal_page_shows_price_against_market(env, monkeypatch):
     client.post("/api/sold", json={"sold": _sold(3, 1000)})
     sweep.run(db, s, browser=lambda: FakeBrowser([BIN]))
     page = client.get("/deal/111/psa").text
-    assert "71% of market" in page and "sold median $1,000" in page
+    assert "71% of market" in plain(page) and "sold median is $1,000" in plain(page)
     assert "aria-current=page" in page
-    assert "71% of market" in client.get("/").text
+    assert "71% of market" in plain(client.get("/").text)
 
 
 def test_one_tiny_wanted_reference_keeps_a_low_score_unclear(tmp_path, monkeypatch):
@@ -505,8 +503,12 @@ def test_runs_page_tolerates_odd_gem_rates(env):
     db.put("gem_rates", {"FMA": "0.77", "EVA": None})
     db.put("defaults", {"psa_1star_max": "80", "raw_1star_max": None})
     page = client.get("/ops")
-    assert page.status_code == 200 and "FMA 77%" in page.text and "EVA not set" in page.text
-    assert "PSA 10 $80.00" in page.text
+    assert (
+        page.status_code == 200
+        and "FMA 77%" in plain(page.text)
+        and "EVA not set" in plain(page.text)
+    )
+    assert "PSA 10 $80.00" in plain(page.text)
 
 
 def test_imported_rarity_labels_the_art_picker(env):
@@ -690,14 +692,16 @@ def test_deals_filter_by_graded_raw_format_and_sort(env):
 
     got, page = ids("?show=all")
     assert sorted(got) == ["g1", "g2", "r1"]
-    assert 'Graded <span class="n">2</span>' in page and 'Raw <span class="n">1</span>' in page
+    assert "Graded (2)" in page and "Raw (1)" in page
     assert ids("?show=all&kind=psa")[0] == ["g1", "g2"]
     assert ids("?show=all&kind=raw")[0] == ["r1"]
     assert ids("?show=all&buy=auction")[0] == ["g1", "r1"]
     assert ids("?show=all&buy=offers")[0] == ["g2"]
-    assert ids("?show=all")[1].count('class="fmt fmt-offer"') == 1  # the Best Offer badge, g2 only
+    assert (
+        ids("?show=all")[1].count('<span class="badge">Offers</span>') == 1
+    )  # the Best Offer badge, g2 only
     # counts follow the other filter: two auctions, one of them raw
-    assert 'Raw <span class="n">1</span>' in ids("?show=all&buy=auction")[1]
+    assert "Raw (1)" in ids("?show=all&buy=auction")[1]
 
     def order(qs):
         page = client.get("/" + qs).text
@@ -720,8 +724,11 @@ def test_deals_filter_by_graded_raw_format_and_sort(env):
     ):  # empty, past the scale or unreadable: any price
         assert sorted(ids(f"?show=all&max={anything}")[0]) == ["g1", "g2", "r1"]
     page = client.get("/?show=all").text
-    assert 'value="16" data-scale="25,50,' in page and "any price" in page
-    assert 'value="9" data-scale' in client.get("/?show=all&max=450").text  # 450 shows on 500
+    assert "Any price" in page
+    assert '<option value="500" selected>' not in client.get("/?show=all").text
+    assert (
+        '<option value="450" selected>Up to $450</option>' in client.get("/?show=all&max=450").text
+    )
     # the card picker lists every enabled want with its live listing count
     assert f'<option value="{wid}">Vegito (3)</option>' in page
     assert f'<option value="{wid}" selected>' in client.get(f"/?show=all&want={wid}").text
@@ -813,10 +820,10 @@ def test_raw_caution_shows_on_raw_tiles_deal_page_and_alert(env, monkeypatch):
     alert = next(a for a in sent if a[3].endswith("/deal/333/raw"))
     assert "Fake risk: Proxies of this card are sold." in alert[2]
     page = client.get("/deal/333/raw").text
-    assert 'class="caution big"' in page and "Proxies of this card are sold." in page
+    assert "Fake risk" in page and "Proxies of this card are sold." in page
     home = client.get("/").text
-    assert 'class="caution"' in home
-    assert "gem-low" in home and "4% gem rate" in home and "PSA pop 1/27" in home
+    assert "Fake risk" in home
+    assert "4% gem rate" in plain(home) and "PSA pop 1/27" in plain(home)
 
 
 def test_rarity_and_grouping():
@@ -955,22 +962,15 @@ def test_print_set():
     assert export_print_set({"set": "DBS", "who": "Vegito SPR signature"}) == "DBS"
 
 
-def test_brand_assets_and_phone_nav(env):
+def test_pages_use_the_shared_design_and_the_identity_icons(env):
     _, _, c = env
     page = c.get("/ops").text
-    assert 'rel="manifest"' in page and 'src="/static/mark.svg"' in page
-    assert '<summary class="i-more here">' in page
-    assert c.get("/static/manifest.webmanifest").json()["icons"][0]["src"] == "/static/icon-192.png"
-    for name in (
-        "icon.svg",
-        "icon-192.png",
-        "icon-512.png",
-        "apple-touch-icon.png",
-        "icons/search.svg",
-    ):
-        assert c.get(f"/static/{name}").status_code == 200
-    home = c.get("/").text
-    assert '<details class="filter-more" open>' in home and "document.currentScript" in home
-    # A filter that is on keeps the fold open on a phone, and says how many are on.
-    on = c.get("/?show=deals&sort=price").text
-    assert "1 on" in on and "document.currentScript" not in on
+    assert 'data-app="sleeper"' in page and 'href="/design/app.css?v=' in page
+    assert "<title>Runs · Sleeper</title>" in page and 'rel="manifest"' in page
+    assert '<a href="/ops" aria-current=page>Runs</a>' in page
+    assert "/static/app.css" not in page and "<script" not in page
+    manifest = c.get("/static/manifest.webmanifest").json()
+    assert manifest["name"] == "Sleeper"
+    for src in ("/design/app.css", "/design/fonts/HostGrotesk.woff2", manifest["icons"][0]["src"]):
+        assert c.get(src).status_code == 200
+    assert c.get("/design/icons/sleeper-favicon.svg").status_code == 200

@@ -1,86 +1,58 @@
 {% extends "base.html" %}
 {% macro move(name) -%}
 {% if not cur_set and sets | length > 1 %}
-<form class="set-move" method="post" action="/wants/sets/move">
-  <input type="hidden" name="set" value="{{ name }}"><input type="hidden" name="view" value="{{ view }}">
-  <button name="dir" value="up" aria-label="Move {{ name or 'No set' }} up"{{ ' disabled' if name == sets[0] }}>&uarr;</button>
-  <button name="dir" value="down" aria-label="Move {{ name or 'No set' }} down"{{ ' disabled' if name == sets[-1] }}>&darr;</button>
+<form class="row" method="post" action="/wants/sets/move">
+  <input type="hidden" name="set" value="{{ name }}">
+  <button class="btn" name="dir" value="up" aria-label="Move {{ name or 'No set' }} up"{{ ' disabled' if name == sets[0] }}>&uarr;</button>
+  <button class="btn" name="dir" value="down" aria-label="Move {{ name or 'No set' }} down"{{ ' disabled' if name == sets[-1] }}>&darr;</button>
 </form>
 {% endif %}
 {%- endmacro %}
-{% block title %}Wants · sleeper{% endblock %}
+{% block title %}Wants · Sleeper{% endblock %}
 {% block body %}
-<section class="head-row">
-  <h1>{{ wants | length }} want{{ 's' if wants | length != 1 }}</h1>
-  <a class="button primary" href="/wants/new">Add card</a>
-</section>
-<nav class="filters" aria-label="Filter wants">
-  <span class="toggle">
-    <a href="?view={{ view }}" class="{{ 'on' if not cur_set }}">All sets</a>
-    {% for x in sets %}<a href="?view={{ view }}&amp;set={{ x | urlencode }}" class="{{ 'on' if x == cur_set }}">{{ x }}</a>{% endfor %}
-  </span>
-  <span class="toggle">
-    <a href="?view=cards&amp;set={{ cur_set | urlencode }}" class="{{ 'on' if view == 'cards' }}">Cards</a>
-    <a href="?view=table&amp;set={{ cur_set | urlencode }}" class="{{ 'on' if view == 'table' }}">Table</a>
-  </span>
-</nav>
-{% if view == 'cards' %}
-{% for name, items in groups %}
-{% set off = items | rejectattr('_enabled') | list %}
-<section class="want-group" id="set-{{ name | lower }}" aria-labelledby="set-{{ name | lower }}-h">
-<div class="group-head">
-<h2 id="set-{{ name | lower }}-h">{{ name or 'No set' }} <span class="muted small">{{ items | length - off | length }} on{% if off %}, {{ off | length }} paused{% endif %}</span></h2>
-{{ move(name) }}
+<header class="pager-row">
+  <h1><span class="num">{{ wants | length }}</span> want{{ 's' if wants | length != 1 }}</h1>
+  <a class="btn primary" href="/wants/new">Add card</a>
+</header>
+<div class="filter-links">
+  <a href="/wants"{{ ' aria-current="true"' | safe if not cur_set }}>All sets</a>
+  {% for x in sets %}<a href="/wants?set={{ x | urlencode }}"{{ ' aria-current="true"' | safe if x == cur_set }}>{{ x }}</a>{% endfor %}
 </div>
-<div class="grid">
+{% if not groups %}
+<div class="panel"><div class="state"><p>No wants{% if cur_set %} in {{ cur_set }}{% endif %} yet.</p><a class="btn primary" href="/wants/new">Add card</a></div></div>
+{% else %}
+<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Wants"><table class="wide-table">
+  <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>
+  {% for name, items in groups %}
+  <tbody>
+  <tr><th colspan="6" scope="colgroup" id="set-{{ name | lower }}-row"><span class="row">{{ name or 'No set' }} <span class="muted num">{{ items | length }}</span>{{ move(name) }}</span></th></tr>
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
-  <article class="tile want-tile{{ ' off' if not w._enabled }}{{ ' has-deals' if c[1] }}">
-    <div class="well">{% if t %}<img loading="lazy" src="/refs/{{ t.name }}" alt="">{% else %}<span class="noart">{{ w.set }}</span>{% endif %}</div>
-    <div class="label">
-      <strong class="name"><a class="tile-link" href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></strong>
-      <span class="meta"><span>{{ w.set }}</span>{% if t and t.total > 1 %}<span>{{ t.kept }} of {{ t.total }} arts</span>{% endif %}{% if not w._enabled %}<span>paused</span>{% endif %}</span>
-      <a class="grade" href="/?want={{ w._id }}&amp;show=deals"><span class="price">{{ c[1] or 0 }}</span><span class="rating {{ 'rating-great' if c[1] else 'muted' }}">deal{{ 's' if (c[1] or 0) != 1 }}</span></a>
-    </div>
-    <div class="ceilings muted">
-      <span>PSA 10: {% for k, v in (w.max or {}).items() %}{{ k | star or k }} {{ v | money }} {% else %}default{% endfor %}</span>
-      <span>Raw: {% if w.raw is sameas false %}off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} {{ v | money }} {% endfor %}{% if w.raw_max %}{{ w.raw_max | money }}{% elif not w.rawmax %}default{% endif %}{% endif %}</span>
-    </div>
-    <div class="tile-actions">
-      <a href="/?want={{ w._id }}&amp;show=all">{{ c[0] }} live listing{{ 's' if c[0] != 1 }}</a>
-      <a href="/wants/{{ w._id }}">Edit</a>
-    </div>
-  </article>
-  {% endfor %}
-</div>
-</section>
-{% endfor %}
-{% else %}
-<table class="list">
-  <tr><th>Set</th><th>Card</th><th>PSA ceiling</th><th>Raw ceiling</th><th>Live</th><th>Deals</th><th></th></tr>
-  {% for name, items in groups %}
-  <tr class="set-row"><th colspan="7" scope="colgroup" id="set-{{ name | lower }}-row"><span class="group-head">{{ name or 'No set' }} <span class="muted small">{{ items | length }}</span>{{ move(name) }}</span></th></tr>
-  {% for w in items %}
-  {% set c = counts.get(w._id, (0, 0)) %}
-  <tr class="{{ '' if w._enabled else 'off' }}">
-    <td>{{ w.set }}</td>
-    <td><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a> <a class="muted small" href="/wants/{{ w._id }}">edit</a>{% if w.cards %} <span class="muted small">{{ w.cards }}</span>{% endif %}</td>
-    <td>{% for k, v in (w.max or {}).items() %}{{ k | star or k }} {{ v | money }} {% endfor %}</td>
-    <td>{% if w.raw is sameas false %}off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star }} {{ v | money }} {% endfor %}{% if w.raw_max %}{{ w.raw_max | money }}{% endif %}{% endif %}</td>
-    <td><a href="/?want={{ w._id }}&amp;show=all">{{ c[0] }}</a></td>
-    <td><a href="/?want={{ w._id }}&amp;show=deals">{{ c[1] or 0 }}</a></td>
-    <td>{{ '' if w._enabled else 'paused' }}</td>
+  <tr>
+    <td><div class="item">
+      {% if t %}<img class="thumb" loading="lazy" src="/refs/{{ t.name }}" alt="">{% endif %}
+      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b><small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+    </div></td>
+    <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
+    <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
+    <td class="r num" data-label="Live"><a href="/?want={{ w._id }}&amp;show=all">{{ c[0] }}</a></td>
+    <td class="r num" data-label="Deals"><a href="/?want={{ w._id }}&amp;show=deals">{{ c[1] or 0 }}</a></td>
+    <td data-label="State">{% if w._enabled %}Watching{% else %}<span class="badge">Paused</span>{% endif %}</td>
   </tr>
   {% endfor %}
+  </tbody>
   {% endfor %}
-</table>
+</table></div></div>
 {% endif %}
-<form class="defaults" method="post" action="/wants/defaults">
-  <h2>Defaults</h2>
-  <p class="muted small">Used for 1★ copies of any card without a ceiling of its own.</p>
-  <label class="mini">1★ PSA 10 <input name="psa_1star_max" inputmode="decimal" value="{{ defaults.psa_1star_max }}"></label>
-  <label class="mini">1★ raw <input name="raw_1star_max" inputmode="decimal" value="{{ defaults.raw_1star_max }}"></label>
-  <button>Save defaults</button>
-</form>
+<section class="panel">
+  <header><h2>Defaults</h2><span class="muted">Used for 1★ copies of any card without a ceiling of its own.</span></header>
+  <form class="pad" method="post" action="/wants/defaults">
+    <div class="row">
+      <label class="field">1★ PSA 10<input class="input" name="psa_1star_max" inputmode="decimal" value="{{ defaults.psa_1star_max }}"></label>
+      <label class="field">1★ raw<input class="input" name="raw_1star_max" inputmode="decimal" value="{{ defaults.raw_1star_max }}"></label>
+    </div>
+    <div class="row"><button class="btn">Save defaults</button></div>
+  </form>
+</section>
 {% endblock %}

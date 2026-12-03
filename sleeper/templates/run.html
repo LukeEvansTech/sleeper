@@ -1,11 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Sweep #{{ run.id }} · sleeper{% endblock %}
+{% from "_deals.html" import table %}
+{% block title %}Sweep #{{ run.id }} · Sleeper{% endblock %}
 {% block body %}
-<h1>Sweep #{{ run.id }} <span class="muted">{{ run.status }}</span></h1>
-<p class="muted">Started {{ run.started }} UTC{% if run.finished %}, finished {{ run.finished }}{% endif %}. {{ run.searches }} searches, {{ run.listings }} listings, {{ run.deals }} deals, {{ run.new_deals }} alerted ({{ run.alerts }}).</p>
-{% if failed %}<p class="warn">Searches that failed every try: {{ failed | join(', ') }}</p>{% endif %}
-{% if run.error %}<p class="warn">{{ run.error }}</p>{% endif %}
-<div class="grid">
-{% for r in rows %}{% include "_card.html" %}{% else %}<p class="muted">No deals in this sweep.</p>{% endfor %}
-</div>
+<p class="muted"><a href="/ops">Runs</a> / Sweep #{{ run.id }}</p>
+<h1>Sweep #{{ run.id }} <span class="badge {{ 'ok' if run.status == 'success' else 'warn' if run.status == 'partial' else 'bad' }}">{{ run.status }}</span></h1>
+<p class="muted">Started {{ run.started }} UTC{% if run.finished %}, finished {{ run.finished }}{% endif %}. <span class="num">{{ run.searches }}</span> searches, <span class="num">{{ run.listings }}</span> listings, <span class="num">{{ run.deals }}</span> deals, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
+{% if failed %}<p class="status"><span><i class="dot bad"></i>Searches that failed every try: {{ failed | join(', ') }}</span></p>{% endif %}
+{% if run.error %}<p class="status"><span><i class="dot bad"></i>{{ run.error }}</span></p>{% endif %}
+{% if rows %}
+{{ table(rows, 'Deals in this sweep') }}
+{% else %}
+<div class="panel"><div class="state"><p>No deals in this sweep.</p></div></div>
+{% endif %}
 {% endblock %}

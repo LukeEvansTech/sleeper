@@ -99,10 +99,10 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     @app.post("/api/owned/{want_id}/market")
     async def market(request: Request, want_id: int) -> dict:
         """{"usd": price per copy, "as_of": "YYYY-MM-DD"} from a price guide."""
-        body = await request.json()
         try:
+            body = await request.json()
             usd = float(body["usd"])
-        except (KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError, ValueError) as e:  # bad JSON is a ValueError too
             raise HTTPException(400, "usd must be a number") from e
         as_of = str(body.get("as_of") or "")[:10]
         if not (0 < usd < 10_000_000) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):

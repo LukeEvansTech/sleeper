@@ -166,6 +166,10 @@ def test_a_card_without_psa_10_sales_is_worth_its_market_price_and_copies_count(
         client.post(f"/api/owned/{guide}/market", json={"usd": 5, "as_of": "today"}).status_code
         == 400
     )
+    bad = client.post(
+        f"/api/owned/{guide}/market", content=b"{", headers={"content-type": "application/json"}
+    )
+    assert bad.status_code == 400
     # marking it owned again keeps the market price
     db.mark_owned(guide, "PSA 10 x2")
     assert db.owned()[guide]["market_usd"] == 1500

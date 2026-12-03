@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Owned · sleeper{% endblock %}
+{% block body %}
+<section class="head-row">
+  <h1>{{ cards | length }} owned</h1>
+  {% if total %}<p class="muted">Worth about {{ total | money }} at recent PSA 10 sales</p>{% endif %}
+</section>
+{% if not cards %}
+<p class="muted">No owned cards yet. Use <strong>Got it</strong> on a want once the card is yours.</p>
+{% else %}
+<div class="grid">
+  {% for c in cards %}
+  <article class="tile want-tile owned-tile">
+    <div class="well">{% if c.art %}<img loading="lazy" src="/refs/{{ c.art }}" alt="">{% else %}<span class="noart">{{ c.w.set }}</span>{% endif %}</div>
+    <div class="label">
+      <strong class="name"><a class="tile-link" href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></strong>
+      <span class="meta"><span>{{ c.w.set }}</span><span>since {{ c.owned_on }}</span></span>
+      <span class="grade"><span class="price">{{ c.grade }}</span></span>
+    </div>
+    <div class="ceilings muted">
+      {% if c.value %}<span>PSA 10 sells for {{ c.value.usd | money }} <span class="small">(median of {{ c.value.n }}, last {{ c.value.last }})</span></span>{% else %}<span>No PSA 10 sales recorded</span>{% endif %}
+    </div>
+    <form class="tile-actions" method="post" action="/wants/{{ c.w._id }}/want-again">
+      <a href="/wants/{{ c.w._id }}">Edit</a>
+      <button class="link">Want again</button>
+    </form>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

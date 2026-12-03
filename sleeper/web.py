@@ -21,7 +21,7 @@ from fieldkit import metrics, notify
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, export, match, photos, summary, sweep, value
+from . import api, export, match, owned, photos, summary, sweep, value
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
@@ -624,10 +624,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         gixen_link,
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
+    owned.add_routes(app, db, s.refs_dir, page)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", view: str = "cards"):
-        wants = db.wants()
+        wants = owned.unowned(db)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
             for r in db.all(
@@ -637,7 +638,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         }
         if set:
             wants = [w for w in wants if w.get("set") == set]
-        sets = ordered_sets((w.get("set", "") for w in db.wants()), db.get(SET_ORDER, []))
+        sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         by_set: dict[str, list] = {}
         for w in wants:
             by_set.setdefault(w.get("set", ""), []).append(w)
@@ -673,7 +674,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         form = await request.form()
         name, view = str(form.get("set", "")), str(form.get("view", "cards"))
         step = {"up": -1, "down": 1}.get(str(form.get("dir", "")), 0)
-        sets = ordered_sets((w.get("set", "") for w in db.wants()), db.get(SET_ORDER, []))
+        sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
         anchor = f"set-{name.lower()}" + ("-row" if view == "table" else "")
         view = "table" if view == "table" else "cards"

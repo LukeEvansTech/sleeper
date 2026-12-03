@@ -304,6 +304,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             )
         }
         by_set: dict[str, list[dict]] = {}
+        owned = db.owned()
         for w in db.wants():
             refs = photos.refs_for(w, s.refs_dir)
             kept = [r for r in refs if r.name not in views.skipped(w)] or refs
@@ -315,6 +316,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "set": w.get("set", ""),
                     "cards": w.get("cards") or "",
                     "enabled": bool(w.get("_enabled")),
+                    # the card is Luke's now ("PSA 10"); null while it is still wanted
+                    "owned": (owned.get(w["_id"]) or {}).get("grade"),
                     "image": f"/refs/{kept[0].name}" if kept else "",
                     "live": n,
                     "deals": d,

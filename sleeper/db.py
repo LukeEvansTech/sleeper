@@ -17,6 +17,12 @@ CREATE TABLE IF NOT EXISTS wants (
     created TEXT NOT NULL DEFAULT (datetime('now')),
     updated TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- a want whose card Luke now has: switched off, shown on the Owned page instead of Wants
+CREATE TABLE IF NOT EXISTS owned (
+    want_id INTEGER PRIMARY KEY,
+    grade TEXT NOT NULL,
+    owned_on TEXT NOT NULL DEFAULT (date('now'))
+);
 CREATE TABLE IF NOT EXISTS listings (
     item_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -158,10 +164,13 @@ class DB(fkdb.DB):
             return None
         w = json.loads(r["spec"])
         w["_id"], w["_enabled"] = r["id"], bool(r["enabled"])
+        w["_owned"] = self.owned().get(want_id)
         return w
 
     def save_want(self, spec: dict, want_id: int | None = None, enabled: bool = True) -> int:
         clean = {k: v for k, v in spec.items() if not k.startswith("_")}
+        if want_id is not None and self.one("SELECT 1 FROM owned WHERE want_id = ?", want_id):
+            enabled = False  # an owned card stays off, whatever an import or the form says
         body = json.dumps(clean, ensure_ascii=False)
         if want_id is None:
             return self.run("INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled))
@@ -177,6 +186,26 @@ class DB(fkdb.DB):
             want_id,
         )
         return want_id
+
+    # --- owned ---
+    def owned(self) -> dict[int, dict]:
+        """{want id: {grade, owned_on}} for wants that still exist."""
+        rows = self.all(
+            "SELECT o.want_id, o.grade, o.owned_on FROM owned o JOIN wants w ON w.id = o.want_id"
+        )
+        return {r["want_id"]: {"grade": r["grade"], "owned_on": r["owned_on"]} for r in rows}
+
+    def mark_owned(self, want_id: int, grade: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO owned (want_id, grade) VALUES (?, ?)", (want_id, grade)
+            )
+            c.execute("UPDATE wants SET enabled = 0 WHERE id = ?", (want_id,))
+
+    def want_again(self, want_id: int) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
+            c.execute("UPDATE wants SET enabled = 1 WHERE id = ?", (want_id,))
 
     def blocked(self) -> set[str]:
         return {r["item_id"] for r in self.all("SELECT item_id FROM blocked")}

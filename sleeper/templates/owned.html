@@ -18,7 +18,7 @@
     <td data-label="Grade">{{ c.grade }}</td>
     <td class="num" data-label="Since">{{ c.owned_on }}</td>
     <td data-label="Worth">{% if not c.value %}<span class="muted">No price yet</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last <span class="num">{{ c.value.last }}</span>{% else %}Collectr market, <span class="num">{{ c.value.last }}</span>{% endif %}</small>{% endif %}</td>
-    <td class="r"><form class="row" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
+    <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
   </tr>
   {% endfor %}
   </tbody>

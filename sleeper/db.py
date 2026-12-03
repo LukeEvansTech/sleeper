@@ -134,6 +134,9 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "listings", "cur", "TEXT NOT NULL DEFAULT ''")
     # the slab label as read from the photo (JSON), added 2026-11-06
     fkdb.add_column(c, "listings", "slab", "TEXT")
+    # an owned card's market price per copy from a price guide (Collectr), and its date, 2026-12-03
+    fkdb.add_column(c, "owned", "market_usd", "REAL")
+    fkdb.add_column(c, "owned", "market_on", "TEXT")
 
 
 class DB(fkdb.DB):
@@ -189,18 +192,30 @@ class DB(fkdb.DB):
 
     # --- owned ---
     def owned(self) -> dict[int, dict]:
-        """{want id: {grade, owned_on}} for wants that still exist."""
+        """{want id: {grade, owned_on, market_usd, market_on}} for wants that still exist."""
         rows = self.all(
-            "SELECT o.want_id, o.grade, o.owned_on FROM owned o JOIN wants w ON w.id = o.want_id"
+            "SELECT o.want_id, o.grade, o.owned_on, o.market_usd, o.market_on "
+            "FROM owned o JOIN wants w ON w.id = o.want_id"
         )
-        return {r["want_id"]: {"grade": r["grade"], "owned_on": r["owned_on"]} for r in rows}
+        return {r["want_id"]: {k: r[k] for k in r.keys() if k != "want_id"} for r in rows}
 
     def mark_owned(self, want_id: int, grade: str) -> None:
         with self.tx() as c:
             c.execute(
-                "INSERT OR REPLACE INTO owned (want_id, grade) VALUES (?, ?)", (want_id, grade)
+                "INSERT INTO owned (want_id, grade) VALUES (?, ?) "
+                "ON CONFLICT (want_id) DO UPDATE SET grade = excluded.grade",
+                (want_id, grade),
             )
             c.execute("UPDATE wants SET enabled = 0 WHERE id = ?", (want_id,))
+
+    def set_market(self, want_id: int, usd: float, as_of: str) -> bool:
+        """Store a price guide's market price per copy for an owned card; False if it is not owned."""
+        if not self.one("SELECT 1 FROM owned WHERE want_id = ?", want_id):
+            return False
+        self.run(
+            "UPDATE owned SET market_usd = ?, market_on = ? WHERE want_id = ?", usd, as_of, want_id
+        )
+        return True
 
     def want_again(self, want_id: int) -> None:
         with self.tx() as c:

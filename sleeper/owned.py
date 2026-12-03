@@ -1,11 +1,14 @@
 """Cards Luke now has: "Got it" on a want switches it off and moves it from Wants to the Owned page,
-which shows the grade, the day and what PSA 10 copies have sold for since. "Want again" undoes it.
+which shows the grade, the day and what the card is worth. "Want again" undoes it.
 
-Sold comps keep their want, so an owned card's value stays visible; sweeps skip it like any paused want.
+A PSA 10 is worth the median of its recent PSA 10 sales; a card with none, or another grade, falls
+back on the market price a price guide gave for it (POST /api/owned/{id}/market, sent by the
+Collectr import). Sold comps keep their want; sweeps skip an owned card like any paused want.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
@@ -24,6 +27,22 @@ def unowned(db: DB) -> list[dict]:
     """Every want but the owned ones: the Wants page lists these."""
     owned = db.owned()
     return [w for w in db.wants() if w["_id"] not in owned]
+
+
+def copies(grade: str) -> int:
+    """ "PSA 10 x2" is two copies."""
+    m = re.search(r"\bx(\d+)$", grade.strip())
+    return int(m.group(1)) if m else 1
+
+
+def worth(db: DB, w: dict, own: dict) -> dict | None:
+    """What one copy is worth: recent PSA 10 sales for a PSA 10, else the stored market price."""
+    sold = value(db, w) if own["grade"].startswith("PSA 10") else None
+    if sold:
+        return sold | {"source": "sold"}
+    if own.get("market_usd"):
+        return {"usd": own["market_usd"], "last": own.get("market_on") or "", "source": "market"}
+    return None
 
 
 def value(db: DB, w: dict) -> dict | None:
@@ -60,12 +79,13 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 {
                     "w": w,
                     "art": kept[0].name if kept else "",
-                    "value": value(db, w),
+                    "value": worth(db, w, owned[w["_id"]]),
+                    "copies": copies(owned[w["_id"]]["grade"]),
                     **owned[w["_id"]],
                 }
             )
         cards.sort(key=lambda c: (c["w"].get("set", ""), c["w"]["who"]))
-        total = sum(c["value"]["usd"] for c in cards if c["value"])
+        total = sum(c["value"]["usd"] * c["copies"] for c in cards if c["value"])
         return page(request, "owned.html", cards=cards, total=total)
 
     @app.post("/wants/{want_id}/owned")
@@ -75,6 +95,21 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         grade = str((await request.form()).get("grade") or "").strip()[:20] or "PSA 10"
         db.mark_owned(want_id, grade)
         return RedirectResponse("/owned", status_code=303)
+
+    @app.post("/api/owned/{want_id}/market")
+    async def market(request: Request, want_id: int) -> dict:
+        """{"usd": price per copy, "as_of": "YYYY-MM-DD"} from a price guide."""
+        try:
+            body = await request.json()
+            usd = float(body["usd"])
+        except (KeyError, TypeError, ValueError) as e:  # bad JSON is a ValueError too
+            raise HTTPException(400, "usd must be a number") from e
+        as_of = str(body.get("as_of") or "")[:10]
+        if not (0 < usd < 10_000_000) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
+            raise HTTPException(400, "usd must be positive and as_of a YYYY-MM-DD date")
+        if not db.set_market(want_id, usd, as_of):
+            raise HTTPException(404, "not an owned card")
+        return {"want_id": want_id, "usd": usd, "as_of": as_of}
 
     @app.post("/wants/{want_id}/want-again")
     def want_again(want_id: int):

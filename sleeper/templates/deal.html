@@ -1,100 +1,107 @@
 {% extends "base.html" %}
-{% block title %}{{ r.v.headline }} · sleeper{% endblock %}
+{% from "_deals.html" import table, market, outcome, hindsight %}
+{% block title %}{{ r.v.headline }} · Sleeper{% endblock %}
 {% block body %}
-<section class="verdict">
-  <h1>{{ r.v.headline }}</h1>
-  <p class="advice"><span class="badge rating-{{ r.v.rating }}">{{ r.v.rating }}</span> {{ r.v.advice }}</p>
-  {% set fake_risk = caution(w, r.kind) %}
-  {% if fake_risk %}<p class="caution big"><b>Fake risk</b> {{ fake_risk }}</p>{% endif %}
-  {% set v, kind, star, big = r.v, r.kind, r.star, true %}{% include "_meter.html" %}
-  <div class="actions">
-    <a class="button primary" href="https://www.ebay.com/itm/{{ r.item_id }}">Open on eBay</a>
-    <a class="button" href="/wants/{{ w._id }}">Edit want</a>
-    {% if r.auction and r.active and not r.outcome %}<a class="button" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
+<p class="muted"><a href="/">Deals</a> / <a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></p>
+<h1>{{ r.v.headline }}</h1>
+<p><span class="badge {{ r.v.rating | rating_tone }}">{{ r.v.rating | capitalize }}</span> {{ r.v.advice }}</p>
+{% set fake_risk = caution(w, r.kind) %}
+{% if fake_risk %}<p><span class="badge warn">Fake risk</span> {{ fake_risk }}</p>{% endif %}
+{% if r.v.market %}<p>{{ market(r.v, true) }}.</p>
+{% else %}<p class="muted">No {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %} sales of this card in the last 90 days to set this price against.</p>{% endif %}
+<div class="row">
+  <a class="btn primary" href="https://www.ebay.com/itm/{{ r.item_id }}">Open on eBay</a>
+  <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
+  {% if r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
+</div>
+{% if not r.active and not r.outcome %}<p class="status"><span><i class="dot warn"></i>This listing was not in the latest search: it may have sold or ended.</span></p>{% endif %}
+
+{% if r.outcome %}
+<section class="panel">
+  <header><h2>How it ended</h2></header>
+  <div class="pad">{{ outcome(r) }}{% if r.hindsight %}{{ hindsight(r) }}{% endif %}</div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <header><h2>Photo and official art</h2></header>
+  <div class="pad">
+    <div class="row">
+      <figure>
+        {% if r.artd.photo %}<img src="/photos/{{ r.artd.photo }}" alt="Listing photo" width="280">{% else %}<img src="{{ r.img | ebay_img(1600) }}" alt="Listing photo" width="280">{% endif %}
+        <figcaption class="muted">Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}. Photo check: <span class="badge {{ 'ok' if r.artd.verdict == 'match' else 'warn' }}">{{ r.artd.verdict }}</span> score <span class="num">{{ r.artd.score }}</span>{% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
+      </figure>
+      {% set ordered = ([r.artd.ref] if r.artd.ref in refs else []) + (refs | reject('equalto', r.artd.ref) | list) %}
+      {% for ref in ordered[:3] %}
+      <figure>
+        <img src="/refs/{{ ref }}" alt="Official art" width="280">
+        <figcaption class="muted">Official art{% if ref == r.artd.ref %} (best match){% endif %}</figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+    {% if not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}
+    <p class="muted">Photo check compares the art only: a match means the same image, not that the card is genuine. Check the cert before buying a slab.</p>
   </div>
-  {% if r.outcome %}{% set show_outcome = true %}<h2>How it ended</h2>{% include "_outcome.html" %}{% if r.hindsight %}{% include "_hindsight.html" %}{% endif %}{% endif %}
-  {% if not r.active and not r.outcome %}<p class="warn">This listing was not in the latest search: it may have sold or ended.</p>{% endif %}
 </section>
 
-<section class="pics">
-  <figure>
-    {% if r.artd.photo %}<img src="/photos/{{ r.artd.photo }}" alt="Listing photo">{% else %}<img src="{{ r.img | ebay_img(1600) }}" alt="Listing photo">{% endif %}
-    <figcaption>Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}: photo check <b class="{{ 'ok' if r.artd.verdict == 'match' else 'warn' }}">{{ r.artd.verdict }}</b> (score {{ r.artd.score }}){% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
-  </figure>
-  {% set ordered = ([r.artd.ref] if r.artd.ref in refs else []) + (refs | reject('equalto', r.artd.ref) | list) %}
-  {% for ref in ordered[:3] %}
-  <figure class="{{ 'best' if ref == r.artd.ref }}">
-    <img src="/refs/{{ ref }}" alt="Official art">
-    <figcaption>Official art{% if ref == r.artd.ref %} (best match){% endif %}</figcaption>
-  </figure>
-  {% else %}
-  <figure class="noref"><figcaption>No official art on file for this card, so the photo was not checked.</figcaption></figure>
-  {% endfor %}
-</section>
-<p class="muted small">Photo check compares the art only: a match means the same image, not that the card is genuine. Check the cert before buying a slab.</p>
-
-<section>
-  <h2>The listing</h2>
-  <table class="facts">
-    <tr><th>Title</th><td>{{ r.title }}</td></tr>
-    <tr><th>Price</th><td>{{ r.usd | money }}{% if r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery{% endif %} = <b>{{ r.v.total | money }}</b></td></tr>
-    <tr><th>Your ceiling</th><td>{{ r.cap | money if r.cap else 'none set for this star bucket' }}</td></tr>
-    {% if r.auction %}<tr><th>Auction</th><td>{{ r.bids }} · {{ r.time_left }} left{% if r.v.snipe and not r.outcome %} · max bid <b>{{ r.v.snipe | bid }}</b>{% endif %}</td></tr>
-    {% if r.v.limit_why and not r.outcome %}<tr><th>Max bid</th><td>{% if r.v.snipe %}<b>{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish ${{ '{:,.0f}'.format(r.v.expected) }}.{% endif %}</td></tr>{% endif %}{% endif %}
-    {% if r.obo %}<tr><th>Best Offer</th><td>Accepts offers</td></tr>{% endif %}
-    <tr><th>Seen</th><td>first {{ r.first_seen }}, last {{ r.last_seen }}{% if r.low_usd and r.low_usd < r.usd %}, lowest {{ r.low_usd | money }}{% endif %}</td></tr>
-    {% if alerted %}<tr><th>Alerted</th><td>{{ alerted.sent }} UTC at {{ alerted.usd | money }}</td></tr>{% endif %}
-  </table>
+<section class="panel">
+  <header><h2>The listing</h2></header>
+  <div class="pad"><dl class="facts">
+    <dt>Title</dt><dd>{{ r.title }}</dd>
+    <dt>Price</dt><dd><span class="num">{{ r.usd | money }}</span>{% if r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery{% endif %} = <b class="num">{{ r.v.total | money }}</b></dd>
+    <dt>Your ceiling</dt><dd>{% if r.cap %}<span class="num">{{ r.cap | money }}</span>{% else %}None set for this star bucket{% endif %}</dd>
+    {% if r.auction %}<dt>Auction</dt><dd>{{ r.bids }} · {{ r.time_left }} left{% if r.v.snipe and not r.outcome %} · max bid <b class="num">{{ r.v.snipe | bid }}</b>{% endif %}</dd>
+    {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span>.{% endif %}</dd>{% endif %}{% endif %}
+    {% if r.obo %}<dt>Best Offer</dt><dd>Accepts offers</dd>{% endif %}
+    <dt>Seen</dt><dd>First {{ r.first_seen }}, last {{ r.last_seen }}{% if r.low_usd and r.low_usd < r.usd %}, lowest <span class="num">{{ r.low_usd | money }}</span>{% endif %}</dd>
+    {% if alerted %}<dt>Alerted</dt><dd>{{ alerted.sent }} UTC at <span class="num">{{ alerted.usd | money }}</span></dd>{% endif %}
+  </dl></div>
 </section>
 
-<section>
-  <h2>Why</h2>
-  <ul class="reasons">{% for x in r.v.reasons %}<li>{{ x }}</li>{% endfor %}</ul>
+<section class="panel">
+  <header><h2>Why</h2></header>
+  {% for x in r.v.reasons %}<div class="item"><div><p>{{ x }}</p></div></div>{% endfor %}
 </section>
 
-<section>
-  <h2>Sold prices, 90 days</h2>
+<section class="panel">
+  <header><h2>Sold prices, 90 days</h2></header>
   {% if card_comps %}
-  <table class="list">
-    <tr><th>Kind</th><th>Star</th><th>Median</th><th>Sales</th><th>Range</th><th>Last</th></tr>
-    {% for kind, star, c in card_comps %}
-    <tr><td>{{ 'PSA 10' if kind == 'psa' else 'raw' }}</td><td>{{ star | star or '?' }}</td><td>{{ c.median | money }}</td><td>{{ c.count }}</td><td>{{ c.low | money }} to {{ c.high | money }}</td><td>{{ c.last }}</td></tr>
-    {% endfor %}
-  </table>
-  {% else %}<p class="muted">No sales recorded for this card yet.</p>{% endif %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Sold prices"><table>
+    <thead><tr><th>Kind</th><th>Star</th><th class="r">Median</th><th class="r">Sales</th><th>Range</th><th>Last</th></tr></thead>
+    <tbody>{% for kind, star, c in card_comps %}
+    <tr><td>{{ 'PSA 10' if kind == 'psa' else 'Raw' }}</td><td data-label="Star">{{ star | star or '?' }}</td><td class="r num" data-label="Median">{{ c.median | money }}</td><td class="r num" data-label="Sales">{{ c.count }}</td><td class="num" data-label="Range">{{ c.low | money }} to {{ c.high | money }}</td><td class="num" data-label="Last">{{ c.last }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="state"><p class="muted">No sales recorded for this card yet.</p></div>{% endif %}
   {% if recent %}
-  <details><summary>Latest sales</summary>
-  <ul class="plain">{% for x in recent %}<li>{{ x.date }} · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · {{ x.usd | money }} · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></li>{% endfor %}</ul>
-  </details>
+  <header><h3>Latest sales</h3></header>
+  {% for x in recent %}<div class="item"><div><p><span class="num">{{ x.date }}</span> · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · <span class="num">{{ x.usd | money }}</span> · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></p></div></div>{% endfor %}
   {% endif %}
 </section>
 
 {% if pop %}
-<section>
-  <h2>PSA population</h2>
-  <table class="list">
-    <tr><th>Card</th><th>PSA 10s</th><th>Graded</th><th>Gem rate</th></tr>
-    {% for p in pop %}<tr><td>{{ p.descr }}</td><td>{{ p.gems }}</td><td>{{ p.total }}</td><td>{{ '%.0f%%' | format(100 * p.gems / p.total) if p.total else '' }}</td></tr>{% endfor %}
-  </table>
-  <p class="muted small">GemRate, fetched {{ pop[0].fetched }}.</p>
+<section class="panel">
+  <header><h2>PSA population</h2><span class="muted">GemRate, fetched {{ pop[0].fetched }}</span></header>
+  <div class="scroll" tabindex="0" role="region" aria-label="PSA population"><table>
+    <thead><tr><th>Card</th><th class="r">PSA 10s</th><th class="r">Graded</th><th class="r">Gem rate</th></tr></thead>
+    <tbody>{% for p in pop %}<tr><td>{{ p.descr }}</td><td class="r num" data-label="PSA 10s">{{ p.gems }}</td><td class="r num" data-label="Graded">{{ p.total }}</td><td class="r num" data-label="Gem rate">{{ '%.0f%%' | format(100 * p.gems / p.total) if p.total else '' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
 </section>
 {% endif %}
 
-<section>
-  <h2>Other live listings of this card</h2>
-  {% if others %}<div class="grid">{% for r in others %}{% include "_card.html" %}{% endfor %}</div>{% else %}<p class="muted">None.</p>{% endif %}
+<h2>Other live listings of this card</h2>
+{% if others %}{{ table(others, 'Other live listings') }}{% else %}<div class="panel"><div class="state"><p class="muted">None.</p></div></div>{% endif %}
+
+<section class="panel">
+  <header><h2>Look elsewhere</h2></header>
+  {% for label, href in links %}<div class="item"><div><p><a href="{{ href }}">{{ label }}</a></p></div></div>{% endfor %}
 </section>
 
-<section>
-  <h2>Look elsewhere</h2>
-  <ul class="links">{% for label, href in links %}<li><a href="{{ href }}">{{ label }}</a></li>{% endfor %}</ul>
-</section>
-
-<section>
-  <h2>Not interested?</h2>
-  <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block" class="inline">
-    <label class="mini">Reason <input name="reason" placeholder="fake, wrong card, seller" required></label>
-    <button>Block this listing</button>
+<section class="panel">
+  <header><h2>Not interested?</h2></header>
+  <form class="pad" method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">
+    <label class="field">Reason<input class="input" name="reason" placeholder="fake, wrong card, seller" required></label>
+    <div class="row"><button class="btn">Block this listing</button></div>
   </form>
 </section>
 {% endblock %}

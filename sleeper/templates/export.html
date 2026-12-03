@@ -1,40 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Export · sleeper{% endblock %}
+{% block title %}Export · Sleeper{% endblock %}
 {% block body %}
-<section class="head-row">
-  <div>
-    <h1>Export a checklist</h1>
-    <p class="muted">A file to send to someone sorting cards: the picture, name and print code of every want that's on. Prices and ceilings stay out. Tick what goes in; a group left with nothing ticked takes all of it. Your last choice is remembered.</p>
-  </div>
-</section>
-<form class="export-form" method="get" action="/export/download">
-  <fieldset>
-    <legend>Print sets</legend>
+
+  <h1>Export a checklist</h1>
+<p class="muted">A file to send to someone sorting cards: the picture, name and print code of every want that's on. Prices and ceilings stay out. Tick what goes in; a group left with nothing ticked takes all of it. Your last choice is remembered.</p>
+
+{% if not total %}
+<div class="panel"><div class="state"><p>No wants are switched on, so there is nothing to export.</p><a class="btn" href="/wants">Open wants</a></div></div>
+{% else %}
+<form class="panel" method="get" action="/export/download">
+  <header><h2>Print sets</h2></header>
+    <div class="pad">
     {% for series, codes in series %}
-    <div class="export-series">
-      <strong>{{ series or 'No set' }}</strong>
+    <div>
+      <b>{{ series or 'No set' }}</b>
+      <div class="row">
       {% for pick, n in codes %}
       {% set code = pick.split(':', 1)[1] %}
-      <label class="chip-check"><input type="checkbox" name="code" value="{{ pick }}" id="code-{{ pick | replace(':', '-') or 'none' }}"{{ ' checked' if not codes_on or pick in codes_on }}> {{ code or 'No code' }} <span class="n">{{ n }}</span>{% if set_name(code) %}<span class="about">{{ set_name(code) }}</span>{% endif %}</label>
+      <label class="row"><input type="checkbox" name="code" value="{{ pick }}" id="code-{{ pick | replace(':', '-') or 'none' }}"{{ ' checked' if not codes_on or pick in codes_on }}> <span>{{ code or 'No code' }} <span class="num muted">{{ n }}</span>{% if set_name(code) %}<span class="muted"> {{ set_name(code) }}</span>{% endif %}</span></label>
       {% endfor %}
+      </div>
     </div>
     {% endfor %}
-  </fieldset>
-  <fieldset>
-    <legend>Treatments and rarities</legend>
-    <div class="export-series">
+    </div>
+  <header><h2>Treatments and rarities</h2></header>
+    <div class="pad"><div class="row">
       {% for kind, n in kinds %}
-      <label class="chip-check"><input type="checkbox" name="kind" value="{{ kind }}" id="kind-{{ loop.index }}"{{ ' checked' if not kinds_on or kind in kinds_on }}> {{ kind }} <span class="n">{{ n }}</span></label>
+      <label class="row"><input type="checkbox" name="kind" value="{{ kind }}" id="kind-{{ loop.index }}"{{ ' checked' if not kinds_on or kind in kinds_on }}> <span>{{ kind }} <span class="num muted">{{ n }}</span></span></label>
       {% endfor %}
-    </div>
-  </fieldset>
-  <fieldset>
-    <legend>Format</legend>
-    <div class="export-series">
-      <label class="chip-check"><input type="radio" name="format" value="pdf" id="fmt-pdf"{{ ' checked' if fmt == 'pdf' }}> PDF</label>
-      <label class="chip-check"><input type="radio" name="format" value="html" id="fmt-html"{{ ' checked' if fmt != 'pdf' }}> Web page (opens offline)</label>
-    </div>
-  </fieldset>
-  <p><button class="button primary">Download checklist</button> <span class="muted small">{{ total }} cards are on in all.</span></p>
+    </div></div>
+  <header><h2>Format</h2></header>
+    <div class="pad"><div class="row">
+      <label class="row"><input type="radio" name="format" value="pdf" id="fmt-pdf"{{ ' checked' if fmt == 'pdf' }}> <span>PDF</span></label>
+      <label class="row"><input type="radio" name="format" value="html" id="fmt-html"{{ ' checked' if fmt != 'pdf' }}> <span>Web page (opens offline)</span></label>
+    </div></div>
+  <div class="pad"><div class="row"><button class="btn primary">Download checklist</button> <span class="muted"><span class="num">{{ total }}</span> cards are on in all.</span></div></div>
 </form>
+{% endif %}
 {% endblock %}

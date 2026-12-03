@@ -30,8 +30,8 @@ def env(tmp_path, monkeypatch):
 def test_tiles_say_auction_or_buy_it_now_and_auctions_link_to_gixen(env):
     _, _, client = env
     html = client.get("/?show=all").text
-    assert 'class="fmt fmt-auction">Auction<' in html
-    assert 'class="fmt fmt-bin">Buy it now<' in html
+    assert '<span class="badge">Auction</span>' in html
+    assert '<span class="badge">Buy it now</span>' in html
     assert "gixen.com/autosnipe.php?itemid=111" in html  # the auction only
     assert "maxbid" not in html  # its currency is unknown (browser search), so no bid is filled in
     assert "itemid=333" not in html

@@ -1,14 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Summary · sleeper{% endblock %}
+{% block title %}Summary · Sleeper{% endblock %}
 {% block body %}
-<section class="head-row">
+<header class="pager-row">
   <h1>Today's summary</h1>
-  <p class="muted small">
-    {%- if mail_on %}Emailed to {{ to }} at {{ next_at.strftime('%H:%M') }} each day. {% if last_result %}Last: {{ last_result }}.{% endif %}
-    {%- else %}The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.{% endif %}
-    This page shows what the next email would say.
-  </p>
-  {% if mail_on %}<form method="post" action="/summary/send"><button>Send it now</button></form>{% endif %}
-</section>
-<div class="summary-paper">{% include "_summary_body.html" %}</div>
+  {% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}
+</header>
+{% if mail_on %}
+<p class="status"><span><i class="dot ok"></i>Emailed to {{ to }} at <span class="num">{{ next_at.strftime('%H:%M') }}</span> each day{% if last_result %}. Last: {{ last_result }}{% endif %}</span></p>
+{% else %}
+<p class="status"><span><i class="dot warn"></i>The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.</span></p>
+{% endif %}
+<p class="muted">This page shows what the next email would say, drawn as the email is, on a light sheet.</p>
+<div class="panel">{% include "_summary_body.html" %}</div>
 {% endblock %}

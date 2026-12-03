@@ -1,60 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-app="sleeper">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#eef0f2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1620" media="(prefers-color-scheme: dark)">
-<title>{% block title %}sleeper{% endblock %}</title>
-<meta name="apple-mobile-web-app-title" content="sleeper">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181c" media="(prefers-color-scheme: dark)">
+<title>{% block title %}Sleeper{% endblock %}</title>
+<meta name="apple-mobile-web-app-title" content="Sleeper">
+<link rel="icon" href="/design/icons/sleeper-favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/design/icons/sleeper.png">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="preload" href="/static/fonts/Archivo-VF.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v={{ version | urlencode }}">
-<script>
-  // Set the saved theme before first paint, so a dark page never flashes light.
-  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (_e) {}
-</script>
-<script src="/static/app.js?v={{ version | urlencode }}" defer></script>
+<link rel="stylesheet" href="/design/app.css?v={{ version | urlencode }}">
 </head>
 <body>
-<a class="skip" href="#main">Skip to the page</a>
+{% set here = request.url.path %}
 <header class="top">
-  <a class="brand" href="/"><img class="brand-mark" src="/static/mark.svg" alt="" width="22" height="34">sleeper</a>
-  {% set here = request.url.path %}
-  {% set in_more = here.startswith('/owned') or here.startswith('/export') or here.startswith('/summary') or here.startswith('/ops') or here.startswith('/run') %}
+  <a class="mark" href="/" aria-label="Home"><img class="icon" src="/design/icons/sleeper.svg" alt="" width="28" height="28">Sleeper</a>
   <nav class="tabs" aria-label="Pages">
-    <a class="i-deals" href="/" {{ 'aria-current=page' if here == '/' or here.startswith('/deal') }}>Deals</a>
-    <a class="i-ended" href="/ended" {{ 'aria-current=page' if here.startswith('/ended') }}>Ended</a>
-    <a class="i-wants" href="/wants" {{ 'aria-current=page' if here.startswith('/wants') and here != '/wants/new' }}>Wants</a>
-    <a class="i-owned wide" href="/owned" {{ 'aria-current=page' if here.startswith('/owned') }}>Owned</a>
-    <a class="i-add" href="/wants/new" {{ 'aria-current=page' if here == '/wants/new' }}>Add card</a>
-    <a class="i-export wide" href="/export" {{ 'aria-current=page' if here.startswith('/export') }}>Export</a>
-    <a class="i-summary wide" href="/summary" {{ 'aria-current=page' if here.startswith('/summary') }}>Summary</a>
-    <a class="i-runs wide" href="/ops" {{ 'aria-current=page' if here.startswith('/ops') or here.startswith('/run') }}>Runs</a>
-    <details class="more">
-      <summary class="i-more{{ ' here' if in_more }}">More</summary>
-      <div class="more-menu">
-        <a class="i-owned" href="/owned" {{ 'aria-current=page' if here.startswith('/owned') }}>Owned</a>
-        <a class="i-export" href="/export" {{ 'aria-current=page' if here.startswith('/export') }}>Export</a>
-        <a class="i-summary" href="/summary" {{ 'aria-current=page' if here.startswith('/summary') }}>Summary</a>
-        <a class="i-runs" href="/ops" {{ 'aria-current=page' if here.startswith('/ops') or here.startswith('/run') }}>Runs</a>
-      </div>
-    </details>
+    <a href="/" {{ 'aria-current=page' if here == '/' or here.startswith('/deal') }}>Deals</a>
+    <a href="/ended" {{ 'aria-current=page' if here.startswith('/ended') }}>Ended</a>
+    <a href="/wants" {{ 'aria-current=page' if here.startswith('/wants') }}>Wants</a>
+    <a href="/owned" {{ 'aria-current=page' if here.startswith('/owned') }}>Owned</a>
+    <a href="/export" {{ 'aria-current=page' if here.startswith('/export') }}>Export</a>
+    <a href="/summary" {{ 'aria-current=page' if here.startswith('/summary') }}>Summary</a>
+    <a href="/ops" {{ 'aria-current=page' if here.startswith('/ops') or here.startswith('/run') }}>Runs</a>
   </nav>
-  <div class="tools">
-    <button type="button" class="i-search" data-open-search aria-label="Search" aria-keyshortcuts="Meta+K Control+K"><span class="word">Search</span><kbd>⌘K</kbd></button>
-    <button type="button" class="i-theme" data-theme-toggle aria-label="Dark theme" aria-pressed="false"></button>
-  </div>
 </header>
-<main id="main">
+<main class="container">
 {% block body %}{% endblock %}
 </main>
-<footer class="foot">sleeper {{ version }}. Prices are eBay.com US listings, landed at the Oregon forwarding address.</footer>
-<dialog class="palette" aria-label="Search wants and deals">
-  <input type="search" placeholder="Search cards, sets and deals" aria-controls="palette-results" autocomplete="off">
-  <ul id="palette-results" role="listbox"></ul>
-</dialog>
+<p class="foot">Sleeper <span class="num">{{ version }}</span>. Prices are eBay.com US listings, landed at the Oregon forwarding address.</p>
 </body>
 </html>

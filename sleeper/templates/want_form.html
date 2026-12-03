@@ -1,80 +1,81 @@
 {% extends "base.html" %}
-{% block title %}{{ w.who or 'Add card' }} · sleeper{% endblock %}
+{% block title %}{{ w.who or 'Add card' }} · Sleeper{% endblock %}
 {% block body %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-<div class="want-page">
-<aside class="want-art">
-  {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}">{% else %}<span class="noart">{{ w.set or 'New card' }}</span>{% endif %}
-  {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
-  {# a form sent back with an error does not carry the owned state: show neither box then #}
-  {% if error %}
-  {% elif w._owned %}
-  <form class="owned-box" method="post" action="/wants/{{ w._id }}/want-again">
-    <p><strong>Owned</strong>, {{ w._owned.grade }} since {{ w._owned.owned_on }}. <a href="/owned">All owned cards</a></p>
-    <button>Want again</button>
-  </form>
-  {% elif w._id %}
-  <form class="owned-box" method="post" action="/wants/{{ w._id }}/owned">
-    <p>Have this card now? It moves to Owned and stops being searched.</p>
-    <label class="mini">Grade <input name="grade" value="PSA 10" list="grades" maxlength="20"></label>
-    <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
-    <button>Got it</button>
-  </form>
-  {% endif %}
-</aside>
-<div>
+<p class="muted"><a href="/wants">Wants</a> / {{ w.who or 'Add card' }}</p>
 <h1>{{ w.who or 'Add a card to watch' }}</h1>
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
-{% if error %}<p class="warn" role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="/wants" class="want-form">
+{% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}" width="160">{% endif %}
+{% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
+{% if error %}<div class="panel"><div class="state error" role="alert"><h3>This was not saved</h3><p>{{ error }}</p></div></div>{% endif %}
+{# a form sent back with an error does not carry the owned state: show neither box then #}
+{% if error %}
+{% elif w._owned %}
+<form class="panel" method="post" action="/wants/{{ w._id }}/want-again"><div class="pad">
+  <p><b>Owned</b>, {{ w._owned.grade }} since <span class="num">{{ w._owned.owned_on }}</span>. <a href="/owned">All owned cards</a></p>
+  <div class="row"><button class="btn">Want again</button></div>
+</div></form>
+{% elif w._id %}
+<form class="panel" method="post" action="/wants/{{ w._id }}/owned"><div class="pad">
+  <p>Have this card now? It moves to Owned and stops being searched.</p>
+  <label class="field">Grade<input class="input" name="grade" value="PSA 10" list="grades" maxlength="20"></label>
+  <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
+  <div class="row"><button class="btn">Got it</button></div>
+</div></form>
+{% endif %}
+<form class="panel" method="post" action="/wants">
+  <div class="pad">
   {% if w._id %}<input type="hidden" name="_id" value="{{ w._id }}">{% endif %}
-  <label>Card name <input name="who" value="{{ w.who or '' }}" required placeholder="Vegito SPR signature"></label>
-  <label>Set or game tag <input name="set" value="{{ w.set or '' }}" required placeholder="DBS, FIN, FMA, EVA, CSM, AOT…">
-    <small>FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.</small></label>
-  <details class="more" {{ 'open' if not ua or w.q or w.rawq or w.id or w.need }}><summary>{{ 'Custom eBay search' if ua else 'eBay search' }}</summary>
-  {% if ua %}<small>Union Arena cards build their searches from the card name; fill these only to override that.</small>{% endif %}
-  <label>eBay search for PSA 10s <input name="q" value="{{ w.q or '' }}" placeholder="vegito bt7-118 psa 10"></label>
-  <label>eBay search for raw copies <input name="rawq" value="{{ w.rawq or '' }}" placeholder="optional"></label>
-  <label>Title must match (regex) <input name="id" value="{{ w.id or '' }}" placeholder="bt7-118|vegito"></label>
-  <label>Title must also match (regex) <input name="need" value="{{ w.need or '' }}" placeholder="optional"></label>
-  </details>
-  <fieldset><legend>PSA 10 ceiling (USD, landed)</legend>
-    {% for b in ['1', '2', '3', 'any'] %}<label class="mini">{{ b | star or 'any' }} <input name="max_{{ b }}" inputmode="decimal" value="{{ (w.max or {}).get(b, '') }}"></label>{% endfor %}
-  </fieldset>
-  <fieldset><legend>Raw ceiling (USD, landed)</legend>
-    {% for b in ['1', '2', '3', 'any'] %}<label class="mini">{{ b | star or 'any' }} <input name="rawmax_{{ b }}" inputmode="decimal" value="{{ (w.rawmax or {}).get(b, '') }}"></label>{% endfor %}
-  </fieldset>
-  <label>Card numbers <input name="cards" value="{{ w.cards or '' }}" placeholder="011, 012 (1★, 2★)"></label>
+  <label class="field">Card name<input class="input" name="who" value="{{ w.who or '' }}" required placeholder="Vegito SPR signature"></label>
+  <label class="field">Set or game tag<input class="input" name="set" value="{{ w.set or '' }}" required placeholder="DBS, FIN, FMA, EVA, CSM, AOT…">
+    <span class="help">FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.</span></label>
+  </div>
+  <header><h2>{{ 'Custom eBay search' if ua else 'eBay search' }}</h2></header>
+  <div class="pad">
+  {% if ua %}<p class="muted">Union Arena cards build their searches from the card name; fill these only to override that.</p>{% endif %}
+  <label class="field">eBay search for PSA 10s<input class="input" name="q" value="{{ w.q or '' }}" placeholder="vegito bt7-118 psa 10"></label>
+  <label class="field">eBay search for raw copies<input class="input" name="rawq" value="{{ w.rawq or '' }}" placeholder="optional"></label>
+  <label class="field">Title must match (regex)<input class="input" name="id" value="{{ w.id or '' }}" placeholder="bt7-118|vegito"></label>
+  <label class="field">Title must also match (regex)<input class="input" name="need" value="{{ w.need or '' }}" placeholder="optional"></label>
+  </div>
+  <header><h2>PSA 10 ceiling (USD, landed)</h2></header>
+  <div class="pad"><div class="row">
+    {% for b in ['1', '2', '3', 'any'] %}<label class="field">{{ b | star or 'Any' }}<input class="input" name="max_{{ b }}" inputmode="decimal" value="{{ (w.max or {}).get(b, '') }}"></label>{% endfor %}
+  </div></div>
+  <header><h2>Raw ceiling (USD, landed)</h2></header>
+  <div class="pad"><div class="row">
+    {% for b in ['1', '2', '3', 'any'] %}<label class="field">{{ b | star or 'Any' }}<input class="input" name="rawmax_{{ b }}" inputmode="decimal" value="{{ (w.rawmax or {}).get(b, '') }}"></label>{% endfor %}
+  </div></div>
+  <div class="pad">
+  <label class="field">Card numbers<input class="input" name="cards" value="{{ w.cards or '' }}" placeholder="011, 012 (1★, 2★)"></label>
+  </div>
   {% if art | length > 1 or (art and not kept) %}
-  <fieldset class="art-pick"><legend>Which of these arts do you want?</legend>
-    <small>Untick an art and listings whose photo matches it stop counting as deals. A photo that also matches an art you kept still counts, so use the star ceilings above to choose between near-identical versions.</small>
-    <div class="art-grid">
-    {% for a in art %}
-      <label class="art"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}>
-        <img loading="lazy" src="/refs/{{ a.name }}" alt=""><span>{{ a.label }}</span></label>
-      <input type="hidden" name="art_all" value="{{ a.name }}">
-    {% endfor %}
-    </div>
-  </fieldset>
+  <header><h2>Which of these arts do you want?</h2></header>
+  <div class="pad"><p class="muted">Untick an art and listings whose photo matches it stop counting as deals. A photo that also matches an art you kept still counts, so use the star ceilings above to choose between near-identical versions.</p></div>
+  {% for a in art %}
+  <div class="item"><label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><img class="thumb" loading="lazy" src="/refs/{{ a.name }}" alt=""><span>{{ a.label }}</span></label>
+    <input type="hidden" name="art_all" value="{{ a.name }}"></div>
+  {% endfor %}
   {% elif art %}
   {% for a in art %}{% if a.kept %}<input type="hidden" name="keep" value="{{ a.name }}">{% endif %}<input type="hidden" name="art_all" value="{{ a.name }}">{% endfor %}
   {% endif %}
-  <label>Official art files <input name="refs" value="{{ (w.refs or []) | join(', ') }}" placeholder="filenames in /api/refs"></label>
-  <label>Notes <input name="notes" value="{{ w.notes or '' }}"></label>
-  <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if w._enabled is not defined or w._enabled }}> Watching</label>
-  <details {{ 'open' if extra and extra != '{}' }}><summary>Advanced (JSON)</summary>
-    <textarea name="extra" rows="8">{{ extra }}</textarea>
-    <small>Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).</small>
-  </details>
-  <div class="actions">
-    <button class="primary">Save changes</button>
-    {% if w._id %}
-    <button formaction="/wants/{{ w._id }}/sweep" formnovalidate>Search this card now</button>
-    <button class="danger push" formaction="/wants/{{ w._id }}/delete" formnovalidate onclick="return confirm('Delete this want and its listings?')">Delete want</button>
-    {% endif %}
+  <div class="pad">
+  <label class="field">Official art files<input class="input" name="refs" value="{{ (w.refs or []) | join(', ') }}" placeholder="filenames in /api/refs"></label>
+  <label class="field">Notes<input class="input" name="notes" value="{{ w.notes or '' }}"></label>
+  <label class="row"><input type="checkbox" name="enabled" {{ 'checked' if w._enabled is not defined or w._enabled }}> Watching</label>
   </div>
+  <header><h2>Advanced (JSON)</h2></header>
+  <div class="pad">
+    <textarea class="input" name="extra" rows="8" style="height: auto; padding-block: 8px">{{ extra }}</textarea>
+    <p class="muted">Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).</p>
+  </div>
+  <div class="pad"><div class="row">
+    <button class="btn primary">Save changes</button>
+    {% if w._id %}
+    <button class="btn" formaction="/wants/{{ w._id }}/sweep" formnovalidate>Search this card now</button>
+    <button class="btn" formaction="/wants/{{ w._id }}/delete" formnovalidate onclick="return confirm('Delete this want and its listings?')">Delete want</button>
+    {% endif %}
+  </div></div>
 </form>
-</div>
-</div>
 {% endblock %}

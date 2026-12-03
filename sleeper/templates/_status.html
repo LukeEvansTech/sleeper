@@ -1,0 +1,6 @@
+{# The sweep status line: running, how the last one ended, or none yet. last is a runs row. #}
+<p class="status">
+  {% if running %}<span><i class="dot warn"></i>Sweep running now</span>
+  {% elif last %}<span><i class="dot {{ 'ok' if last.status == 'success' else 'warn' if last.status == 'partial' else 'bad' }}"></i>Last sweep {{ last.status }}, started {{ last.started }} UTC: <span class="num">{{ last.listings }}</span> listings checked</span>
+  {% else %}<span><i class="dot warn"></i>No sweep yet: <a href="/ops">start one</a> or <a href="/wants/new">add cards</a></span>{% endif %}
+</p>

@@ -1,31 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Owned · sleeper{% endblock %}
+{% block title %}Owned · Sleeper{% endblock %}
 {% block body %}
-<section class="head-row">
-  <h1>{{ cards | length }} owned</h1>
-  {% if total %}<p class="muted">Worth about {{ total | money }} at recent PSA 10 sales</p>{% endif %}
-</section>
+<h1><span class="num">{{ cards | length }}</span> owned</h1>
+{% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span> at recent PSA 10 sales</p>{% endif %}
 {% if not cards %}
-<p class="muted">No owned cards yet. Use <strong>Got it</strong> on a want once the card is yours.</p>
+<div class="panel"><div class="state"><p>No owned cards yet.</p><p class="muted">Use <b>Got it</b> on a want once the card is yours.</p><a class="btn" href="/wants">Open wants</a></div></div>
 {% else %}
-<div class="grid">
+<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="wide-table">
+  <thead><tr><th>Card</th><th>Grade</th><th>Since</th><th>Worth</th><th class="r">Actions</th></tr></thead>
+  <tbody>
   {% for c in cards %}
-  <article class="tile want-tile owned-tile">
-    <div class="well">{% if c.art %}<img loading="lazy" src="/refs/{{ c.art }}" alt="">{% else %}<span class="noart">{{ c.w.set }}</span>{% endif %}</div>
-    <div class="label">
-      <strong class="name"><a class="tile-link" href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></strong>
-      <span class="meta"><span>{{ c.w.set }}</span><span>since {{ c.owned_on }}</span></span>
-      <span class="grade"><span class="price">{{ c.grade }}</span></span>
-    </div>
-    <div class="ceilings muted">
-      {% if c.value %}<span>PSA 10 sells for {{ c.value.usd | money }} <span class="small">(median of {{ c.value.n }}, last {{ c.value.last }})</span></span>{% else %}<span>No PSA 10 sales recorded</span>{% endif %}
-    </div>
-    <form class="tile-actions" method="post" action="/wants/{{ c.w._id }}/want-again">
-      <a href="/wants/{{ c.w._id }}">Edit</a>
-      <button class="link">Want again</button>
-    </form>
-  </article>
+  <tr>
+    <td><div class="item">
+      {% if c.art %}<img class="thumb" loading="lazy" src="/refs/{{ c.art }}" alt="">{% endif %}
+      <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}</small></div>
+    </div></td>
+    <td data-label="Grade">{{ c.grade }}</td>
+    <td class="num" data-label="Since">{{ c.owned_on }}</td>
+    <td data-label="Worth">{% if c.value %}<span class="num">{{ c.value.usd | money }}</span> <small class="muted">median of {{ c.value.n }}, last <span class="num">{{ c.value.last }}</span></small>{% else %}<span class="muted">No PSA 10 sales recorded</span>{% endif %}</td>
+    <td class="r"><form class="row" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
+  </tr>
   {% endfor %}
-</div>
+  </tbody>
+</table></div></div>
 {% endif %}
 {% endblock %}

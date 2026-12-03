@@ -112,3 +112,14 @@ def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_
     assert owned.value(db, db.want(mixed))["n"] == 5  # two rarities: every sale counts
     db.save_want(db.want(two), two, enabled=True)
     assert db.want(two)["_enabled"] is False
+
+
+def test_a_form_sent_back_with_an_error_offers_neither_got_it_nor_want_again(env):
+    db, client = env
+    w = db.save_want({"set": "FIN", "who": "Zack", "q": "zack psa 10"})
+    db.mark_owned(w, "PSA 9")
+    r = client.post(
+        "/wants", data={"_id": str(w), "who": "Zack", "set": "FIN", "q": "zack", "extra": "{bad"}
+    )
+    assert "Got it" not in r.text and "Want again" not in r.text
+    assert db.owned()[w]["grade"] == "PSA 9"

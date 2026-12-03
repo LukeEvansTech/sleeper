@@ -7,7 +7,9 @@
 <aside class="want-art">
   {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}">{% else %}<span class="noart">{{ w.set or 'New card' }}</span>{% endif %}
   {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
-  {% if w._owned %}
+  {# a form sent back with an error does not carry the owned state: show neither box then #}
+  {% if error %}
+  {% elif w._owned %}
   <form class="owned-box" method="post" action="/wants/{{ w._id }}/want-again">
     <p><strong>Owned</strong>, {{ w._owned.grade }} since {{ w._owned.owned_on }}. <a href="/owned">All owned cards</a></p>
     <button>Want again</button>

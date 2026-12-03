@@ -79,10 +79,10 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     assert client.get("/").status_code == 200
     # the listings page groups by deal rating unless asked otherwise; an unknown grouping falls back
     every = client.get("/?show=all").text
-    assert "</h2>" in every and "Group by" in every
-    assert "<h2>DBS <span" in client.get("/?show=all&group=set").text
-    assert "<h2>Vegito <span" in client.get("/?show=all&group=card").text
-    assert "<h2>" not in client.get("/?show=all&group=none").text.split("<main")[-1]
+    assert 'scope="rowgroup"' in every and "Group by" in every
+    assert 'scope="rowgroup">DBS <span' in client.get("/?show=all&group=set").text
+    assert 'scope="rowgroup">Vegito <span' in client.get("/?show=all&group=card").text
+    assert 'scope="rowgroup"' not in client.get("/?show=all&group=none").text
     assert client.get("/?group=bogus").text == client.get("/").text
     assert client.get(f"/run/{run1}").status_code == 200
     assert client.get("/wants").status_code == 200

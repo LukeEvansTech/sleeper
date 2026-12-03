@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Summary · Sleeper{% endblock %}
 {% block body %}
-<header class="pager-row">
+<header class="page-head">
   <h1>Today's summary</h1>
   {% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}
 </header>

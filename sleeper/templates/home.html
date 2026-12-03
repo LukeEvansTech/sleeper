@@ -9,7 +9,7 @@
 {% block title %}{{ cur_want.who if cur_want else ('Deals' if show == 'deals' else 'New deals' if show == 'new' else 'Live listings') }} · Sleeper{% endblock %}
 {% block body %}
 {% if cur_want %}
-<header class="pager-row">
+<header class="page-head">
   <div class="row">
     {% if want_art %}<a href="/refs/{{ want_art }}"><img class="thumb" src="/refs/{{ want_art }}" alt="{{ cur_want.who }}, the card this want looks for"></a>{% endif %}
     <div>
@@ -18,7 +18,7 @@
     <p class="muted"><span class="num">{{ total }}</span> {{ 'deal' if show == 'deals' else 'new deal' if show == 'new' else 'live listing' }}{{ 's' if total != 1 }}{% if cur_want.cards %}. {{ cur_want.cards }}{% endif %}</p>
     </div>
   </div>
-  <div class="row">
+  <div class="acts wrap">
     <a class="btn" href="/wants/{{ cur_want._id }}">Edit want</a>
     <form method="post" action="/wants/{{ cur_want._id }}/sweep"><button class="btn">Sweep this card</button></form>
   </div>
@@ -27,8 +27,7 @@
 <h1><span class="num">{{ total }}</span> {% if show == 'deals' %}deal{{ 's' if total != 1 }}{% elif show == 'new' %}new deal{{ 's' if total != 1 }}{% else %}live listing{{ 's' if total != 1 }}{% endif %}</h1>
 {% endif %}
 {% include "_status.html" %}
-<form class="panel" method="get" action="/" aria-label="Filter listings"><div class="pad">
-  <div class="row">
+<form class="panel filters" method="get" action="/" aria-label="Filter listings">
     <label class="field">Show
       <select class="input" name="show">{{ opts([('deals', 'Deals'), ('new', 'New'), ('all', 'All live')], show) }}</select></label>
     <label class="field">Card
@@ -54,15 +53,11 @@
       <select class="input" name="sort">{{ opts([('deal', 'Best'), ('price', 'Cheapest'), ('ending', 'Ending'), ('new', 'Newest')], sort) }}</select></label>
     <label class="field">Group by
       <select class="input" name="group">{{ opts(group_options, group) }}</select></label>
-  </div>
-  <div class="row">
-    <button class="btn primary">Apply</button>
-    <a class="btn" href="/">Clear</a>
-  </div>
-</div></form>
-{% for title, items in groups %}
-{% if title %}<h2>{{ title }} <span class="muted num">{{ items | length }}</span></h2>{% endif %}
-{{ table(items, title or 'Listings') }}
+  <button class="btn primary">Apply</button>
+  <a class="btn" href="/">Clear</a>
+</form>
+{% if groups %}
+{{ table(none, 'Listings', groups=groups) }}
 {% else %}
 <div class="panel"><div class="state">
   {% if kind or buy %}<p>Nothing matches these filters.</p><a class="btn" href="{{ qs(kind_='', buy_='') }}">Show graded and raw in any format</a>
@@ -70,5 +65,5 @@
   {% elif show == 'deals' %}<p>No deals right now.</p><a class="btn" href="{{ qs(show_='all') }}">See every live listing</a><p class="muted">Or raise a ceiling on the <a href="/wants">Wants</a> page.</p>
   {% else %}<p>No live listings yet. The next sweep will look again.</p>{% endif %}
 </div></div>
-{% endfor %}
+{% endif %}
 {% endblock %}

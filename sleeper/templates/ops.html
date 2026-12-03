@@ -3,7 +3,7 @@
 {# no script: the page reloads itself while a sweep runs, so the log keeps moving #}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block body %}
-<header class="pager-row">
+<header class="page-head">
   <h1>Runs</h1>
   <form method="post" action="/ops/run"><button class="btn primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>
 </header>

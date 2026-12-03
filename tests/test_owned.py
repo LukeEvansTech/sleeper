@@ -123,3 +123,49 @@ def test_a_form_sent_back_with_an_error_offers_neither_got_it_nor_want_again(env
     )
     assert "Got it" not in r.text and "Want again" not in r.text
     assert db.owned()[w]["grade"] == "PSA 9"
+
+
+def test_a_card_without_psa_10_sales_is_worth_its_market_price_and_copies_count(env):
+    db, client = env
+    sold = db.save_want({"set": "FIN", "who": "Aerith", "q": "aerith psa 10"})
+    guide = db.save_want({"set": "PKM", "who": "Umbreon", "q": "umbreon psa 10"})
+    nine = db.save_want({"set": "PKM", "who": "Charizard", "q": "charizard psa 10"})
+    none = db.save_want({"set": "PKM", "who": "Ditto", "q": "ditto psa 10"})
+    db.run(
+        "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
+        "VALUES ('s1', ?, 'psa', '', 300, '2026-11-01', 'Aerith PSA 10')",
+        sold,
+    )
+    db.mark_owned(sold, "PSA 10")
+    db.mark_owned(guide, "PSA 10 x2")
+    db.mark_owned(nine, "PSA 9")
+    db.mark_owned(none, "PSA 10")
+    for want, usd in ((sold, 999), (guide, 1500), (nine, 200)):
+        r = client.post(f"/api/owned/{want}/market", json={"usd": usd, "as_of": "2026-12-03"})
+        assert r.status_code == 200
+    # PSA 10 sales win over the guide; a PSA 9 never takes PSA 10 sales
+    db.run(
+        "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
+        "VALUES ('s2', ?, 'psa', '', 5000, '2026-11-02', 'Charizard PSA 10')",
+        nine,
+    )
+    page = client.get("/owned").text
+    assert "$3,500" in page  # 300 + 2 x 1500 + 200
+    assert "Collectr market" in page and "No price yet" in page
+    assert (
+        client.post(f"/api/owned/{999}/market", json={"usd": 1, "as_of": "2026-12-03"}).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/owned/{guide}/market", json={"usd": "x", "as_of": "2026-12-03"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(f"/api/owned/{guide}/market", json={"usd": 5, "as_of": "today"}).status_code
+        == 400
+    )
+    # marking it owned again keeps the market price
+    db.mark_owned(guide, "PSA 10 x2")
+    assert db.owned()[guide]["market_usd"] == 1500

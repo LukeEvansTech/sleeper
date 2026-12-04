@@ -1,12 +1,13 @@
 {% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
 {% from "_deals.html" import table, market, outcome, hindsight %}
-{% block title %}{{ r.v.headline }} · Sleeper{% endblock %}
-{% block body %}
+{% block title %}{{ r.v.headline }}{% endblock %}
+{% block main %}
 <p class="muted"><a href="/">Deals</a> / <a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></p>
 <h1>{{ r.v.headline }}</h1>
-<p><span class="badge {{ r.v.rating | rating_tone }}">{{ r.v.rating | capitalize }}</span> {{ r.v.advice }}</p>
+<p>{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }} {{ r.v.advice }}</p>
 {% set fake_risk = caution(w, r.kind) %}
-{% if fake_risk %}<p><span class="badge warn">Fake risk</span> {{ fake_risk }}</p>{% endif %}
+{% if fake_risk %}<p>{{ fkp.badge('Fake risk', 'warn') }} {{ fake_risk }}</p>{% endif %}
 {% if r.v.market %}<p>{{ market(r.v, true) }}.</p>
 {% else %}<p class="muted">No {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %} sales of this card in the last 90 days to set this price against.</p>{% endif %}
 <div class="row">
@@ -14,7 +15,7 @@
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
   {% if r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
 </div>
-{% if not r.active and not r.outcome %}<p class="status"><span><i class="dot warn"></i>This listing was not in the latest search: it may have sold or ended.</span></p>{% endif %}
+{% if not r.active and not r.outcome %}{{ fkp.status_line([("warn", "This listing was not in the latest search: it may have sold or ended.")]) }}{% endif %}
 
 {% if r.outcome %}
 <section class="panel">
@@ -29,7 +30,7 @@
     <div class="row">
       <figure>
         {% if r.artd.photo %}<img src="/photos/{{ r.artd.photo }}" alt="Listing photo" width="280">{% else %}<img src="{{ r.img | ebay_img(1600) }}" alt="Listing photo" width="280">{% endif %}
-        <figcaption class="muted">Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}. Photo check: <span class="badge {{ 'ok' if r.artd.verdict == 'match' else 'warn' }}">{{ r.artd.verdict }}</span> score <span class="num">{{ r.artd.score }}</span>{% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
+        <figcaption class="muted">Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}. Photo check: {{ fkp.badge(r.artd.verdict, 'ok' if r.artd.verdict == 'match' else 'warn') }} score <span class="num">{{ r.artd.score }}</span>{% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
       </figure>
       {% set ordered = ([r.artd.ref] if r.artd.ref in refs else []) + (refs | reject('equalto', r.artd.ref) | list) %}
       {% for ref in ordered[:3] %}
@@ -54,7 +55,7 @@
     {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span>.{% endif %}</dd>{% endif %}{% endif %}
     {% if r.obo %}<dt>Best Offer</dt><dd>Accepts offers</dd>{% endif %}
     <dt>Seen</dt><dd>First {{ r.first_seen }}, last {{ r.last_seen }}{% if r.low_usd and r.low_usd < r.usd %}, lowest <span class="num">{{ r.low_usd | money }}</span>{% endif %}</dd>
-    {% if alerted %}<dt>Alerted</dt><dd>{{ alerted.sent }} UTC at <span class="num">{{ alerted.usd | money }}</span></dd>{% endif %}
+    {% if alerted %}<dt>Alerted</dt><dd>{{ fkp.when(alerted.sent) }} at <span class="num">{{ alerted.usd | money }}</span></dd>{% endif %}
   </dl></div>
 </section>
 
@@ -72,7 +73,7 @@
     <tr><td>{{ 'PSA 10' if kind == 'psa' else 'Raw' }}</td><td data-label="Star">{{ star | star or '?' }}</td><td class="r num" data-label="Median">{{ c.median | money }}</td><td class="r num" data-label="Sales">{{ c.count }}</td><td class="num" data-label="Range">{{ c.low | money }} to {{ c.high | money }}</td><td class="num" data-label="Last">{{ c.last }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
-  {% else %}<div class="state"><p class="muted">No sales recorded for this card yet.</p></div>{% endif %}
+  {% else %}{{ fkp.empty("No sales recorded for this card yet") }}{% endif %}
   {% if recent %}
   <header><h3>Latest sales</h3></header>
   {% for x in recent %}<div class="item"><div><p><span class="num">{{ x.date }}</span> · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · <span class="num">{{ x.usd | money }}</span> · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></p></div></div>{% endfor %}
@@ -90,7 +91,7 @@
 {% endif %}
 
 <h2>Other live listings of this card</h2>
-{% if others %}{{ table(others, 'Other live listings') }}{% else %}<div class="panel"><div class="state"><p class="muted">None.</p></div></div>{% endif %}
+{% if others %}{{ table(others, 'Other live listings') }}{% else %}<div class="panel">{{ fkp.empty("None") }}</div>{% endif %}
 
 <section class="panel">
   <header><h2>Look elsewhere</h2></header>

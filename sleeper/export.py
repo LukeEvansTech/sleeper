@@ -178,6 +178,7 @@ def add_routes(
             request,
             "export.html",
             {
+                "nav": "export",
                 "series": [
                     (x, sorted(codes[x].items()))
                     for x in ordered_sets(codes, db.get(set_order, []))

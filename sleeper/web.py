@@ -14,9 +14,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, metrics, notify
+from fieldkit import design, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -32,6 +31,17 @@ RATING_ORDER = api.RATING_ORDER
 SET_ORDER = "set_order"  # kv: set names in the order the pages list them
 # A deal whose photo shows another card stays off the deals list, as it stays out of alerts.
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
+TABS = [
+    ("deals", "Deals", "/"),
+    ("ended", "Ended", "/ended"),
+    ("wants", "Wants", "/wants"),
+    ("owned", "Owned", "/owned"),
+    ("export", "Export", "/export"),
+    ("summary", "Summary", "/summary"),
+    ("runs", "Runs", "/ops"),
+]
+# A page's tab from the first part of its path, where the two differ.
+NAV = {"": "deals", "deal": "deals", "ops": "runs", "run": "runs"}
 
 
 def money(v) -> str:
@@ -107,6 +117,8 @@ def price_cap(v: str) -> int:
 
 
 SHOWS = ("deals", "new", "all")
+KINDS = (("", "Graded and raw"), ("psa", "Graded"), ("raw", "Raw"))
+BUYS = (("", "Any"), ("bin", "Buy now"), ("auction", "Auction"), ("offers", "Offers"))
 NEW_HOURS = 24  # the New view: deals first seen this recently
 
 
@@ -139,7 +151,6 @@ def gixen_link(item_id: str, bid: float | None) -> str:
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
     app = FastAPI(title="sleeper", docs_url=None, redoc_url=None)
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     design.mount(app)
 
     @app.middleware("http")
@@ -164,6 +175,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
+    pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
 
     def when(iso: str) -> str:
         """An auction end in the app's timezone: '14:05 today', 'Fri 09:10'."""
@@ -186,7 +198,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         ]
 
     def page(request: Request, name: str, **ctx) -> HTMLResponse:
-        return tpl.TemplateResponse(request, name, ctx)
+        top = request.url.path.split("/")[1]
+        return tpl.TemplateResponse(request, name, {"nav": NAV.get(top, top), **ctx})
 
     def start_sweep(trigger: str, want_ids: list[int] | None = None) -> bool:
         if ledger.busy(db):
@@ -487,7 +500,15 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             counts=counts,
             picker=picker,
             price_max=cap,
-            price_scale=PRICE_SCALE,
+            # A ?max= off the scale (an old link) stays a choice, so the form shows it.
+            price_choices=[
+                (v, f"Up to {money(v)}") for v in sorted({*PRICE_SCALE, cap} - {0})
+            ],
+            kind_choices=[
+                (k, f"{label} ({counts['kind'][k]})")
+                for k, label in KINDS
+            ],
+            buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
             last=last,

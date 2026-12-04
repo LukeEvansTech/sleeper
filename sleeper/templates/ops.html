@@ -1,14 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Runs · Sleeper{% endblock %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Runs{% endblock %}
 {# no script: the page reloads itself while a sweep runs, so the log keeps moving #}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
-{% block body %}
+{% block main %}
 <header class="page-head">
   <h1>Runs</h1>
   <form method="post" action="/ops/run"><button class="btn primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>
 </header>
 {% set last = runs[0] if runs else none %}
-{% include "_status.html" %}
+{{ fkp.run_status(last, running, extra=[("", "%d listings checked" % (last.listings or 0))] if last and not running else []) }}
 <div class="panel"><div class="pad"><dl class="facts">
   <dt>Next sweep</dt><dd><span class="num">{{ next_at.strftime('%a %d %b, %H:%M %Z') }}</span> <span class="muted">(cron {{ schedule }})</span></dd>
   <dt>Alerts</dt><dd>{{ channels }} channel{{ 's' if channels != 1 }}{% if not public_url %} <span class="muted">(no public URL set, so alert links are relative)</span>{% endif %}</dd>
@@ -56,15 +57,15 @@
 <header><h2>History</h2></header>
 {% if runs %}
 <div class="scroll" tabindex="0" role="region" aria-label="Sweep history"><table class="wide-table">
-  <thead><tr><th>Run</th><th>Started (UTC)</th><th>Trigger</th><th>Status</th><th class="r">Searches</th><th class="r">Listings</th><th class="r">Deals</th><th>Alerted</th></tr></thead>
+  <thead><tr><th>Run</th><th>Started</th><th>Trigger</th><th>Status</th><th class="r">Searches</th><th class="r">Listings</th><th class="r">Deals</th><th>Alerted</th></tr></thead>
   <tbody>
   {% for x in runs %}
-  <tr><td><a class="num" href="/run/{{ x.id }}">#{{ x.id }}</a></td><td class="num" data-label="Started (UTC)">{{ x.started }}</td><td data-label="Trigger">{{ x.trigger }}</td><td data-label="Status"><span class="badge {{ 'ok' if x.status == 'success' else 'warn' if x.status in ('partial', 'running') else 'bad' }}">{{ x.status }}</span>{% if x.error %} <span class="muted">{{ x.error }}</span>{% endif %}</td><td class="r num" data-label="Searches">{{ x.searches }}</td><td class="r num" data-label="Listings">{{ x.listings }}</td><td class="r num" data-label="Deals">{{ x.deals }}</td><td data-label="Alerted"><span class="num">{{ x.new_deals }}</span> <span class="muted">{{ x.alerts }}</span></td></tr>
+  <tr><td><a class="num" href="/run/{{ x.id }}">#{{ x.id }}</a></td><td data-label="Started">{{ fkp.when(x.started) }}</td><td data-label="Trigger">{{ x.trigger }}</td><td data-label="Status">{{ fkp.run_badge(x.status) }}{% if x.error %} <span class="muted">{{ x.error }}</span>{% endif %}</td><td class="r num" data-label="Searches">{{ x.searches }}</td><td class="r num" data-label="Listings">{{ x.listings }}</td><td class="r num" data-label="Deals">{{ x.deals }}</td><td data-label="Alerted"><span class="num">{{ x.new_deals }}</span> <span class="muted">{{ x.alerts }}</span></td></tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% else %}
-<div class="state"><p>No sweeps yet.</p><p class="muted">Press Sweep now, or wait for the next scheduled one.</p></div>
+{{ fkp.empty("No sweeps yet", "Press Sweep now, or wait for the next scheduled one.") }}
 {% endif %}
 </section>
 {% endblock %}

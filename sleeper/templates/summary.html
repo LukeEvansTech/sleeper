@@ -1,14 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Summary · Sleeper{% endblock %}
-{% block body %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Summary{% endblock %}
+{% block main %}
 <header class="page-head">
   <h1>Today's summary</h1>
   {% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}
 </header>
 {% if mail_on %}
-<p class="status"><span><i class="dot ok"></i>Emailed to {{ to }} at <span class="num">{{ next_at.strftime('%H:%M') }}</span> each day{% if last_result %}. Last: {{ last_result }}{% endif %}</span></p>
+{{ fkp.status_line([("ok", "Emailed to " ~ to ~ " at " ~ next_at.strftime('%H:%M') ~ " each day" ~ (". Last: " ~ last_result if last_result))]) }}
 {% else %}
-<p class="status"><span><i class="dot warn"></i>The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.</span></p>
+{{ fkp.status_line([("warn", "The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.")]) }}
 {% endif %}
 <p class="muted">This page shows what the next email would say, drawn as the email is, on a light sheet.</p>
 <div class="panel">{% include "_summary_body.html" %}</div>

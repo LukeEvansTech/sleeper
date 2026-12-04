@@ -333,7 +333,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     table = client.get("/wants").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
     home = client.get("/").text
-    assert home.index("<option>FMA</option>") < home.index("<option>DBS</option>")
+    assert home.index('<option value="FMA">FMA</option>') < home.index('<option value="DBS">DBS</option>')
     client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"})  # already first: no change
     client.post("/wants/sets/move", data={"set": "Nope", "dir": "down"})  # unknown set: ignored
     assert client.get("/wants").text.index('id="set-fma-row"') < client.get("/wants").text.index(
@@ -479,7 +479,7 @@ def test_deal_page_shows_price_against_market(env, monkeypatch):
     sweep.run(db, s, browser=lambda: FakeBrowser([BIN]))
     page = client.get("/deal/111/psa").text
     assert "71% of market" in plain(page) and "sold median is $1,000" in plain(page)
-    assert "aria-current=page" in page
+    assert '<a href="/" aria-current="page">Deals</a>' in page
     assert "71% of market" in plain(client.get("/").text)
 
 
@@ -967,9 +967,9 @@ def test_pages_use_the_shared_design_and_the_identity_icons(env):
     page = c.get("/ops").text
     assert 'data-app="sleeper"' in page and 'href="/design/app.css?v=' in page
     assert "<title>Runs · Sleeper</title>" in page and 'rel="manifest"' in page
-    assert '<a href="/ops" aria-current=page>Runs</a>' in page
+    assert '<a href="/ops" aria-current="page">Runs</a>' in page
     assert "/static/app.css" not in page and "<script" not in page
-    manifest = c.get("/static/manifest.webmanifest").json()
+    manifest = c.get("/design/icons/sleeper.webmanifest").json()
     assert manifest["name"] == "Sleeper"
     for src in ("/design/app.css", "/design/fonts/HostGrotesk.woff2", manifest["icons"][0]["src"]):
         assert c.get(src).status_code == 200

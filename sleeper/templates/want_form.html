@@ -20,7 +20,7 @@
 {% elif w._id %}
 <form class="panel" method="post" action="/wants/{{ w._id }}/owned"><div class="pad">
   <p>Have this card now? It moves to Owned and stops being searched.</p>
-  <label class="field">Grade<input class="input" name="grade" value="PSA 10" list="grades" maxlength="20"></label>
+  {{ fkp.text("grade", "Grade", "PSA 10", list="grades", maxlength=20) }}
   <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
   <div class="row"><button class="btn">Got it</button></div>
 </div></form>
@@ -29,8 +29,7 @@
   <div class="pad">
   {% if w._id %}<input type="hidden" name="_id" value="{{ w._id }}">{% endif %}
   {{ fkp.text("who", "Card name", w.who, required=true, placeholder="Vegito SPR signature") }}
-  <label class="field">Set or game tag<input class="input" name="set" value="{{ w.set or '' }}" required placeholder="DBS, FIN, FMA, EVA, CSM, AOT…">
-    <span class="help">FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.</span></label>
+  {{ fkp.text("set", "Set or game tag", w.set, required=true, placeholder="DBS, FIN, FMA, EVA, CSM, AOT…", help="FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.") }}
   </div>
   <header><h2>{{ 'Custom eBay search' if ua else 'eBay search' }}</h2></header>
   <div class="pad">
@@ -68,7 +67,7 @@
   </div>
   <header><h2>Advanced (JSON)</h2></header>
   <div class="pad">
-    {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono") }}
+    {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
   </div>
   <div class="pad"><div class="row">
     <button class="btn primary">Save changes</button>

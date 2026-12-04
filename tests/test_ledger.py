@@ -71,7 +71,7 @@ def test_a_sweep_is_recorded_with_its_source(env):
     row = db.one("SELECT * FROM runs WHERE id = ?", run_id)
     assert (row["status"], row["listings"], row["trigger"]) == ("success", 1, "schedule")
     assert row["searches"] > 0 and row["finished"]
-    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listings"]
+    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listing"]
     assert runs.last_success(db, "status = 'success' AND searches > 0") > 0
 
 
@@ -93,7 +93,7 @@ def test_some_searches_failing_stays_a_success_but_says_it_was_cut_short(
     run_id = sweep_with(db, s, lambda n: [ROW] if n == 1 else None)
     row = db.one("SELECT status, failed FROM runs WHERE id = ?", run_id)
     assert row["status"] == "success" and row["failed"] != "[]"
-    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listings, cut short"]
+    assert runs.coverage(db, run_id) == ["eBay: ok, 1 listing, cut short"]
 
 
 def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):

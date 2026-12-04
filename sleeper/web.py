@@ -556,7 +556,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "links": buy_links(w),
             "alerted": db.one("SELECT * FROM alerts WHERE item_id = ? AND kind = ?", item_id, kind),
             # first and last seen are the sweep's naive local time: give them its zone
-            "seen": [dt.datetime.fromisoformat(r[k]).astimezone() for k in ("first_seen", "last_seen")],
+            "seen": [
+                dt.datetime.fromisoformat(r[k]).astimezone() for k in ("first_seen", "last_seen")
+            ],
         }
 
     @app.get("/deal/{item_id}/{kind}", response_class=HTMLResponse)

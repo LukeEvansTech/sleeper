@@ -12,7 +12,7 @@
 {% block title %}Wants{% endblock %}
 {% block main %}
 <header class="page-head">
-  <h1><span class="num">{{ wants | length }}</span> want{{ 's' if wants | length != 1 }}</h1>
+  <h1>{{ fkp.count(wants | length, "want") }}</h1>
   <a class="btn primary" href="/wants/new">Add card</a>
 </header>
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
@@ -47,8 +47,8 @@
   <header><h2>Defaults</h2><span class="muted">Used for 1★ copies of any card without a ceiling of its own.</span></header>
   <form class="pad" method="post" action="/wants/defaults">
     <div class="row">
-      <label class="field">1★ PSA 10<input class="input" name="psa_1star_max" inputmode="decimal" value="{{ defaults.psa_1star_max }}"></label>
-      <label class="field">1★ raw<input class="input" name="raw_1star_max" inputmode="decimal" value="{{ defaults.raw_1star_max }}"></label>
+      {{ fkp.text("psa_1star_max", "1★ PSA 10", defaults.psa_1star_max, inputmode="decimal") }}
+      {{ fkp.text("raw_1star_max", "1★ raw", defaults.raw_1star_max, inputmode="decimal") }}
     </div>
     <div class="row"><button class="btn">Save defaults</button></div>
   </form>

@@ -54,7 +54,7 @@
     {% if r.auction %}<dt>Auction</dt><dd>{{ r.bids }} · {{ r.time_left }} left{% if r.v.snipe and not r.outcome %} · max bid <b class="num">{{ r.v.snipe | bid }}</b>{% endif %}</dd>
     {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span>.{% endif %}</dd>{% endif %}{% endif %}
     {% if r.obo %}<dt>Best Offer</dt><dd>Accepts offers</dd>{% endif %}
-    <dt>Seen</dt><dd>First {{ r.first_seen }}, last {{ r.last_seen }}{% if r.low_usd and r.low_usd < r.usd %}, lowest <span class="num">{{ r.low_usd | money }}</span>{% endif %}</dd>
+    <dt>Seen</dt><dd>First {{ fkp.when(seen[0]) }}, last {{ fkp.when(seen[1]) }}{% if r.low_usd and r.low_usd < r.usd %}, lowest <span class="num">{{ r.low_usd | money }}</span>{% endif %}</dd>
     {% if alerted %}<dt>Alerted</dt><dd>{{ fkp.when(alerted.sent) }} at <span class="num">{{ alerted.usd | money }}</span></dd>{% endif %}
   </dl></div>
 </section>
@@ -70,19 +70,19 @@
   <div class="scroll" tabindex="0" role="region" aria-label="Sold prices"><table>
     <thead><tr><th>Kind</th><th>Star</th><th class="r">Median</th><th class="r">Sales</th><th>Range</th><th>Last</th></tr></thead>
     <tbody>{% for kind, star, c in card_comps %}
-    <tr><td>{{ 'PSA 10' if kind == 'psa' else 'Raw' }}</td><td data-label="Star">{{ star | star or '?' }}</td><td class="r num" data-label="Median">{{ c.median | money }}</td><td class="r num" data-label="Sales">{{ c.count }}</td><td class="num" data-label="Range">{{ c.low | money }} to {{ c.high | money }}</td><td class="num" data-label="Last">{{ c.last }}</td></tr>
+    <tr><td>{{ 'PSA 10' if kind == 'psa' else 'Raw' }}</td><td data-label="Star">{{ star | star or '?' }}</td><td class="r num" data-label="Median">{{ c.median | money }}</td><td class="r num" data-label="Sales">{{ c.count }}</td><td class="num" data-label="Range">{{ c.low | money }} to {{ c.high | money }}</td><td data-label="Last">{{ fkp.day(c.last) }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% else %}{{ fkp.empty("No sales recorded for this card yet") }}{% endif %}
   {% if recent %}
   <header><h3>Latest sales</h3></header>
-  {% for x in recent %}<div class="item"><div><p><span class="num">{{ x.date }}</span> · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · <span class="num">{{ x.usd | money }}</span> · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></p></div></div>{% endfor %}
+  {% for x in recent %}<div class="item"><div><p>{{ fkp.day(x.date) }} · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · <span class="num">{{ x.usd | money }}</span> · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></p></div></div>{% endfor %}
   {% endif %}
 </section>
 
 {% if pop %}
 <section class="panel">
-  <header><h2>PSA population</h2><span class="muted">GemRate, fetched {{ pop[0].fetched }}</span></header>
+  <header><h2>PSA population</h2><span class="muted">GemRate{% if pop[0].fetched %}, fetched {{ fkp.day(pop[0].fetched) }}{% endif %}</span></header>
   <div class="scroll" tabindex="0" role="region" aria-label="PSA population"><table>
     <thead><tr><th>Card</th><th class="r">PSA 10s</th><th class="r">Graded</th><th class="r">Gem rate</th></tr></thead>
     <tbody>{% for p in pop %}<tr><td>{{ p.descr }}</td><td class="r num" data-label="PSA 10s">{{ p.gems }}</td><td class="r num" data-label="Graded">{{ p.total }}</td><td class="r num" data-label="Gem rate">{{ '%.0f%%' | format(100 * p.gems / p.total) if p.total else '' }}</td></tr>{% endfor %}</tbody>
@@ -101,7 +101,7 @@
 <section class="panel">
   <header><h2>Not interested?</h2></header>
   <form class="pad" method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">
-    <label class="field">Reason<input class="input" name="reason" placeholder="fake, wrong card, seller" required></label>
+    {{ fkp.text("reason", "Reason", placeholder="fake, wrong card, seller", required=true) }}
     <div class="row"><button class="btn">Block this listing</button></div>
   </form>
 </section>

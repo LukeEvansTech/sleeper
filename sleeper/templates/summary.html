@@ -7,7 +7,7 @@
   {% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}
 </header>
 {% if mail_on %}
-{{ fkp.status_line([("ok", "Emailed to " ~ to ~ " at " ~ next_at.strftime('%H:%M') ~ " each day" ~ (". Last: " ~ last_result if last_result))]) }}
+{{ fkp.status_line([("ok", "Emailed to " ~ to ~ " each day, next " ~ fkp.when(next_at) ~ (". Last: " ~ last_result if last_result))]) }}
 {% else %}
 {{ fkp.status_line([("warn", "The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.")]) }}
 {% endif %}

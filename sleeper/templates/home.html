@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% from "_deals.html" import table %}
-{% block title %}{{ cur_want.who if cur_want else ('Deals' if show == 'deals' else 'New deals' if show == 'new' else 'Live listings') }}{% endblock %}
+{% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
+{% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
 {% if cur_want %}
 <header class="page-head">
@@ -10,7 +11,7 @@
     <div>
     <p class="muted"><a href="/wants">Wants</a> / {{ cur_want.set }}</p>
     <h1>{{ cur_want.who }}</h1>
-    <p class="muted"><span class="num">{{ total }}</span> {{ 'deal' if show == 'deals' else 'new deal' if show == 'new' else 'live listing' }}{{ 's' if total != 1 }}{% if cur_want.cards %}. {{ cur_want.cards }}{% endif %}</p>
+    <p class="muted">{{ fkp.count(total, noun) }}{% if cur_want.cards %}. {{ cur_want.cards }}{% endif %}</p>
     </div>
   </div>
   <div class="acts wrap">
@@ -19,19 +20,12 @@
   </div>
 </header>
 {% else %}
-<h1><span class="num">{{ total }}</span> {% if show == 'deals' %}deal{{ 's' if total != 1 }}{% elif show == 'new' %}new deal{{ 's' if total != 1 }}{% else %}live listing{{ 's' if total != 1 }}{% endif %}</h1>
+{{ fkp.page_head(heading, total, noun) }}
 {% endif %}
-{{ fkp.run_status(last, running, extra=[("", "%d listings checked" % (last.listings or 0))] if last and not running else []) }}
+{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing") ~ " checked")] if last and not running else []) }}
 <form class="panel filters" method="get" action="/" aria-label="Filter listings">
     {{ fkp.select("show", "Show", [("deals", "Deals"), ("new", "New"), ("all", "All live")], show) }}
-    {# select() has no option groups, so the card picker keeps its own markup #}
-    <label class="field">Card
-      <select class="input" name="want">
-        <option value="0">Every card</option>
-        {% for set_name, cards in picker %}<optgroup label="{{ set_name }}">
-          {% for w in cards %}<option value="{{ w.id }}"{{ ' selected' if cur_want and cur_want._id == w.id }}>{{ w.who }} ({{ w.n }})</option>{% endfor %}
-        </optgroup>{% endfor %}
-      </select></label>
+    {{ fkp.select("want", "Card", [(0, "Every card")], cur_want._id if cur_want else 0, groups=picker) }}
     {% if not cur_want %}{{ fkp.select("set", "Set", sets, cur_set, "All sets") }}{% endif %}
     {{ fkp.select("kind", "Kind", kind_choices, kind) }}
     {{ fkp.select("buy", "Format", buy_choices, buy) }}

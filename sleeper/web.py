@@ -237,7 +237,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 name="summary email",
             )
 
-    def card_index(show: str, current: int = 0) -> list[tuple[str, list[dict]]]:
+    def card_index(show: str, current: int = 0) -> list[tuple[str, list[tuple[int, str]]]]:
         """Every enabled want (and the one on screen, paused or not) with its live listing count
         (deals only on the deals view), by set: the card picker on the listings page."""
         where = f"active = 1 AND deal = 1 AND {SHOWN}" if show != "all" else "active = 1"
@@ -256,7 +256,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             by_set.setdefault(w.get("set") or "Other", []).append(
                 {"id": w["_id"], "who": w.get("who") or w.get("q", ""), "n": live.get(w["_id"], 0)}
             )
-        return [(k, sorted(v, key=lambda w: w["who"].lower())) for k, v in sorted(by_set.items())]
+        out = []
+        for k, v in sorted(by_set.items()):
+            v.sort(key=lambda w: w["who"].lower())
+            out.append((k, [(w["id"], f"{w['who']} ({w['n']})") for w in v]))
+        return out
 
     def scored(rows: list[dict]) -> list[dict]:
         wants = {w["_id"]: w for w in db.wants()}
@@ -551,6 +555,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "refs": [p.name for p in photos.refs_for(w, s.refs_dir)],
             "links": buy_links(w),
             "alerted": db.one("SELECT * FROM alerts WHERE item_id = ? AND kind = ?", item_id, kind),
+            # first and last seen are the sweep's naive local time: give them its zone
+            "seen": [
+                dt.datetime.fromisoformat(r[k]).astimezone() for k in ("first_seen", "last_seen")
+            ],
         }
 
     @app.get("/deal/{item_id}/{kind}", response_class=HTMLResponse)

@@ -14,9 +14,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, metrics, notify
+from fieldkit import design, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -25,6 +24,7 @@ from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
 from .health import ops_panel
+from .layout import BUYS, KINDS, NAV, PRICE_SCALE, TABS, price_cap
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -93,19 +93,6 @@ BUY_FILTERS: dict[str, Callable[[dict], bool]] = {
     "auction": lambda r: bool(r["auction"]),
     "offers": lambda r: bool(r["obo"]),
 }
-# The listings page's price slider: the same steps on every card, then "any price".
-PRICE_SCALE = (25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000)
-
-
-def price_cap(v: str) -> int:
-    """A ?max= cap in whole dollars; 0 (any price) when absent, unreadable or past the scale."""
-    try:
-        cap = int(float(v))
-    except (TypeError, ValueError, OverflowError):  # inf and nan as well
-        return 0
-    return cap if 0 < cap <= PRICE_SCALE[-1] else 0
-
-
 SHOWS = ("deals", "new", "all")
 NEW_HOURS = 24  # the New view: deals first seen this recently
 
@@ -139,7 +126,6 @@ def gixen_link(item_id: str, bid: float | None) -> str:
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
     app = FastAPI(title="sleeper", docs_url=None, redoc_url=None)
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     design.mount(app)
 
     @app.middleware("http")
@@ -164,6 +150,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
+    pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
 
     def when(iso: str) -> str:
         """An auction end in the app's timezone: '14:05 today', 'Fri 09:10'."""
@@ -186,7 +173,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         ]
 
     def page(request: Request, name: str, **ctx) -> HTMLResponse:
-        return tpl.TemplateResponse(request, name, ctx)
+        top = request.url.path.split("/")[1]
+        return tpl.TemplateResponse(request, name, {"nav": NAV.get(top, top), **ctx})
 
     def start_sweep(trigger: str, want_ids: list[int] | None = None) -> bool:
         if ledger.busy(db):
@@ -470,6 +458,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
+        # A ?max= off the scale (an old link) stays a choice, so the form shows it.
+        prices = sorted({*PRICE_SCALE, cap} - {0})
         return page(
             request,
             "home.html",
@@ -487,7 +477,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             counts=counts,
             picker=picker,
             price_max=cap,
-            price_scale=PRICE_SCALE,
+            price_choices=[(v, f"Up to {money(v)}") for v in prices],
+            kind_choices=[(k, f"{label} ({counts['kind'][k]})") for k, label in KINDS],
+            buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
             last=last,

@@ -1,13 +1,14 @@
 {% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
 {% from "_deals.html" import table %}
-{% block title %}Ended · Sleeper{% endblock %}
-{% block body %}
+{% block title %}Ended{% endblock %}
+{% block main %}
 <h1><span class="num">{{ total }}</span> ended deal{{ 's' if total != 1 }}</h1>
 <p class="muted">Deals and alerts whose listing has since ended, newest first: <span class="num">{{ sold }}</span> sold, <span class="num">{{ total - sold }}</span> not sold. Final prices come from eBay.</p>
 {% if tally.open or tally.range or tally.lost %}<p>Sniping each auction at sleeper's max bid: <span class="num">{{ tally.lost }}</span> lost, <span class="num">{{ tally.range }}</span> in range (beat the final price, so a chance depending on the winner's hidden max and timing){% if tally.open %}, <span class="num">{{ tally.open }}</span> probably won with no other bids{% endif %}. Each max bid is recalculated from sales before that auction's end day, never its own result, with the ceiling the listing had when sleeper saw it.</p>{% endif %}
 {% if rows %}
 {{ table(rows, 'Ended deals', true) }}
 {% else %}
-<div class="panel"><div class="state"><p>Nothing has ended yet.</p><p class="muted">Sleeper asks eBay how each dropped deal finished on every sweep.</p></div></div>
+<div class="panel">{{ fkp.empty("Nothing has ended yet", "Sleeper asks eBay how each dropped deal finished on every sweep.") }}</div>
 {% endif %}
 {% endblock %}

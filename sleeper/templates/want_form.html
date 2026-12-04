@@ -1,6 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ w.who or 'Add card' }} · Sleeper{% endblock %}
-{% block body %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}{{ w.who or 'Add card' }}{% endblock %}
+{% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
 <p class="muted"><a href="/wants">Wants</a> / {{ w.who or 'Add card' }}</p>

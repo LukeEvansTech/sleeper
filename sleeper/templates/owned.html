@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Owned · Sleeper{% endblock %}
-{% block body %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Owned{% endblock %}
+{% block main %}
 <h1><span class="num">{{ cards | length }}</span> owned</h1>
 {% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: recent PSA 10 sales, else Collectr's market price</p>{% endif %}
 {% if not cards %}
-<div class="panel"><div class="state"><p>No owned cards yet.</p><p class="muted">Use <b>Got it</b> on a want once the card is yours.</p><a class="btn" href="/wants">Open wants</a></div></div>
+<div class="panel">{{ fkp.empty("No owned cards yet", "Use Got it on a want once the card is yours.", "Open wants", "/wants") }}</div>
 {% else %}
 <div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="wide-table">
   <thead><tr><th>Card</th><th>Grade</th><th>Since</th><th>Worth</th><th class="r">Actions</th></tr></thead>

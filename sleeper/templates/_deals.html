@@ -1,5 +1,6 @@
 {# Listings as a table. rows: scored listings (v, want, artd); ended: show how each finished instead
    of the rating and market. One macro per use so every page draws a listing the same way. #}
+{% import "fieldkit_page.html" as fkp %}
 {% macro market(v, big=false) -%}
 {% if v.market %}<span class="num">{{ '%.0f' | format(v.market * 100) }}%</span> of market{% if big %}: the sold median is <span class="num">{{ v.median | money }}</span>, range <span class="num">{{ v.low | money }}</span> to <span class="num">{{ v.high | money }}</span>{% endif %}{% endif %}
 {%- endmacro %}
@@ -7,7 +8,7 @@
 {% macro outcome(r) -%}
 {% set o = r.outcome %}
 <dl class="facts">
-  <dt>Result</dt><dd><span class="badge {{ 'ok' if o.status == 'sold' }}">{{ 'Sold' if o.status == 'sold' else 'Not sold' }}</span>{% if o.ended_at %} ended {{ o.ended_at[:10] }}{% endif %}</dd>
+  <dt>Result</dt><dd>{{ fkp.badge('Sold', 'ok') if o.status == 'sold' else fkp.badge('Not sold') }}{% if o.ended_at %} ended {{ o.ended_at[:10] }}{% endif %}</dd>
   <dt>Sleeper saw</dt><dd><span class="num">{{ r.usd | money }}</span>{% if r.low_usd and r.low_usd < r.usd %} (low <span class="num">{{ r.low_usd | money }}</span>){% endif %}{% if r.bids %}, {{ r.bids }}{% endif %}</dd>
   {% if o.final_usd and not r.auction %}
   <dt>Listed at</dt><dd><span class="num">{{ o.final_usd | money }}</span> (asking price; what a fixed-price sale closed at is not known)</dd>
@@ -56,9 +57,9 @@
     {% if ended %}
     <td data-label="How it ended">{{ outcome(r) }}{% if r.hindsight %}{{ hindsight(r) }}{% endif %}</td>
     {% else %}
-    <td data-label="Rating"><span class="badge {{ r.v.rating | rating_tone }}">{{ r.v.rating | capitalize }}</span>{% if r.v.steal %} <span class="badge">Steal</span>{% endif %}<br><small class="muted">{{ market(r.v) }}</small></td>
+    <td data-label="Rating">{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }}{% if r.v.steal %} {{ fkp.badge('Steal') }}{% endif %}<br><small class="muted">{{ market(r.v) }}</small></td>
     {% endif %}
-    <td data-label="Format"><span class="badge">{{ 'Auction' if r.auction else 'Buy it now' }}</span>{% if r.obo %} <span class="badge">Offers</span>{% endif %}</td>
+    <td data-label="Format">{{ fkp.badge('Auction' if r.auction else 'Buy it now') }}{% if r.obo %} {{ fkp.badge('Offers') }}{% endif %}</td>
     <td data-label="Details">
       <small class="muted">
       {% if r.cap %}Ceiling <span class="num">{{ r.cap | money }}</span>. {% endif %}
@@ -68,7 +69,7 @@
       {% if r.artd.verdict == 'match' %}Art matches.{% elif r.artd.verdict == 'differs' %}Art differs.{% elif r.artd.verdict == 'unclear' %}Art unclear.{% endif %}
       </small>
       {% set fake_risk = caution(r.want, r.kind) %}
-      {% if fake_risk %}<br><span class="badge warn">Fake risk</span> <small>{{ fake_risk }}</small>{% endif %}
+      {% if fake_risk %}<br>{{ fkp.badge('Fake risk', 'warn') }} <small>{{ fake_risk }}</small>{% endif %}
       {% if r.auction and r.active and not r.outcome %}<br><a href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %}, max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
     </td>
   </tr>

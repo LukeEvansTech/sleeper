@@ -333,7 +333,8 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     table = client.get("/wants").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
     home = client.get("/").text
-    assert home.index('<option value="FMA">FMA</option>') < home.index('<option value="DBS">DBS</option>')
+    fma, dbs = '<option value="FMA">FMA</option>', '<option value="DBS">DBS</option>'
+    assert home.index(fma) < home.index(dbs)
     client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"})  # already first: no change
     client.post("/wants/sets/move", data={"set": "Nope", "dir": "down"})  # unknown set: ignored
     assert client.get("/wants").text.index('id="set-fma-row"') < client.get("/wants").text.index(

@@ -56,7 +56,7 @@ opentelemetry-api==1.45.3
     # via fastapi
 pillow==13.0.0
     # via fieldkit
-playwright==1.65.2
+playwright==1.65.3
     # via -r requirements.in
 pydantic==2.14.4
     # via fastapi

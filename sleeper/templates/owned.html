@@ -2,7 +2,7 @@
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}Owned{% endblock %}
 {% block main %}
-<h1><span class="num">{{ cards | length }}</span> owned</h1>
+{{ fkp.page_head("Owned", cards | length, "card") }}
 {% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: recent PSA 10 sales, else Collectr's market price</p>{% endif %}
 {% if not cards %}
 <div class="panel">{{ fkp.empty("No owned cards yet", "Use Got it on a want once the card is yours.", "Open wants", "/wants") }}</div>
@@ -17,8 +17,8 @@
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}</small></div>
     </div></td>
     <td data-label="Grade">{{ c.grade }}</td>
-    <td class="num" data-label="Since">{{ c.owned_on }}</td>
-    <td data-label="Worth">{% if not c.value %}<span class="muted">No price yet</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last <span class="num">{{ c.value.last }}</span>{% else %}Collectr market, <span class="num">{{ c.value.last }}</span>{% endif %}</small>{% endif %}</td>
+    <td data-label="Since">{{ fkp.day(c.owned_on) }}</td>
+    <td data-label="Worth">{% if not c.value %}<span class="muted">No price yet</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</td>
     <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
   </tr>
   {% endfor %}

@@ -896,7 +896,7 @@ def test_export_checklist(env, monkeypatch):
         },
     )
     db.run("UPDATE wants SET enabled = 0 WHERE id = 5")
-    page = client.get("/export").text
+    page = " ".join(client.get("/export").text.split())  # one space between attributes
     for code in ("UE15BT", "FIN", "SLD"):
         assert f'name="code" value="{"EVA" if code == "UE15BT" else "FIN"}:{code}"' in page
     assert 'name="kind" value="Surge foil"' in page and 'name="kind" value="SR★★"' in page
@@ -909,8 +909,8 @@ def test_export_checklist(env, monkeypatch):
     # FIN without the collector-only surge foils, and no Secret Lair
     fin = client.get("/export/download?code=FIN:FIN&kind=Borderless").text
     assert "Anima" in fin and "Kefka" not in fin and "Yojimbo" not in fin
-    assert 'value="FIN:FIN" id="code-FIN-FIN" checked' in client.get("/export").text  # remembered
-    assert 'value="FIN:SLD" id="code-FIN-SLD">' in client.get("/export").text
+    assert 'value="FIN:FIN" checked>' in client.get("/export").text  # remembered
+    assert 'value="FIN:SLD">' in client.get("/export").text
     assert client.get("/export/download?code=NOPE").status_code == 404
     client.post(
         "/api/import",

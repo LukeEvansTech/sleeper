@@ -5,7 +5,7 @@
 {% block main %}
 <p class="muted"><a href="/ops">Runs</a> / Sweep #{{ run.id }}</p>
 <h1>Sweep #{{ run.id }} {{ fkp.run_badge(run.status) }}</h1>
-<p class="muted">Started {{ fkp.when(run.started) }}{% if run.finished %}, finished {{ fkp.when(run.finished) }}{% endif %}. <span class="num">{{ run.searches }}</span> searches, <span class="num">{{ run.listings }}</span> listings, <span class="num">{{ run.deals }}</span> deals, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
+<p class="muted">Started {{ fkp.when(run.started) }}{% if run.finished %}, finished {{ fkp.when(run.finished) }}{% endif %}. {{ fkp.count(run.searches, "search", "searches") }}, {{ fkp.count(run.listings, "listing") }}, {{ fkp.count(run.deals, "deal") }}, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
 {% if failed %}{{ fkp.status_line([("bad", "Searches that failed every try: " ~ failed | join(', '))]) }}{% endif %}
 {% if run.error %}{{ fkp.status_line([("bad", run.error)]) }}{% endif %}
 {% if rows %}

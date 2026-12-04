@@ -18,7 +18,8 @@
       <div class="row">
       {% for pick, n in codes %}
       {% set code = pick.split(':', 1)[1] %}
-      <label class="row"><input type="checkbox" name="code" value="{{ pick }}" id="code-{{ pick | replace(':', '-') or 'none' }}"{{ ' checked' if not codes_on or pick in codes_on }}> <span>{{ code or 'No code' }} <span class="num muted">{{ n }}</span>{% if set_name(code) %}<span class="muted"> {{ set_name(code) }}</span>{% endif %}</span></label>
+      {% set label %}{{ code or 'No code' }} <span class="num muted">{{ n }}</span>{% if set_name(code) %}<span class="muted"> {{ set_name(code) }}</span>{% endif %}{% endset %}
+      {{ fkp.check("code", label, not codes_on or pick in codes_on, value=pick) }}
       {% endfor %}
       </div>
     </div>
@@ -27,15 +28,12 @@
   <header><h2>Treatments and rarities</h2></header>
     <div class="pad"><div class="row">
       {% for kind, n in kinds %}
-      <label class="row"><input type="checkbox" name="kind" value="{{ kind }}" id="kind-{{ loop.index }}"{{ ' checked' if not kinds_on or kind in kinds_on }}> <span>{{ kind }} <span class="num muted">{{ n }}</span></span></label>
+      {% set label %}{{ kind }} <span class="num muted">{{ n }}</span>{% endset %}
+      {{ fkp.check("kind", label, not kinds_on or kind in kinds_on, value=kind) }}
       {% endfor %}
     </div></div>
-  <header><h2>Format</h2></header>
-    <div class="pad"><div class="row">
-      <label class="row"><input type="radio" name="format" value="pdf" id="fmt-pdf"{{ ' checked' if fmt == 'pdf' }}> <span>PDF</span></label>
-      <label class="row"><input type="radio" name="format" value="html" id="fmt-html"{{ ' checked' if fmt != 'pdf' }}> <span>Web page (opens offline)</span></label>
-    </div></div>
-  <div class="pad"><div class="row"><button class="btn primary">Download checklist</button> <span class="muted"><span class="num">{{ total }}</span> cards are on in all.</span></div></div>
+    <div class="pad">{{ fkp.radios("format", "Format", [("pdf", "PDF"), ("html", "Web page (opens offline)")], "pdf" if fmt == "pdf" else "html") }}</div>
+  <div class="pad"><div class="row"><button class="btn primary">Download checklist</button> <span class="muted">{{ fkp.count(total, "card") }} {{ 'is' if total == 1 else 'are' }} on in all.</span></div></div>
 </form>
 {% endif %}
 {% endblock %}

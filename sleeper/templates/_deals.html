@@ -8,7 +8,7 @@
 {% macro outcome(r) -%}
 {% set o = r.outcome %}
 <dl class="facts">
-  <dt>Result</dt><dd>{{ fkp.badge('Sold', 'ok') if o.status == 'sold' else fkp.badge('Not sold') }}{% if o.ended_at %} ended {{ o.ended_at[:10] }}{% endif %}</dd>
+  <dt>Result</dt><dd>{{ fkp.badge('Sold', 'ok') if o.status == 'sold' else fkp.badge('Not sold') }}{% if o.ended_at %} ended {{ fkp.day(o.ended_at) }}{% endif %}</dd>
   <dt>Sleeper saw</dt><dd><span class="num">{{ r.usd | money }}</span>{% if r.low_usd and r.low_usd < r.usd %} (low <span class="num">{{ r.low_usd | money }}</span>){% endif %}{% if r.bids %}, {{ r.bids }}{% endif %}</dd>
   {% if o.final_usd and not r.auction %}
   <dt>Listed at</dt><dd><span class="num">{{ o.final_usd | money }}</span> (asking price; what a fixed-price sale closed at is not known)</dd>

@@ -11,10 +11,7 @@
 {%- endmacro %}
 {% block title %}Wants{% endblock %}
 {% block main %}
-<header class="page-head">
-  <h1>{{ fkp.count(wants | length, "want") }}</h1>
-  <a class="btn primary" href="/wants/new">Add card</a>
-</header>
+{% call fkp.page_head("Wants", wants | length, "want") %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>

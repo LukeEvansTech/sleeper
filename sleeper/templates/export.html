@@ -33,7 +33,7 @@
       {% endfor %}
     </div></div>
     <div class="pad">{{ fkp.radios("format", "Format", [("pdf", "PDF"), ("html", "Web page (opens offline)")], "pdf" if fmt == "pdf" else "html") }}</div>
-  <div class="pad"><div class="row"><button class="btn primary">Download checklist</button> <span class="muted">{{ fkp.count(total, "card") }} {{ 'is' if total == 1 else 'are' }} on in all.</span></div></div>
+  <div class="pad"><div class="row">{{ fkp.buttons(label="Download checklist") }} <span class="muted">{{ fkp.count(total, "card") }} {{ 'is' if total == 1 else 'are' }} on in all.</span></div></div>
 </form>
 {% endif %}
 {% endblock %}

@@ -90,7 +90,7 @@
 </section>
 {% endif %}
 
-<h2>Other live listings of this card</h2>
+{{ fkp.page_head("Other live listings of this card", others | length, "listing") }}
 {% if others %}{{ table(others, 'Other live listings') }}{% else %}<div class="panel">{{ fkp.empty("None") }}</div>{% endif %}
 
 <section class="panel">

@@ -45,7 +45,7 @@
   <thead><tr><th>Card</th><th class="r">Price</th><th>{{ 'How it ended' if ended else 'Rating' }}</th><th>Format</th><th>Details</th></tr></thead>
   {% for title, items in gs %}
   <tbody>
-  {% if title %}<tr><th colspan="5" scope="rowgroup">{{ title }} <span class="muted num">{{ items | length }}</span></th></tr>{% endif %}
+  {% if title %}{{ fkp.group_row(title, items | length, colspan=5) }}{% endif %}
   {% for r in items %}
   <tr>
     <td><div class="item">

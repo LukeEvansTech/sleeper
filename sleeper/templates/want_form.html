@@ -4,8 +4,7 @@
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-<p class="muted"><a href="/wants">Wants</a> / {{ w.who or 'Add card' }}</p>
-<h1>{{ w.who or 'Add a card to watch' }}</h1>
+{{ fkp.page_head(w.who or 'Add a card to watch', level=1, crumbs=[("Wants", "/wants"), (w.who or 'Add card', "")]) }}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
 {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}" width="160">{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
@@ -31,7 +30,7 @@
   {{ fkp.text("who", "Card name", w.who, required=true, placeholder="Vegito SPR signature") }}
   {{ fkp.text("set", "Set or game tag", w.set, required=true, placeholder="DBS, FIN, FMA, EVA, CSM, AOT…", help="FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.") }}
   </div>
-  <header><h2>{{ 'Custom eBay search' if ua else 'eBay search' }}</h2></header>
+  {{ fkp.panel_head('Custom eBay search' if ua else 'eBay search') }}
   <div class="pad">
   {% if ua %}<p class="muted">Union Arena cards build their searches from the card name; fill these only to override that.</p>{% endif %}
   {{ fkp.text("q", "eBay search for PSA 10s", w.q, placeholder="vegito bt7-118 psa 10") }}
@@ -39,11 +38,11 @@
   {{ fkp.text("id", "Title must match (regex)", w.id, placeholder="bt7-118|vegito") }}
   {{ fkp.text("need", "Title must also match (regex)", w.need, placeholder="optional") }}
   </div>
-  <header><h2>PSA 10 ceiling (USD, landed)</h2></header>
+  {{ fkp.panel_head("PSA 10 ceiling (USD, landed)") }}
   <div class="pad"><div class="row">
     {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("max_" ~ b, b | star or 'Any', (w.max or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
   </div></div>
-  <header><h2>Raw ceiling (USD, landed)</h2></header>
+  {{ fkp.panel_head("Raw ceiling (USD, landed)") }}
   <div class="pad"><div class="row">
     {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("rawmax_" ~ b, b | star or 'Any', (w.rawmax or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
   </div></div>
@@ -51,7 +50,7 @@
   {{ fkp.text("cards", "Card numbers", w.cards, placeholder="011, 012 (1★, 2★)") }}
   </div>
   {% if art | length > 1 or (art and not kept) %}
-  <header><h2>Which of these arts do you want?</h2></header>
+  {{ fkp.panel_head("Which of these arts do you want?") }}
   <div class="pad"><p class="muted">Untick an art and listings whose photo matches it stop counting as deals. A photo that also matches an art you kept still counts, so use the star ceilings above to choose between near-identical versions.</p></div>
   {% for a in art %}
   <div class="item"><label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><img class="thumb" loading="lazy" src="/refs/{{ a.name }}" alt=""><span>{{ a.label }}</span></label>
@@ -65,7 +64,7 @@
   {{ fkp.text("notes", "Notes", w.notes) }}
   {{ fkp.check("enabled", "Watching", w._enabled is not defined or w._enabled, value="on") }}
   </div>
-  <header><h2>Advanced (JSON)</h2></header>
+  {{ fkp.panel_head("Advanced (JSON)") }}
   <div class="pad">
     {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
   </div>

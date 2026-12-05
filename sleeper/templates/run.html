@@ -3,9 +3,8 @@
 {% from "_deals.html" import table %}
 {% block title %}Sweep #{{ run.id }}{% endblock %}
 {% block main %}
-<p class="muted"><a href="/ops">Runs</a> / Sweep #{{ run.id }}</p>
-<h1>Sweep #{{ run.id }} {{ fkp.run_badge(run.status) }}</h1>
-<p class="muted">Started {{ fkp.when(run.started) }}{% if run.finished %}, finished {{ fkp.when(run.finished) }}{% endif %}. {{ fkp.count(run.searches, "search", "searches") }}, {{ fkp.count(run.listings, "listing") }}, {{ fkp.count(run.deals, "deal") }}, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
+{% call fkp.page_head("Sweep #" ~ run.id, level=1, crumbs=[("Runs", "/ops"), ("Sweep #" ~ run.id, "")]) %}{{ fkp.run_badge(run.status) }}{% endcall %}
+<p class="muted">Started {{ fkp.when(run.started) }}{% if run.finished %}, finished {{ fkp.when(run.finished) }}{% set took = fk.moment(run.finished) - fk.moment(run.started) if fk.moment(run.finished) and fk.moment(run.started) %}{% if took %}, took {{ took.total_seconds() | duration }}{% endif %}{% endif %}. {{ fkp.count(run.searches, "search", "searches") }}, {{ fkp.count(run.listings, "listing", sep=true) }}, {{ fkp.count(run.deals, "deal") }}, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
 {% if failed %}{{ fkp.status_line([("bad", "Searches that failed every try: " ~ failed | join(', '))]) }}{% endif %}
 {% if run.error %}{{ fkp.status_line([("bad", run.error)]) }}{% endif %}
 {% if rows %}

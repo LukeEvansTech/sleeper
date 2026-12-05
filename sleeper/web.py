@@ -151,6 +151,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
     pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
+    pages.errors(app, tpl, version=s.common.version)
 
     def when(iso: str) -> str:
         """An auction end in the app's timezone: '14:05 today', 'Fri 09:10'."""
@@ -734,7 +735,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 error=str(e),
                 art=art_choices(echo),
             )
-        # An unticked checkbox is simply absent from the form.
         new_id = db.save_want(spec, want_id, enabled=form.get("enabled") == "on")
         # Its refs may have changed: photo verdicts are judged again on the next sweep.
         saved = db.want(new_id)

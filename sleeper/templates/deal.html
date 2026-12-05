@@ -3,8 +3,7 @@
 {% from "_deals.html" import table, market, outcome, hindsight %}
 {% block title %}{{ r.v.headline }}{% endblock %}
 {% block main %}
-<p class="muted"><a href="/">Deals</a> / <a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></p>
-<h1>{{ r.v.headline }}</h1>
+{{ fkp.page_head(r.v.headline, level=1, crumbs=[("Deals", "/"), (w.who, fk.href("/", want=w._id, show="all")), (r.v.headline, "")]) }}
 <p>{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }} {{ r.v.advice }}</p>
 {% set fake_risk = caution(w, r.kind) %}
 {% if fake_risk %}<p>{{ fkp.badge('Fake risk', 'warn') }} {{ fake_risk }}</p>{% endif %}
@@ -19,13 +18,13 @@
 
 {% if r.outcome %}
 <section class="panel">
-  <header><h2>How it ended</h2></header>
+  {{ fkp.panel_head("How it ended") }}
   <div class="pad">{{ outcome(r) }}{% if r.hindsight %}{{ hindsight(r) }}{% endif %}</div>
 </section>
 {% endif %}
 
 <section class="panel">
-  <header><h2>Photo and official art</h2></header>
+  {{ fkp.panel_head("Photo and official art") }}
   <div class="pad">
     <div class="row">
       <figure>
@@ -46,7 +45,7 @@
 </section>
 
 <section class="panel">
-  <header><h2>The listing</h2></header>
+  {{ fkp.panel_head("The listing") }}
   <div class="pad"><dl class="facts">
     <dt>Title</dt><dd>{{ r.title }}</dd>
     <dt>Price</dt><dd><span class="num">{{ r.usd | money }}</span>{% if r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery{% endif %} = <b class="num">{{ r.v.total | money }}</b></dd>
@@ -60,12 +59,12 @@
 </section>
 
 <section class="panel">
-  <header><h2>Why</h2></header>
+  {{ fkp.panel_head("Why") }}
   {% for x in r.v.reasons %}<div class="item"><div><p>{{ x }}</p></div></div>{% endfor %}
 </section>
 
 <section class="panel">
-  <header><h2>Sold prices, 90 days</h2></header>
+  {{ fkp.panel_head("Sold prices, 90 days") }}
   {% if card_comps %}
   <div class="scroll" tabindex="0" role="region" aria-label="Sold prices"><table>
     <thead><tr><th>Kind</th><th>Star</th><th class="r">Median</th><th class="r">Sales</th><th>Range</th><th>Last</th></tr></thead>
@@ -82,7 +81,7 @@
 
 {% if pop %}
 <section class="panel">
-  <header><h2>PSA population</h2><span class="muted">GemRate{% if pop[0].fetched %}, fetched {{ fkp.day(pop[0].fetched) }}{% endif %}</span></header>
+  {{ fkp.panel_head("PSA population", lead="GemRate" ~ (", fetched " ~ fk.day(pop[0].fetched) if pop[0].fetched else "")) }}
   <div class="scroll" tabindex="0" role="region" aria-label="PSA population"><table>
     <thead><tr><th>Card</th><th class="r">PSA 10s</th><th class="r">Graded</th><th class="r">Gem rate</th></tr></thead>
     <tbody>{% for p in pop %}<tr><td>{{ p.descr }}</td><td class="r num" data-label="PSA 10s">{{ p.gems }}</td><td class="r num" data-label="Graded">{{ p.total }}</td><td class="r num" data-label="Gem rate">{{ '%.0f%%' | format(100 * p.gems / p.total) if p.total else '' }}</td></tr>{% endfor %}</tbody>
@@ -94,12 +93,12 @@
 {% if others %}{{ table(others, 'Other live listings') }}{% else %}<div class="panel">{{ fkp.empty("None") }}</div>{% endif %}
 
 <section class="panel">
-  <header><h2>Look elsewhere</h2></header>
+  {{ fkp.panel_head("Look elsewhere") }}
   {% for label, href in links %}<div class="item"><div><p><a href="{{ href }}">{{ label }}</a></p></div></div>{% endfor %}
 </section>
 
 <section class="panel">
-  <header><h2>Not interested?</h2></header>
+  {{ fkp.panel_head("Not interested?") }}
   <form class="pad" method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">
     {{ fkp.text("reason", "Reason", placeholder="fake, wrong card, seller", required=true) }}
     <div class="row"><button class="btn">Block this listing</button></div>

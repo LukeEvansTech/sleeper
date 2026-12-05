@@ -4,9 +4,9 @@
 {# no script: the page reloads itself while a sweep runs, so the log keeps moving #}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block main %}
-{% call fkp.page_head("Runs") %}<form method="post" action="/ops/run"><button class="btn primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>{% endcall %}
+{% call fkp.page_head("Runs", level=1) %}<form method="post" action="/ops/run"><button class="btn primary" {{ 'disabled' if running }}>{{ 'Sweep running…' if running else 'Sweep now' }}</button></form>{% endcall %}
 {% set last = runs[0] if runs else none %}
-{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing") ~ " checked")] if last and not running else []) }}
+{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
 <div class="panel"><div class="pad"><dl class="facts">
   <dt>Next sweep</dt><dd>{{ next_at | until }} <span class="muted">({{ fkp.when(next_at) }}, cron {{ schedule }})</span></dd>
   <dt>Alerts</dt><dd>{{ fkp.count(channels, "channel") }}{% if not public_url %} <span class="muted">(no public URL set, so alert links are relative)</span>{% endif %}</dd>
@@ -32,8 +32,7 @@
 {% endif %}
 {% if dupes %}
 <section class="panel">
-{{ fkp.panel_head("Cards wanted twice", dupes | length, "card") }}
-<div class="pad"><p class="muted">More than one want searches for each of these cards. A listing goes to only one of them, so switch off the copy you don't need.</p></div>
+{{ fkp.panel_head("Cards wanted twice", dupes | length, "card", lead="More than one want searches for each of these cards. A listing goes to only one of them, so switch off the copy you don't need.") }}
 <div class="scroll" tabindex="0" role="region" aria-label="Cards wanted twice"><table>
   <thead><tr><th>Card</th><th>Wants</th></tr></thead>
   <tbody>
@@ -46,18 +45,18 @@
 {% endif %}
 {% if log %}
 <section class="panel">
-<header><h2>Live log</h2></header>
+{{ fkp.panel_head("Live log") }}
 <div class="pad"><pre class="cmd" id="log" tabindex="0">{{ log | join('\n') }}</pre></div>
 </section>
 {% endif %}
 <section class="panel">
-<header><h2>History</h2></header>
+{{ fkp.panel_head("History") }}
 {% if runs %}
 <div class="scroll" tabindex="0" role="region" aria-label="Sweep history"><table class="wide-table">
   <thead><tr><th>Run</th><th>Started</th><th>Trigger</th><th>Status</th><th class="r">Searches</th><th class="r">Listings</th><th class="r">Deals</th><th>Alerted</th></tr></thead>
   <tbody>
   {% for x in runs %}
-  <tr><td><a class="num" href="/run/{{ x.id }}">#{{ x.id }}</a></td><td data-label="Started">{{ fkp.when(x.started) }}</td><td data-label="Trigger">{{ x.trigger }}</td><td data-label="Status">{{ fkp.run_badge(x.status) }}{% if x.error %} <span class="muted">{{ x.error }}</span>{% endif %}</td><td class="r num" data-label="Searches">{{ x.searches }}</td><td class="r num" data-label="Listings">{{ x.listings }}</td><td class="r num" data-label="Deals">{{ x.deals }}</td><td data-label="Alerted"><span class="num">{{ x.new_deals }}</span> <span class="muted">{{ x.alerts }}</span></td></tr>
+  <tr><td><a class="num" href="/run/{{ x.id }}">#{{ x.id }}</a></td><td data-label="Started">{{ fkp.when(x.started) }}</td><td data-label="Trigger">{{ x.trigger }}</td><td data-label="Status">{{ fkp.run_badge(x.status) }}{% if x.error %} <span class="muted">{{ x.error }}</span>{% endif %}</td><td class="r num" data-label="Searches">{{ x.searches }}</td><td class="r num" data-label="Listings">{{ fkp.count(x.listings or 0, sep=true) }}</td><td class="r num" data-label="Deals">{{ x.deals }}</td><td data-label="Alerted"><span class="num">{{ x.new_deals }}</span> <span class="muted">{{ x.alerts }}</span></td></tr>
   {% endfor %}
   </tbody>
 </table></div>

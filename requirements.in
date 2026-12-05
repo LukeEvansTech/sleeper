@@ -6,4 +6,4 @@ playwright
 opencv-python-headless
 numpy
 apprise
-fieldkit[web] @ git+https://github.com/LukeEvansTech/fieldkit@v0.23.0
+fieldkit[web] @ git+https://github.com/LukeEvansTech/fieldkit@v0.24.2

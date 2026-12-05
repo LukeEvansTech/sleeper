@@ -39,7 +39,7 @@
   <p class="sx-ink" style="margin:0;font-size:14px;line-height:21px;color:{{ c.ink }};">
     {{ g.live }} deal{{ 's' if g.live != 1 }} live: {{ g.live_graded }} graded, {{ g.live_raw }} raw.
     {% if g.runs == 0 %}<b class="sx-bad" style="color:{{ c.bad }};">No sweeps ran since the last summary.</b>
-    {% elif g.bad_runs %}<b class="sx-bad" style="color:{{ c.bad }};">{{ g.bad_runs }} of {{ g.runs }} sweeps had a problem:</b> <a href="{{ link('/ops') }}" class="sx-link" style="color:{{ c.accent }};">see Runs</a>.
+    {% elif g.bad_runs %}<b class="sx-bad" style="color:{{ c.bad }};">{{ g.bad_runs }} of {{ g.runs }} sweeps had a problem:</b> <a href="{{ link('/runs') }}" class="sx-link" style="color:{{ c.accent }};">see Runs</a>.
     {% else %}{{ g.runs }} sweep{{ 's' if g.runs != 1 }} ran.{% endif %}
     {% if g.failed_searches %}<span class="sx-muted" style="color:{{ c.muted }};">{{ g.failed_searches }} of {{ "{:,}".format(g.searches) }} searches failed; each is tried again next sweep.</span>{% endif %}
   </p>

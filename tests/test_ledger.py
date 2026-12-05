@@ -133,7 +133,8 @@ def test_two_sweeps_cannot_overlap_and_a_cut_off_one_is_marked_interrupted(
     finally:
         release.set()
         first.join(30)
-    assert refused == [0, 0] and not runs.busy(db)
+    assert refused == [False, False] and all(r is False for r in refused)
+    assert not runs.busy(db)
     assert db.one("SELECT status FROM runs WHERE id = ?", stale)["status"] == "interrupted"
     assert db.one("SELECT count(*) AS n FROM runs WHERE status = 'success'")["n"] == 1
 

@@ -86,7 +86,7 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     assert client.get("/?group=bogus").text == client.get("/").text
     assert client.get(f"/run/{run1}").status_code == 200
     assert client.get("/wants").status_code == 200
-    ops = client.get("/ops")
+    ops = client.get("/runs")
     assert ops.status_code == 200 and "daily at 02:00, 08:00, 14:00 and 20:00" in ops.text
     assert "cron" not in ops.text
     assert "sleeper_last_success_timestamp_seconds" in client.get("/metrics").text
@@ -255,7 +255,7 @@ def test_run_page_keeps_its_deals_after_a_later_price_drop(env, monkeypatch):
 
 def test_cross_site_write_is_refused(env):
     _, _, client = env
-    r = client.post("/ops/run", headers={"Origin": "https://evil.example"}, follow_redirects=False)
+    r = client.post("/runs/now", headers={"Origin": "https://evil.example"}, follow_redirects=False)
     assert r.status_code == 403
 
 
@@ -505,7 +505,7 @@ def test_runs_page_tolerates_odd_gem_rates(env):
     _, db, client = env
     db.put("gem_rates", {"FMA": "0.77", "EVA": None})
     db.put("defaults", {"psa_1star_max": "80", "raw_1star_max": None})
-    page = client.get("/ops")
+    page = client.get("/runs")
     assert (
         page.status_code == 200
         and "FMA 77%" in plain(page.text)
@@ -967,10 +967,10 @@ def test_print_set():
 
 def test_pages_use_the_shared_design_and_the_identity_icons(env):
     _, _, c = env
-    page = c.get("/ops").text
+    page = c.get("/runs").text
     assert 'data-app="sleeper"' in page and 'href="/design/app.css?v=' in page
     assert "<title>Runs · Sleeper</title>" in page and 'rel="manifest"' in page
-    assert '<a href="/ops" aria-current="page">Runs</a>' in page
+    assert '<a href="/runs" aria-current="page">Runs</a>' in page
     assert "/static/app.css" not in page and "<script" not in page
     manifest = c.get("/design/icons/sleeper.webmanifest").json()
     assert manifest["name"] == "Sleeper"

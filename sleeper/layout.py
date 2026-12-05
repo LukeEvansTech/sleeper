@@ -7,10 +7,16 @@ TABS = [
     ("owned", "Owned", "/owned"),
     ("export", "Export", "/export"),
     ("summary", "Summary", "/summary"),
-    ("runs", "Runs", "/ops"),
+    ("runs", "Runs", "/runs"),
 ]
 # A page's tab from the first part of its path, where the two differ.
-NAV = {"": "deals", "deal": "deals", "ops": "runs", "run": "runs"}
+NAV = {"": "deals", "deal": "deals", "run": "runs"}
+# The Runs page's own columns; Alerted is the new deals alerted, then how the alert went.
+RUN_COLUMNS = [
+    ("Searches", "searches"),
+    ("Deals", "deals"),
+    ("Alerted", lambda r: f"{r['new_deals']} {r['alerts'] or ''}".strip()),
+]
 
 KINDS = (("", "Graded and raw"), ("psa", "Graded"), ("raw", "Raw"))
 BUYS = (("", "Any"), ("bin", "Buy now"), ("auction", "Auction"), ("offers", "Offers"))

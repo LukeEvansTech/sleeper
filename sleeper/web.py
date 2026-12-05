@@ -805,6 +805,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             cap=summary.MAX_CARDS,
             mail_on=s.common.mail_on,
             to=s.common.mail_to,
+            summary_schedule=s.summary_schedule,
             next_at=scheduler.next_time(s.summary_schedule, s.common.timezone),
             last_result=db.get("summary_last_result", ""),
         )

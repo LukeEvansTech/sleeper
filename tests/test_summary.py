@@ -104,6 +104,7 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
     sweep_with(db, s, [row("1", 700), row("2", 650, "3 bids 45m left")])
     page = client.get("/summary")
     assert page.status_code == 200 and "1 new deal" in page.text
+    assert "luke@example.com daily at 08:30, next in" in page.text
     assert "Auctions ending in the next 24 hours" in page.text
 
     assert client.post("/summary/send").status_code == 200  # follows the redirect

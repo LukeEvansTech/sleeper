@@ -86,7 +86,9 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     assert client.get("/?group=bogus").text == client.get("/").text
     assert client.get(f"/run/{run1}").status_code == 200
     assert client.get("/wants").status_code == 200
-    assert client.get("/ops").status_code == 200
+    ops = client.get("/ops")
+    assert ops.status_code == 200 and "daily at 02:00, 08:00, 14:00 and 20:00" in ops.text
+    assert "cron" not in ops.text
     assert "sleeper_last_success_timestamp_seconds" in client.get("/metrics").text
 
 

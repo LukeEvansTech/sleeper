@@ -8,7 +8,7 @@
 {% set last = runs[0] if runs else none %}
 {{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
 <div class="panel"><div class="pad"><dl class="facts">
-  <dt>Next sweep</dt><dd>{{ next_at | until }} <span class="muted">({{ fkp.when(next_at) }}, cron {{ schedule }})</span></dd>
+  <dt>Next sweep</dt><dd>{{ next_at | until }} <span class="muted">({{ fkp.when(next_at) }}) · {{ schedule | schedule_words }}</span></dd>
   <dt>Alerts</dt><dd>{{ fkp.count(channels, "channel") }}{% if not public_url %} <span class="muted">(no public URL set, so alert links are relative)</span>{% endif %}</dd>
   <dt>1★ ceilings</dt><dd>PSA 10 <span class="num">{{ defaults.psa_1star_max | money }}</span>, raw <span class="num">{{ defaults.raw_1star_max | money }}</span> <a href="/wants">Change</a></dd>
   <dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} <span class="num">{{ v | pct }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None</span>{% endfor %}</dd>

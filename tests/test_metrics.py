@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 from fastapi.testclient import TestClient
-from fieldkit import runs
+from fieldkit import clients, runs
 from sleeper import config
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -74,3 +74,19 @@ def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined
         assert client.get("/metrics").text == OLD_METRICS.format(
             last=last, running=1, live=1, wants=1
         )
+
+
+def test_phone_versions_show_on_metrics(env):  # pylint: disable=redefined-outer-name
+    """A phone call to /api/v1 adds both phone series with its labels; a browser adds none."""
+    _s, _db, client = env
+    clients.reset()
+    try:
+        client.get("/api/v1/wants", headers={"User-Agent": "Mozilla/5.0 (iPhone)"})
+        assert "phone" not in client.get("/metrics").text
+        client.get("/api/v1/wants", headers={"User-Agent": "Sleeper/0.2.3 (10; iOS 26.1)"})
+        text = client.get("/metrics").text
+        labels = '{version="0.2.3",build="10",os="26.1"}'
+        assert f"sleeper_phone_requests_total{labels} 1\n" in text
+        assert f"sleeper_phone_last_seen_timestamp_seconds{labels} " in text
+    finally:
+        clients.reset()

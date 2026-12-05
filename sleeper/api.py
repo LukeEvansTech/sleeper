@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
+from fieldkit import clients
 
 from . import health, match, photos
 from .config import Settings
@@ -134,6 +135,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     new_hours: int,
     gixen: Callable[[str, float | None], str],
 ) -> None:
+    clients.watch(app)  # which phone app versions call /api/v1, for /metrics
+
     def tile(r: dict, since: str) -> dict:
         return listing_json(r, since, gixen)
 

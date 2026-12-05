@@ -867,13 +867,13 @@ def run(
     browser: Callable[[], Source] | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> int:
-    """Run one sweep; returns the run id. Refuses (returns 0) while another sweep is running.
+    """Run one sweep; returns the run id. Refuses (returns False) while another sweep is running.
 
     The lock is a file beside the database, so it also stops a CLI sweep overlapping the server's;
     holding it marks a sweep that a restart cut off as interrupted."""
     with runs.only(db) as mine:
         if not mine:
-            return 0
+            return False
         return _sweep(db, s, trigger, only, notify_on, want_ids, browser, progress)
 
 

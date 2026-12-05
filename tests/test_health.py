@@ -85,7 +85,7 @@ def test_a_want_that_keeps_nothing_for_a_missing_word_is_flagged_after_three_swe
     flagged = health.never_matches(db)
     assert [x["who"] for x in flagged] == ["CSM Action Point cards · AP03"]
     assert flagged[0]["words"] == "CSM Action Point cards" and flagged[0]["reasons"]["words"] >= 3
-    page = client.get("/ops").text
+    page = client.get("/runs").text
     assert "Wants that cannot match" in page and "CSM Action Point cards · AP03" in page
     assert client.get("/api/v1/wants").json()["neverMatches"] == [flagged[0]["want_id"]]
 
@@ -97,7 +97,7 @@ def test_a_raw_query_switched_off_is_listed_and_refused_by_the_form(env):
         {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "rawq": "shiva -psa", "raw": False},
     )
     assert [x["who"] for x in health.raw_off(db)] == ["Shiva"]
-    assert health.RAW_OFF_NOTE in client.get("/ops").text
+    assert health.RAW_OFF_NOTE in client.get("/runs").text
     r = client.post(
         "/wants",
         data={
@@ -206,5 +206,5 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
         "UE15BT_EVA-1-071_p1": ["Rei 071", "Rei 071 by art"],
         "UE15BT_EVA-1-090_p1": ["Asuka 090", "Asuka 090 family"],
     }
-    assert "Cards wanted twice" in client.get("/ops").text
+    assert "Cards wanted twice" in client.get("/runs").text
     assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 4

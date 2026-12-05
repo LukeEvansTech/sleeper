@@ -6,7 +6,6 @@ import datetime as dt
 import json
 import math
 import re
-import threading
 import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
@@ -24,7 +23,7 @@ from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
 from .health import ops_panel
-from .layout import BUYS, KINDS, NAV, PRICE_SCALE, TABS, price_cap
+from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -176,21 +175,20 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         top = request.url.path.split("/")[1]
         return tpl.TemplateResponse(request, name, {"nav": NAV.get(top, top), **ctx})
 
-    def start_sweep(trigger: str, want_ids: list[int] | None = None) -> bool:
-        if ledger.busy(db):
-            return False
-        progress.clear()
+    def job(trigger: str, want_ids: list[int] | None = None) -> bool:
+        fresh = [True]
 
         def say(m: str) -> None:
+            if fresh:  # the log restarts on a sweep's first line, never on a refused press
+                progress.clear()
+                fresh.clear()
             progress.append(f"{dt.datetime.now():%H:%M:%S} {m}")
             del progress[:-300]
 
-        threading.Thread(
-            target=sweep.run,
-            kwargs={"db": db, "s": s, "trigger": trigger, "want_ids": want_ids, "progress": say},
-            daemon=True,
-        ).start()
-        return True
+        return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
+
+    def start(trigger: str, want_ids: list[int] | None = None) -> bool | str:
+        return ledger.begin(db, lambda t: job(t, want_ids), trigger)
 
     def render_summary(g: dict, img: Callable[[dict], str]) -> tuple[str, str]:
         """The summary email as (html, plain text)."""
@@ -218,17 +216,17 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             lines.append("No sweeps ran since the last summary.")
         elif g["bad_runs"]:
             lines.append(
-                f"{g['bad_runs']} of {g['runs']} sweeps had a problem: {s.common.link('/ops')}"
+                f"{g['bad_runs']} of {g['runs']} sweeps had a problem: {s.common.link('/runs')}"
             )
         if g["failed_searches"]:
             lines.append(f"{g['failed_searches']} of {g['searches']:,} searches failed.")
         return html, "\n".join(lines)
 
     if start_scheduler:
-        scheduler.start(s.schedule, s.common.timezone, lambda: start_sweep("schedule"))
+        scheduler.start(s.schedule, s.common.timezone, lambda: start("schedule"))
         # a restart just before or during a sweep would otherwise cost it until the next time
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
-            start_sweep("catch-up")
+            start("catch-up")
         if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,
@@ -580,7 +578,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def run_page(request: Request, run_id: int):
         run = db.one("SELECT * FROM runs WHERE id = ?", run_id)
         if not run:
-            raise pages.not_found("Run not found", "Open Runs", "/ops")
+            raise pages.not_found("Run not found", "Open Runs", "/runs")
         rows = scored(
             [
                 dict(r)
@@ -771,27 +769,35 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         w = db.want(want_id)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        start_sweep("manual", want_ids=[want_id])
-        return RedirectResponse("/ops", status_code=303)
+        start("manual", want_ids=[want_id])
+        return RedirectResponse("/runs", status_code=303)
 
-    # --- ops ---
-    @app.get("/ops", response_class=HTMLResponse)
-    def ops(request: Request):
-        runs = db.all("SELECT * FROM runs ORDER BY id DESC LIMIT 50")
-        return page(
-            request,
-            "ops.html",
-            runs=runs,
-            running=ledger.busy(db),
-            log=list(progress),
-            schedule=s.schedule,
-            next_at=scheduler.next_time(s.schedule, s.common.timezone),
-            channels=len([u for u in s.common.apprise_urls.split(",") if u.strip()]),
-            public_url=s.common.public_url,
-            defaults=db.defaults(),
-            gem_rates=db.gem_rates(),
+    def runs_context(_request: Request) -> dict:
+        return {
+            "nav": "runs",
+            "log": list(progress),
+            "channels": len([u for u in s.common.apprise_urls.split(",") if u.strip()]),
+            "public_url": s.common.public_url,
+            "defaults": db.defaults(),
+            "gem_rates": db.gem_rates(),
             **ops_panel(db, s.refs_dir),
-        )
+        }
+
+    pages.runs_page(
+        app,
+        tpl,
+        db=db,
+        **RUNS_PAGE,
+        schedule=s.schedule,
+        tz=s.common.timezone,
+        template="runs.html",
+        context=runs_context,
+    )
+    pages.run_now(app, start=start)
+
+    @app.get("/ops")
+    def old_runs(request: Request):
+        return RedirectResponse(pages.href("/runs", request.query_params), status_code=301)
 
     @app.get("/summary", response_class=HTMLResponse)
     def summary_page(request: Request):
@@ -827,12 +833,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.get("/ops/log", response_class=PlainTextResponse)
     def ops_log() -> str:
         return "\n".join(progress)
-
-    @app.post("/ops/run")
-    def ops_run():
-        if not start_sweep("manual"):
-            raise HTTPException(409, "a sweep is already running")
-        return RedirectResponse("/ops", status_code=303)
 
     @app.post("/ops/test-alert")
     def ops_test():

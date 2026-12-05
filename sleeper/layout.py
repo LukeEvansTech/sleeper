@@ -1,5 +1,7 @@
 """The tabs every page shows, and the fixed choices of the Deals filter form."""
 
+from typing import Any
+
 TABS = [
     ("deals", "Deals", "/"),
     ("ended", "Ended", "/ended"),
@@ -7,10 +9,20 @@ TABS = [
     ("owned", "Owned", "/owned"),
     ("export", "Export", "/export"),
     ("summary", "Summary", "/summary"),
-    ("runs", "Runs", "/ops"),
+    ("runs", "Runs", "/runs"),
 ]
 # A page's tab from the first part of its path, where the two differ.
-NAV = {"": "deals", "deal": "deals", "ops": "runs", "run": "runs"}
+NAV = {"": "deals", "deal": "deals", "run": "runs"}
+# The Runs page's own columns (Alerted: the new deals alerted, then how the alert went), and
+# each row's link to the run's page, which lists the deals it found.
+RUNS_PAGE: dict[str, Any] = {
+    "columns": [
+        ("Searches", "searches"),
+        ("Deals", "deals"),
+        ("Alerted", lambda r: f"{r['new_deals']} {r['alerts'] or ''}".strip()),
+    ],
+    "link": lambda r: f"/run/{r['id']}",
+}
 
 KINDS = (("", "Graded and raw"), ("psa", "Graded"), ("raw", "Raw"))
 BUYS = (("", "Any"), ("bin", "Buy now"), ("auction", "Auction"), ("offers", "Offers"))

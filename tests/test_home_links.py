@@ -25,6 +25,6 @@ def test_the_runs_page_reloads_itself_only_while_a_sweep_runs(tmp_path, monkeypa
     s = config.load()
     db = DB(s.common.db_path)
     client = TestClient(create_app(s, db))
-    assert 'http-equiv="refresh"' not in client.get("/ops").text
+    assert 'http-equiv="refresh"' not in client.get("/runs").text
     with runs.only(db):
-        assert 'http-equiv="refresh"' in client.get("/ops").text
+        assert 'http-equiv="refresh"' in client.get("/runs").text

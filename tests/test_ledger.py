@@ -49,7 +49,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     s = config.load()
     db = DB(s.common.db_path)
-    TestClient(create_app(s, db)).post(
+    TestClient(create_app(s, db), base_url="https://sleeper.example").post(
         "/api/import",
         json={
             "wants": [

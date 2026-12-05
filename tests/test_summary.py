@@ -51,7 +51,7 @@ def env(tmp_path, monkeypatch):
     FakeSMTP.sent, FakeSMTP.fail, FakeSMTP.refused = [], False, {}
     s = config.load()
     db = DB(s.common.db_path)
-    client = TestClient(create_app(s, db))
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
     client.post(
         "/api/import",
         json={

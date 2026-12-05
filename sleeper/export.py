@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Callable
 
 import cv2
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
-from fieldkit import guard
+from fieldkit import guard, pages
 
 from . import photos
 from .db import DB
@@ -200,7 +200,9 @@ def add_routes(
         fmt = "pdf" if q.get("format") == "pdf" else "html"
         wants = [w for w in db.wants() if chosen(w, codes, kinds)]
         if not wants:
-            raise HTTPException(404, "no cards match those print sets and treatments")
+            raise pages.not_found(
+                "No cards match those print sets and treatments", "Open Export", "/export"
+            )
         if guard.opened_by_person(request):  # not when another site sent the browser here
             db.put(EXPORT_LAST, {"codes": sorted(codes), "kinds": sorted(kinds), "format": fmt})
         groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)

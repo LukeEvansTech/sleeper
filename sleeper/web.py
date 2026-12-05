@@ -396,8 +396,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         sql = "SELECT * FROM listings WHERE active = 1"
         args: list = []
         cur_want = db.want(want) if want else None
-        if want and not cur_want:
-            raise HTTPException(404, "want not found")
+        if want and not cur_want:  # detail as before: the API answers with it too
+            raise pages.not_found("want not found", "Open Wants", "/wants")
         if cur_want:
             sql += " AND want_id = ?"
             args.append(want)
@@ -519,10 +519,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         """One listing with everything its deal page shows."""
         row = db.one("SELECT * FROM listings WHERE item_id = ? AND kind = ?", item_id, kind)
         if not row:
-            raise HTTPException(404, "listing not found")
+            raise pages.not_found("listing not found", "Open Deals", "/")
         found = scored([dict(row)])
         if not found:
-            raise HTTPException(404, "its want was deleted")
+            raise pages.not_found("its want was deleted", "Open Deals", "/")
         r = found[0]
         w = r["want"]
         cmp, pop = sweep.context(db)
@@ -580,7 +580,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def run_page(request: Request, run_id: int):
         run = db.one("SELECT * FROM runs WHERE id = ?", run_id)
         if not run:
-            raise HTTPException(404, "run not found")
+            raise pages.not_found("Run not found", "Open Runs", "/ops")
         rows = scored(
             [
                 dict(r)
@@ -702,7 +702,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def want_edit(request: Request, want_id: int):
         w = db.want(want_id)
         if not w:
-            raise HTTPException(404, "want not found")
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
         extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
         return page(
             request,
@@ -770,7 +770,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def want_sweep(want_id: int):
         w = db.want(want_id)
         if not w:
-            raise HTTPException(404, "want not found")
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
         start_sweep("manual", want_ids=[want_id])
         return RedirectResponse("/ops", status_code=303)
 
@@ -813,7 +813,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def summary_last():
         html = db.get(summary.LAST_HTML, "")
         if not html:
-            raise HTTPException(404, "no summary has been sent yet")
+            raise pages.not_found("No summary has been sent yet", "Open Summary", "/summary")
         return HTMLResponse(html)
 
     @app.post("/summary/send")

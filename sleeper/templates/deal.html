@@ -74,7 +74,7 @@
   </table></div>
   {% else %}{{ fkp.empty("No sales recorded for this card yet") }}{% endif %}
   {% if recent %}
-  <header><h3>Latest sales</h3></header>
+  {{ fkp.panel_head("Latest sales", level=3) }}
   {% for x in recent %}<div class="item"><div><p>{{ fkp.day(x.date) }} · {{ 'PSA 10' if x.kind == 'psa' else 'raw' }} {{ x.star | star }} · <span class="num">{{ x.usd | money }}</span> · <a href="https://www.ebay.com/itm/{{ x.item_id }}">{{ x.title[:80] }}</a></p></div></div>{% endfor %}
   {% endif %}
 </section>

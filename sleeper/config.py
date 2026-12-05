@@ -20,6 +20,8 @@ class Settings:
     common: Common = field(
         default_factory=lambda: Common.load("SLEEPER", mail_to="SLEEPER_SUMMARY_TO")
     )
+    # Host names the pages answer under, comma separated, beside SLEEPER_PUBLIC_URL's host.
+    allowed_hosts: str = field(default_factory=lambda: os.environ.get("SLEEPER_ALLOWED_HOSTS", ""))
     schedule: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_SCHEDULE", "0 2,8,14,20 * * *")
     )

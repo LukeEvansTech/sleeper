@@ -16,7 +16,7 @@ def env(tmp_path, monkeypatch):  # pylint: disable=missing-function-docstring
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
     s = config.load()
     db = DB(s.common.db_path)
-    return s, db, TestClient(create_app(s, db))
+    return s, db, TestClient(create_app(s, db), base_url="https://sleeper.example")
 
 
 # What /metrics rendered before it moved to the shared module, byte for byte.

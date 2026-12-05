@@ -40,7 +40,7 @@ def fixture_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
     s = config.load()
     db = DB(s.common.db_path)
-    return s, db, TestClient(create_app(s, db))
+    return s, db, TestClient(create_app(s, db), base_url="https://sleeper.example")
 
 
 def test_new_view_and_json_api(env, monkeypatch):

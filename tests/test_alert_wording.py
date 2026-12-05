@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
     db = DB(s.common.db_path)
     sent: list[tuple[tuple, dict]] = []
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
-    return s, db, TestClient(create_app(s, db)), sent
+    return s, db, TestClient(create_app(s, db), base_url="https://sleeper.example"), sent
 
 
 def test_each_alert_passes_exact_arguments(env):

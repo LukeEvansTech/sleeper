@@ -85,6 +85,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | -------------------------- | ------------------- | ---------------------------------------------------------------------- |
 | `SLEEPER_DATA`             | `data`              | Directory for `sleeper.db`, official art (`refs/`) and photos.         |
 | `SLEEPER_PUBLIC_URL`       | none                | Base URL of the web UI; alert links are absolute when set.             |
+| `SLEEPER_ALLOWED_HOSTS`    | none                | More hostnames to serve, comma separated, beside the public URL host.  |
 | `SLEEPER_SCHEDULE`         | `0 2,8,14,20 * * *` | Cron for the in-process sweep.                                         |
 | `SLEEPER_TZ`               | `Europe/London`     | Timezone the schedule is read in.                                      |
 | `APPRISE_URLS`             | none                | Comma-separated Apprise URLs. Empty sends nothing.                     |

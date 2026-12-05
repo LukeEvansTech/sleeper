@@ -16,6 +16,7 @@ import cv2
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
+from fieldkit import guard
 
 from . import photos
 from .db import DB
@@ -200,7 +201,8 @@ def add_routes(
         wants = [w for w in db.wants() if chosen(w, codes, kinds)]
         if not wants:
             raise HTTPException(404, "no cards match those print sets and treatments")
-        db.put(EXPORT_LAST, {"codes": sorted(codes), "kinds": sorted(kinds), "format": fmt})
+        if guard.opened_by_person(request):  # not when another site sent the browser here
+            db.put(EXPORT_LAST, {"codes": sorted(codes), "kinds": sorted(kinds), "format": fmt})
         groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)
         today = dt.date.today().isoformat()
         picked = sorted({c.split(":", 1)[-1] or "no-code" for c in codes})

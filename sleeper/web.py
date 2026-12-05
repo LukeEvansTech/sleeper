@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, metrics, notify, pages
+from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -125,18 +125,17 @@ def gixen_link(item_id: str, bid: float | None) -> str:
 
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
-    app = FastAPI(title="sleeper", docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="sleeper",
+        docs_url=None,
+        redoc_url=None,
+        # No login here, so no CSRF cookie: a write another site made the browser send is refused.
+        dependencies=[Depends(guard.same_origin)],
+    )
+    hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
+    guard.warn_if_open(hosts, setting="SLEEPER_ALLOWED_HOSTS")
+    app.add_middleware(guard.HostGuard, hosts=hosts)
     design.mount(app)
-
-    @app.middleware("http")
-    async def same_origin(request: Request, call_next):
-        """Refuse a browser write that another site's page sent (no login here, so no CSRF token)."""
-        if request.method in ("POST", "PUT", "DELETE"):
-            origin = request.headers.get("origin") or request.headers.get("referer") or ""
-            host = urllib.parse.urlsplit(origin).netloc
-            if origin and host != request.headers.get("host", ""):
-                return PlainTextResponse("cross-site request refused", status_code=403)
-        return await call_next(request)
 
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.filters["money"] = money

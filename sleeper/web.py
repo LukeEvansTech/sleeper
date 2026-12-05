@@ -23,7 +23,7 @@ from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
 from .health import ops_panel
-from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUN_COLUMNS, TABS, price_cap
+from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -787,7 +787,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         app,
         tpl,
         db=db,
-        columns=RUN_COLUMNS,
+        **RUNS_PAGE,
         schedule=s.schedule,
         tz=s.common.timezone,
         template="runs.html",

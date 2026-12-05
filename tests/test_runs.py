@@ -37,6 +37,9 @@ def test_runs_page_has_the_apps_columns_and_panels(env):
     assert "Send a test alert" in page and "Set gem rates" in page
     assert 'action="/runs/now"' in page and "Next run" in page
     assert "Next sweep" not in page
+    run_id = db.one("SELECT id FROM runs")["id"]
+    assert f'<td><a href="/run/{run_id}"><time' in page
+    assert client.get(f"/run/{run_id}").status_code == 200
 
 
 def test_the_old_path_redirects_with_its_query(env):

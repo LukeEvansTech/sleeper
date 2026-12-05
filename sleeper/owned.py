@@ -15,6 +15,7 @@ from statistics import median
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fieldkit import pages
 
 from . import match, photos
 from .db import DB
@@ -91,7 +92,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     @app.post("/wants/{want_id}/owned")
     async def got_it(request: Request, want_id: int):
         if not db.want(want_id):
-            raise HTTPException(404, "want not found")
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
         grade = str((await request.form()).get("grade") or "").strip()[:20] or "PSA 10"
         db.mark_owned(want_id, grade)
         return RedirectResponse("/owned", status_code=303)
@@ -114,6 +115,6 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     @app.post("/wants/{want_id}/want-again")
     def want_again(want_id: int):
         if not db.want(want_id):
-            raise HTTPException(404, "want not found")
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
         db.want_again(want_id)
         return RedirectResponse(f"/wants/{want_id}", status_code=303)

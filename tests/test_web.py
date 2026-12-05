@@ -984,6 +984,6 @@ def test_a_missing_page_gets_the_shared_not_found_page_and_the_api_keeps_json(en
     assert page.status_code == 404 and "Page not found" in page.text
     assert 'data-app="sleeper"' in page.text and "Back to Sleeper" in page.text
     run = c.get("/run/999999", headers=html)
-    assert run.status_code == 404 and "run not found" in run.text
+    assert run.status_code == 404 and "Run not found." in run.text
     api = c.get("/api/v1/no-such-thing", headers=html)
     assert api.status_code == 404 and api.headers["content-type"].startswith("application/json")

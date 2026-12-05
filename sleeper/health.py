@@ -109,10 +109,17 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (x["who"], x["kind"]))
 
 
+# worded as the want form names things: the raw-copies search box and the Advanced (JSON) box
+RAW_OFF_NOTE = (
+    "An eBay search for raw copies is set, but the Advanced settings switch raw copies off,"
+    " so that search never runs."
+)
+
+
 def raw_off(db: DB) -> list[dict[str, Any]]:
     """Enabled wants with a raw query that never runs: "raw": false switches the raw search off."""
     return [
-        {"want_id": w["_id"], "who": w["who"], "rawq": w["rawq"]}
+        {"want_id": w["_id"], "who": w["who"], "rawq": w["rawq"], "why": RAW_OFF_NOTE}
         for w in db.wants(enabled_only=True)
         if w.get("rawq") and w.get("raw", True) is False
     ]
@@ -170,7 +177,7 @@ def explain(
     want when a sibling print took it."""
     out: dict[str, Any] = {"want_id": w["_id"], "who": w["who"], "searches": [], "notes": []}
     if w.get("rawq") and w.get("raw", True) is False:
-        out["notes"].append('rawq is set but "raw": false switches the raw search off')
+        out["notes"].append(RAW_OFF_NOTE)
     for kind, q in match.searches(w):
         got = source.search(match.search_url(q))
         if got is None:

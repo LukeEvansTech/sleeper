@@ -5,24 +5,17 @@
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
 {% if cur_want %}
-<header class="page-head">
-  <div class="row">
-    {% if want_art %}<a href="/refs/{{ want_art }}"><img class="thumb" src="/refs/{{ want_art }}" alt="{{ cur_want.who }}, the card this want looks for"></a>{% endif %}
-    <div>
-    <p class="muted"><a href="/wants">Wants</a> / {{ cur_want.set }}</p>
-    <h1>{{ cur_want.who }}</h1>
-    <p class="muted">{{ fkp.count(total, noun) }}{% if cur_want.cards %}. {{ cur_want.cards }}{% endif %}</p>
-    </div>
-  </div>
-  <div class="acts wrap">
+<div{% if want_art %} class="side"{% endif %}>
+  {% if want_art %}<a href="/refs/{{ want_art }}"><img class="thumb" src="/refs/{{ want_art }}" alt="{{ cur_want.who }}, the card this want looks for"></a>{% endif %}
+  {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, crumbs=[("Wants", "/wants"), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set)), (cur_want.who, "")]) %}
     <a class="btn" href="/wants/{{ cur_want._id }}">Edit want</a>
     <form method="post" action="/wants/{{ cur_want._id }}/sweep"><button class="btn">Sweep this card</button></form>
-  </div>
-</header>
+  {% endcall %}
+</div>
 {% else %}
-{{ fkp.page_head(heading, total, noun) }}
+{{ fkp.page_head(heading, total, noun, level=1) }}
 {% endif %}
-{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing") ~ " checked")] if last and not running else []) }}
+{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
 <form class="panel filters" method="get" action="/" aria-label="Filter listings">
     {{ fkp.select("show", "Show", [("deals", "Deals"), ("new", "New"), ("all", "All live")], show) }}
     {{ fkp.select("want", "Card", [(0, "Every card")], cur_want._id if cur_want else 0, groups=picker) }}

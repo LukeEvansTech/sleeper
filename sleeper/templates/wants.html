@@ -2,7 +2,7 @@
 {% import "fieldkit_page.html" as fkp %}
 {% macro move(name) -%}
 {% if not cur_set and sets | length > 1 %}
-<form class="row" method="post" action="/wants/sets/move">
+<form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
   <input type="hidden" name="set" value="{{ name }}">
   <button class="btn" name="dir" value="up" aria-label="Move {{ name or 'No set' }} up"{{ ' disabled' if name == sets[0] }}>&uarr;</button>
   <button class="btn" name="dir" value="down" aria-label="Move {{ name or 'No set' }} down"{{ ' disabled' if name == sets[-1] }}>&darr;</button>
@@ -11,7 +11,7 @@
 {%- endmacro %}
 {% block title %}Wants{% endblock %}
 {% block main %}
-{% call fkp.page_head("Wants", wants | length, "want") %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
+{% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
@@ -20,7 +20,7 @@
   <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>
   {% for name, items in groups %}
   <tbody>
-  <tr><th colspan="6" scope="colgroup" id="set-{{ name | lower }}-row"><span class="row">{{ name or 'No set' }} <span class="muted num">{{ items | length }}</span>{{ move(name) }}</span></th></tr>
+  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{{ move(name) }}{% endcall %}
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
@@ -41,7 +41,7 @@
 </table></div></div>
 {% endif %}
 <section class="panel">
-  <header><h2>Defaults</h2><span class="muted">Used for 1★ copies of any card without a ceiling of its own.</span></header>
+  {{ fkp.panel_head("Defaults", lead="Used for 1★ copies of any card without a ceiling of its own.") }}
   <form class="pad" method="post" action="/wants/defaults">
     <div class="row">
       {{ fkp.text("psa_1star_max", "1★ PSA 10", defaults.psa_1star_max, inputmode="decimal") }}

@@ -2,15 +2,14 @@
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}Export{% endblock %}
 {% block main %}
-
-  <h1>Export a checklist</h1>
+{{ fkp.page_head("Export a checklist", level=1) }}
 <p class="muted">A file to send to someone sorting cards: the picture, name and print code of every want that's on. Prices and ceilings stay out. Tick what goes in; a group left with nothing ticked takes all of it. Your last choice is remembered.</p>
 
 {% if not total %}
 <div class="panel">{{ fkp.empty("No wants are switched on", "So there is nothing to export.", "Open wants", "/wants") }}</div>
 {% else %}
 <form class="panel" method="get" action="/export/download">
-  <header><h2>Print sets</h2></header>
+  {{ fkp.panel_head("Print sets") }}
     <div class="pad">
     {% for series, codes in series %}
     <div>
@@ -25,7 +24,7 @@
     </div>
     {% endfor %}
     </div>
-  <header><h2>Treatments and rarities</h2></header>
+  {{ fkp.panel_head("Treatments and rarities") }}
     <div class="pad"><div class="row">
       {% for kind, n in kinds %}
       {% set label %}{{ kind }} <span class="num muted">{{ n }}</span>{% endset %}

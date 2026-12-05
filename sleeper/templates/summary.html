@@ -2,7 +2,7 @@
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}Summary{% endblock %}
 {% block main %}
-{% call fkp.page_head("Today's summary") %}{% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}{% endcall %}
+{% call fkp.page_head("Today's summary", level=1) %}{% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}{% endcall %}
 {% if mail_on %}
 {{ fkp.status_line([("ok", "Emailed to " ~ to ~ " each day, next " ~ next_at | until ~ (". Last: " ~ last_result if last_result))]) }}
 {% else %}

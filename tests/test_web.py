@@ -975,3 +975,15 @@ def test_pages_use_the_shared_design_and_the_identity_icons(env):
     for src in ("/design/app.css", "/design/fonts/HostGrotesk.woff2", manifest["icons"][0]["src"]):
         assert c.get(src).status_code == 200
     assert c.get("/design/icons/sleeper-favicon.svg").status_code == 200
+
+
+def test_a_missing_page_gets_the_shared_not_found_page_and_the_api_keeps_json(env):
+    _, _, c = env
+    html = {"accept": "text/html"}
+    page = c.get("/no-such-page", headers=html)
+    assert page.status_code == 404 and "Page not found" in page.text
+    assert 'data-app="sleeper"' in page.text and "Back to Sleeper" in page.text
+    run = c.get("/run/999999", headers=html)
+    assert run.status_code == 404 and "run not found" in run.text
+    api = c.get("/api/v1/no-such-thing", headers=html)
+    assert api.status_code == 404 and api.headers["content-type"].startswith("application/json")

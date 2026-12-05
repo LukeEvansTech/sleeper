@@ -24,7 +24,7 @@
   <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td data-label="Why">Kept none of {{ x.returned }} results in the last 3 sweeps, mostly for a missing required word{% if x.words %} (<code>{{ x.words }}</code>){% endif %}. <a href="/api/v1/wants/{{ x.want_id }}/explain">Explain</a></td></tr>
   {% endfor %}
   {% for x in raw_off %}
-  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">Raw</td><td data-label="Why">Has a raw query, but <code>"raw": false</code> stops it running.</td></tr>
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">Raw</td><td data-label="Why">{{ x.why }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

@@ -97,7 +97,7 @@ def test_a_raw_query_switched_off_is_listed_and_refused_by_the_form(env):
         {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "rawq": "shiva -psa", "raw": False},
     )
     assert [x["who"] for x in health.raw_off(db)] == ["Shiva"]
-    assert "stops it running" in client.get("/ops").text
+    assert health.RAW_OFF_NOTE in client.get("/ops").text
     r = client.post(
         "/wants",
         data={
@@ -126,7 +126,8 @@ def test_explain_says_why_each_row_was_dropped(env):
     )
     w = db.wants()[0]
     out = health.explain(w, FakeSource([AP03, AP03_JP]), set(), {})
-    assert out["notes"] and len(out["searches"]) == 1  # the raw search is off
+    assert out["notes"] == [health.RAW_OFF_NOTE] and len(out["searches"]) == 1  # raw search off
+    assert not any(w in health.RAW_OFF_NOTE for w in ("rawq", '"raw"', "false"))
     reasons = [r["reason"] for r in out["searches"][0]["rows"]]
     assert reasons == ["words", "words"] and out["searches"][0]["kept"] == 0
     assert out["searches"][0]["rows"][0]["why"] == match.REASONS["words"]

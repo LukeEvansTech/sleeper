@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, guard, metrics, notify, pages
+from fieldkit import clients, design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -134,6 +134,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
     guard.warn_if_open(hosts, setting="SLEEPER_ALLOWED_HOSTS")
+    clients.watch(app)  # added first, so a request the host check refuses is not counted
     app.add_middleware(guard.HostGuard, hosts=hosts)
     design.mount(app)
 

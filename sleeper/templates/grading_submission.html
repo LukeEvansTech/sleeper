@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% set title = (sub.grader ~ " " ~ (sub.ref or "#" ~ sub.id)) if sub.id else "New submission" %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+{{ fkp.page_head(title, level=1, crumbs=[("Grading", "/grading")]) }}
+<section class="panel">
+  <form class="pad" method="post" action="/grading/submissions">
+    {% if sub.id %}<input type="hidden" name="id" value="{{ sub.id }}"><input type="hidden" name="version" value="{{ sub.version }}">{% endif %}
+    <div class="row">
+      {{ fkp.text("grader", "Grader", sub.grader, maxlength=20) }}
+      {{ fkp.text("ref", "Submission number", sub.ref, maxlength=40) }}
+      {{ fkp.text("service", "Service level", sub.service, maxlength=40) }}
+    </div>
+    <div class="row">
+      {{ fkp.text("sent_on", "Sent", sub.sent_on, type="date") }}
+      {{ fkp.select("status", "Status", statuses, sub.status) }}
+      {{ fkp.text("cost", "Cost", sub.cost if sub.cost is not none else "", inputmode="decimal") }}
+    </div>
+    {{ fkp.textarea("notes", "Notes", sub.notes, rows=3) }}
+    <div class="row"><button class="btn primary">Save submission</button></div>
+  </form>
+</section>
+{% endblock %}

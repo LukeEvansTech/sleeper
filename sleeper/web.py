@@ -18,7 +18,7 @@ from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, export, match, owned, photos, summary, sweep, value, wantform
+from . import api, export, grading_web, match, owned, photos, summary, sweep, value, wantform
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
@@ -623,6 +623,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     owned.add_routes(app, db, s.refs_dir, page)
+    grading_web.add_routes(app, db, s.refs_dir, page)
     wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)

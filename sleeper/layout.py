@@ -7,6 +7,7 @@ TABS = [
     ("ended", "Ended", "/ended"),
     ("wants", "Wants", "/wants"),
     ("owned", "Owned", "/owned"),
+    ("grading", "Grading", "/grading"),
     ("export", "Export", "/export"),
     ("summary", "Summary", "/summary"),
     ("runs", "Runs", "/runs"),

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}{{ c.name or "Card" }}{% endblock %}
+{% block main %}
+{{ fkp.page_head(c.name or "Card not read", level=1, crumbs=[("Grading", "/grading")], sub=c.line) }}
+<section class="panel pad">
+  <div class="item">
+    {% if art %}{{ fkp.picture('/refs/' ~ art, c.name or c.line, full='/refs/' ~ art, id='g' ~ c.id) }}{% endif %}
+    <div>
+      <b>{{ words[c.state] }}{% if c.grade %} · {{ c.grade }}{% endif %}</b>
+      <small>{% if c.name %}{{ c.year }} {{ c.game }}{% if c.set_name %} · {{ c.set_name }}{% endif %} · {{ c.number }}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read: kept as written{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}{% if want %} · <a href="/wants/{{ want._id }}">{{ want.who }}</a>{% endif %}</small>
+    </div>
+  </div>
+</section>
+<section class="panel">
+  {{ fkp.panel_head("Change this card") }}
+  <form class="pad" method="post" action="/grading/cards/{{ c.id }}">
+    <input type="hidden" name="version" value="{{ c.version }}">
+    <div class="row">
+      {{ fkp.text("owner", "Owner", c.owner, help="me for your own cards, else whose card it is.") }}
+      {{ fkp.select("submission_id", "Submission", sub_choices, c.submission_id if c.submission_id is not none else "", blank="Not in a submission") }}
+    </div>
+    {{ fkp.select("want_id", "Want", [], c.want_id if c.want_id is not none else "", blank="No want", groups=want_choices, help="The want whose picture it shows, and which it becomes on Owned.") }}
+    <div class="row">
+      {{ fkp.text("declared", "Declared value", c.declared if c.declared is not none else "", inputmode="decimal") }}
+      {{ fkp.text("grade", "Grade", c.grade, maxlength=20) }}
+      {{ fkp.text("cert", "Cert number", c.cert, maxlength=20, inputmode="numeric") }}
+    </div>
+    {{ fkp.check("returned", "Returned ungraded", c.state == "returned") }}
+    <div class="row"><button class="btn primary">Save changes</button></div>
+  </form>
+</section>
+{% if c.owner == me and c.state != "moved" %}
+<section class="panel">
+  {{ fkp.panel_head("Move to Owned", lead="Puts this card on Owned at its grade, through its want. Only when you say so.") }}
+  <form class="pad" method="post" action="/grading/cards/{{ c.id }}/owned">
+    <input type="hidden" name="version" value="{{ c.version }}">
+    <div class="row"><button class="btn primary">Move {{ c.name or "this card" }} to Owned</button></div>
+  </form>
+</section>
+{% endif %}
+<section class="panel">
+  {{ fkp.panel_head("Delete") }}
+  <form class="pad" method="post" action="/grading/cards/{{ c.id }}/delete">
+    <input type="hidden" name="version" value="{{ c.version }}">
+    <div class="row"><button class="btn danger">Delete {{ c.name or "this card" }}</button></div>
+  </form>
+</section>
+{% endblock %}

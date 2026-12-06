@@ -116,6 +116,41 @@ CREATE TABLE IF NOT EXISTS want_runs (
     reasons TEXT NOT NULL,
     PRIMARY KEY (run_id, want_id, kind)
 );
+-- cards sent away to be graded (grading.py): a submission is one order to the grader
+CREATE TABLE IF NOT EXISTS submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    grader TEXT NOT NULL DEFAULT 'PSA',
+    ref TEXT NOT NULL DEFAULT '',
+    service TEXT NOT NULL DEFAULT '',
+    sent_on TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Preparing',
+    notes TEXT NOT NULL DEFAULT '',
+    cost REAL,
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    updated TEXT NOT NULL DEFAULT (datetime('now')),
+    version INTEGER NOT NULL DEFAULT 1
+);
+-- one card per pasted line, as written; owner 'me' is Luke's, any other name someone else's
+CREATE TABLE IF NOT EXISTS grading_cards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id INTEGER REFERENCES submissions (id) ON DELETE SET NULL,
+    owner TEXT NOT NULL DEFAULT 'me',
+    line TEXT NOT NULL,
+    year TEXT NOT NULL DEFAULT '',
+    game TEXT NOT NULL DEFAULT '',
+    set_name TEXT NOT NULL DEFAULT '',
+    number TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    want_id INTEGER,
+    declared REAL,
+    grade TEXT NOT NULL DEFAULT '',
+    cert TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'in grading',  -- in grading | graded | moved | returned
+    created TEXT NOT NULL DEFAULT (datetime('now')),
+    updated TEXT NOT NULL DEFAULT (datetime('now')),
+    version INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS blocked (
     item_id TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
@@ -201,12 +236,17 @@ class DB(fkdb.DB):
 
     def mark_owned(self, want_id: int, grade: str) -> None:
         with self.tx() as c:
-            c.execute(
-                "INSERT INTO owned (want_id, grade) VALUES (?, ?) "
-                "ON CONFLICT (want_id) DO UPDATE SET grade = excluded.grade",
-                (want_id, grade),
-            )
-            c.execute("UPDATE wants SET enabled = 0 WHERE id = ?", (want_id,))
+            self.own(c, want_id, grade)
+
+    @staticmethod
+    def own(c: sqlite3.Connection, want_id: int, grade: str) -> None:
+        """Mark a want owned inside the caller's transaction, so another write can go with it."""
+        c.execute(
+            "INSERT INTO owned (want_id, grade) VALUES (?, ?) "
+            "ON CONFLICT (want_id) DO UPDATE SET grade = excluded.grade",
+            (want_id, grade),
+        )
+        c.execute("UPDATE wants SET enabled = 0 WHERE id = ?", (want_id,))
 
     def set_market(self, want_id: int, usd: float, as_of: str) -> bool:
         """Store a price guide's market price per copy for an owned card; False if it is not owned."""

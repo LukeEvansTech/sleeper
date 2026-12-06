@@ -1,0 +1,269 @@
+"""Cards in grading: PSA's lines read into parts, one card per line, Move to Owned only for Luke's
+graded cards and only once. Every card name here is made up."""
+
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+from sleeper import __main__ as cli
+from sleeper import config, grading
+from sleeper.db import DB
+from sleeper.web import create_app
+
+SKY = "2025 Magic the Gathering Final Fantasy 0545 Sky Captain, Army of One Character Borderless-Surge Foil"
+TIDE = "2025 Magic the Gathering Final Fantasy Commander 0213 Tide Runner Character Borderless-Surge Foil"
+CLOUD = "2025 Magic the Gathering Final Fantasy Through the Ages 0042 Cloud Walker"
+OWL = "2025 Magic the Gathering Avatar: the Last Airbender 0320 Owl Keeper, Librarian Field Notes Borderless-Foil"
+BAD = "a box of assorted cards"
+
+
+@pytest.fixture(name="env")
+def fixture_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    s = config.load()
+    db = DB(s.common.db_path)
+    return db, TestClient(create_app(s, db))
+
+
+def test_the_parser_reads_psa_lines_into_parts():
+    assert grading.parse_line(SKY) == {
+        "year": "2025",
+        "game": "Magic the Gathering",
+        "set_name": "Final Fantasy",
+        "number": "0545",
+        "name": "Sky Captain, Army of One",
+        "variant": "Character Borderless-Surge Foil",
+    }
+    assert grading.parse_line(TIDE)["set_name"] == "Final Fantasy Commander"
+    assert grading.parse_line(OWL)["variant"] == "Field Notes Borderless-Foil"
+    assert grading.parse_line(OWL)["name"] == "Owl Keeper, Librarian"
+    cloud = grading.parse_line(CLOUD)
+    assert (cloud["name"], cloud["variant"], cloud["number"]) == ("Cloud Walker", "", "0042")
+    assert set(grading.parse_line(BAD).values()) == {""}
+    assert set(grading.parse_line("2025 Magic the Gathering Final Fantasy 0545").values()) == {""}
+    other = grading.parse_line("1999 Pocket Beasts Base 0058 Spark Mouse Holo")
+    assert (other["game"], other["set_name"], other["name"]) == (
+        "Pocket Beasts Base",
+        "",
+        "Spark Mouse Holo",
+    )
+
+
+def test_lines_are_kept_as_written_duplicates_and_unreadable_ones_too(env):
+    db, _ = env
+    added, unread = grading.add_cards(db, f"{SKY}\n\n{SKY}\n{BAD}\n", "me", None)
+    assert (added, unread) == (3, 1)
+    rows = db.all("SELECT line, name FROM grading_cards ORDER BY id")
+    assert [r["line"] for r in rows] == [SKY, SKY, BAD] and rows[2]["name"] == ""
+
+
+def test_a_card_finds_its_want_by_set_and_number_only_when_it_is_the_only_one(env):
+    db, _ = env
+    sky = db.save_want({"set": "FIN", "who": "Sky Captain FIN #545", "q": "sky captain 545 psa 10"})
+    db.save_want({"set": "TLA", "who": "Owl Keeper", "q": "owl keeper 320 psa 10"})
+    db.save_want({"set": "TLA", "who": "Owl Keeper again", "cards": "320"})
+    grading.add_cards(db, "\n".join([SKY, TIDE, OWL]), "me", None)
+    got = [r["want_id"] for r in db.all("SELECT want_id FROM grading_cards ORDER BY id")]
+    assert got == [sky, None, None]  # Commander is another set; two Owl wants is no match
+
+
+def test_the_page_groups_by_submission_filters_and_marks_other_owners(env):
+    db, client = env
+    sub = db.run("INSERT INTO submissions (ref, status) VALUES ('90000001', 'Grading')")
+    grading.add_cards(db, SKY, "me", sub)
+    grading.add_cards(db, CLOUD, "Sam", None)
+    page = client.get("/grading").text
+    assert "Not in a submission" in page and "PSA 90000001 · Grading" in page
+    assert page.index("Not in a submission") < page.index("PSA 90000001 · Grading")
+    assert ">Sam<" in page and "2 cards" in page and 'href="/grading"' in page
+    mine = client.get("/grading?owner=mine").text
+    assert "Sky Captain" in mine and "Cloud Walker" not in mine
+    assert "Sky Captain" not in client.get("/grading?owner=others").text
+    assert "No cards match" in client.get("/grading?state=done").text
+
+
+def test_a_card_linked_to_a_want_shows_its_picture_to_enlarge(env):
+    db, client = env
+    (config.load().refs_dir / "sky-captain.jpg").write_bytes(b"x")
+    wid = db.save_want({"set": "FIN", "who": "Sky Captain", "q": "x", "refs": ["sky-captain.jpg"]})
+    c = card_of(db)
+    db.run("UPDATE grading_cards SET want_id = ? WHERE id = ?", wid, c["id"])
+    for path in ("/grading", f"/grading/cards/{c['id']}"):
+        page = client.get(path).text
+        assert (
+            'src="/refs/sky-captain.jpg"' in page and f'popovertarget="fk-zoom-g{c["id"]}"' in page
+        )
+
+
+def test_adding_cards_from_the_form(env):
+    db, client = env
+    sub = db.run("INSERT INTO submissions (ref) VALUES ('90000002')")
+    r = client.post(
+        "/grading/cards",
+        data={"cards": f"{SKY}\n{BAD}", "owner": " ", "submission_id": str(sub)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "Added 2 cards. 1 could not be read" in client.get(r.headers["location"]).text
+    rows = db.all("SELECT owner, submission_id FROM grading_cards")
+    assert {(x["owner"], x["submission_id"]) for x in rows} == {("me", sub)}
+
+
+def card_of(db, line=SKY, owner="me"):
+    grading.add_cards(db, line, owner, None)
+    return db.one("SELECT * FROM grading_cards ORDER BY id DESC LIMIT 1")
+
+
+def test_editing_a_card_and_a_stale_edit_is_refused(env):
+    db, client = env
+    c = card_of(db)
+    form = {"version": str(c["version"]), "owner": "me", "grade": "10", "cert": "12345678"}
+    r = client.post(f"/grading/cards/{c['id']}", data=form, follow_redirects=False)
+    assert r.status_code == 303
+    now = db.one("SELECT * FROM grading_cards WHERE id = ?", c["id"])
+    assert (now["grade"], now["state"], now["version"]) == ("10", "graded", 2)
+    again = client.post(f"/grading/cards/{c['id']}", data=form | {"grade": "9"})
+    assert again.status_code == 409 and "changed since the page was loaded" in again.text
+    assert db.one("SELECT grade FROM grading_cards WHERE id = ?", c["id"])["grade"] == "10"
+    bad = client.post(f"/grading/cards/{c['id']}", data=form | {"version": "2", "declared": "lots"})
+    assert bad.status_code == 400 and "Declared value must be a number." in bad.text
+
+
+def test_deleting_a_card_and_a_stale_delete_is_refused(env):
+    db, client = env
+    c = card_of(db)
+    assert client.post(f"/grading/cards/{c['id']}/delete", data={"version": "7"}).status_code == 409
+    r = client.post(
+        f"/grading/cards/{c['id']}/delete", data={"version": "1"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and not db.all("SELECT 1 FROM grading_cards")
+    assert client.get(f"/grading/cards/{c['id']}").status_code == 404
+
+
+def test_submissions_are_added_edited_and_a_stale_edit_is_refused(env):
+    db, client = env
+    form = {
+        "ref": "90000003",
+        "service": "Value",
+        "sent_on": "2026-11-30",
+        "status": "Sent",
+        "cost": "45",
+    }
+    assert client.post("/grading/submissions", data=form, follow_redirects=False).status_code == 303
+    sub = db.one("SELECT * FROM submissions")
+    assert (sub["grader"], sub["status"], sub["cost"]) == ("PSA", "Sent", 45)
+    edit = form | {"id": str(sub["id"]), "version": "1", "status": "Grading"}
+    assert client.post("/grading/submissions", data=edit, follow_redirects=False).status_code == 303
+    stale = client.post("/grading/submissions", data=edit | {"status": "Assembly"})
+    assert stale.status_code == 409
+    assert db.one("SELECT status FROM submissions")["status"] == "Grading"
+    assert client.post("/grading/submissions", data=form | {"status": "Lost"}).status_code == 400
+
+
+def graded(db, owner="me", grade="10", line=SKY, want=True):
+    c = card_of(db, line, owner)
+    wid = db.save_want({"set": "FIN", "who": "Sky Captain FIN #545", "q": "x"}) if want else None
+    db.run(
+        "UPDATE grading_cards SET grade = ?, state = 'graded', want_id = ? WHERE id = ?",
+        grade,
+        wid,
+        c["id"],
+    )
+    return c["id"], wid
+
+
+def test_move_to_owned_puts_the_card_on_owned_once(env):
+    db, client = env
+    cid, wid = graded(db)
+    r = client.post(f"/grading/cards/{cid}/owned", data={"version": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert db.owned()[wid]["grade"] == "PSA 10" and db.want(wid)["_enabled"] is False
+    assert db.one("SELECT state FROM grading_cards WHERE id = ?", cid)["state"] == "moved"
+    twice = client.post(f"/grading/cards/{cid}/owned", data={"version": "1"})
+    assert twice.status_code == 409 and db.owned()[wid]["grade"] == "PSA 10"
+
+
+def test_a_second_copy_counts_up_and_another_grade_is_refused(env):
+    db, _ = env
+    cid, wid = graded(db)
+    grading.move_to_owned(db, cid, 1)
+    two = card_of(db)
+    db.run(
+        "UPDATE grading_cards SET grade = '10', state = 'graded', want_id = ? WHERE id = ?",
+        wid,
+        two["id"],
+    )
+    grading.move_to_owned(db, two["id"], 1)
+    assert db.owned()[wid]["grade"] == "PSA 10 x2"
+    nine = card_of(db)
+    db.run(
+        "UPDATE grading_cards SET grade = '9', state = 'graded', want_id = ? WHERE id = ?",
+        wid,
+        nine["id"],
+    )
+    with pytest.raises(grading.Refused, match="already owned"):
+        grading.move_to_owned(db, nine["id"], 1)
+    assert db.one("SELECT state FROM grading_cards WHERE id = ?", nine["id"])["state"] == "graded"
+
+
+@pytest.mark.parametrize(
+    ("owner", "grade", "want", "said"),
+    [
+        ("Sam", "10", True, "Only your own cards move to Owned."),
+        ("me", "", True, "Record the grade"),
+        ("me", "10", False, "Link the card to a want first"),
+    ],
+)
+def test_move_to_owned_is_refused_with_a_sentence(env, owner, grade, want, said):
+    db, client = env
+    cid, _ = graded(db, owner=owner, grade=grade, want=want)
+    if not grade:
+        db.run("UPDATE grading_cards SET state = 'in grading' WHERE id = ?", cid)
+    r = client.post(f"/grading/cards/{cid}/owned", data={"version": "1"})
+    assert r.status_code == 409 and said in r.text and not db.owned()
+
+
+def test_a_cross_site_post_is_refused(env):
+    db, client = env
+    c = card_of(db)
+    r = client.post(
+        f"/grading/cards/{c['id']}/delete",
+        data={"version": "1"},
+        headers={"sec-fetch-site": "cross-site"},
+    )
+    assert r.status_code == 403 and db.all("SELECT 1 FROM grading_cards")
+
+
+def test_the_tables_arrive_on_a_database_from_before(tmp_path):
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as c:
+        c.executescript(
+            "CREATE TABLE wants (id INTEGER PRIMARY KEY AUTOINCREMENT, spec TEXT NOT NULL,"
+            " enabled INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL DEFAULT '',"
+            " updated TEXT NOT NULL DEFAULT '');"
+            "CREATE TABLE owned (want_id INTEGER PRIMARY KEY, grade TEXT NOT NULL,"
+            " owned_on TEXT NOT NULL DEFAULT '');"
+            """INSERT INTO wants (spec) VALUES ('{"set": "FIN", "who": "Old"}');"""
+        )
+    db = DB(path)
+    assert [w["who"] for w in db.wants()] == ["Old"]
+    grading.add_cards(db, SKY, "me", None)
+    assert db.one("SELECT version, state FROM grading_cards")["state"] == "in grading"
+
+
+def test_the_import_command_counts_and_dry_run_stores_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    f = tmp_path / "cards.txt"
+    f.write_text(f"{SKY}\n{SKY}\n{BAD}\n", encoding="utf-8")
+    assert cli.main(["grading", "import", str(f), "--dry-run"]) == 0
+    assert capsys.readouterr().out.strip() == "would add 3, unparsed 1"
+    db = DB(config.load().common.db_path)
+    assert not db.all("SELECT 1 FROM grading_cards")
+    assert (
+        cli.main(["grading", "import", str(f), "--owner", "Sam", "--submission", "90000004"]) == 0
+    )
+    out = capsys.readouterr().out
+    assert out.strip() == "added 3, unparsed 1" and "Sky" not in out
+    cli.main(["grading", "import", str(f), "--submission", "90000004"])
+    assert db.one("SELECT count(*) AS n FROM grading_cards")["n"] == 6
+    assert db.one("SELECT count(*) AS n FROM submissions")["n"] == 1

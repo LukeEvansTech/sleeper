@@ -3,6 +3,7 @@
 python -m sleeper serve                 # web UI on :8080 plus the scheduled sweeps
 python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
+python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import logging
 import os
 import sys
 
-from . import config, sweep
+from . import config, grading, sweep
 from .db import DB
 
 
@@ -26,6 +27,15 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("--no-notify", action="store_true")
     im = sub.add_parser("import")
     im.add_argument("path")
+    gr = sub.add_parser("grading").add_subparsers(dest="grading_cmd", required=True)
+    gi = gr.add_parser(
+        "import",
+        help="add one card per line of PSA's descriptions; every run adds its lines again",
+    )
+    gi.add_argument("path")
+    gi.add_argument("--owner", default=grading.ME, help="whose cards: me (yours) or a name")
+    gi.add_argument("--submission", default="", help="submission number; made when not known")
+    gi.add_argument("--dry-run", action="store_true", help="count the lines, store nothing")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     s = config.load()
@@ -47,7 +57,29 @@ def main(argv: list[str] | None = None) -> int:
         with open(a.path, encoding="utf-8") as f:
             print(sweep.load_export(db, json.load(f)))
         return 0
+    if a.cmd == "grading":
+        return grading_import(db, a)
     return 2
+
+
+def grading_import(db: DB, a: argparse.Namespace) -> int:
+    """Counts only: the lines say what Luke sent, which stays out of logs."""
+    with open(a.path, encoding="utf-8") as f:
+        text = f.read()
+    lines = [x for x in text.splitlines() if x.strip()]
+    unread = sum(not grading.parse_line(x)["name"] for x in lines)
+    if a.dry_run:
+        print(f"would add {len(lines)}, unparsed {unread}")
+        return 0
+    sub_id = None
+    if a.submission:
+        row = db.one("SELECT id FROM submissions WHERE ref = ?", a.submission)
+        sub_id = (
+            row["id"] if row else db.run("INSERT INTO submissions (ref) VALUES (?)", a.submission)
+        )
+    added, unread = grading.add_cards(db, text, grading.owner_of(a.owner), sub_id)
+    print(f"added {added}, unparsed {unread}")
+    return 0
 
 
 if __name__ == "__main__":

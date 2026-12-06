@@ -18,12 +18,13 @@ from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, export, match, owned, photos, summary, sweep, value
+from . import api, export, match, owned, photos, summary, sweep, value, wantform
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
 from .health import ops_panel
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
+from .wantform import set_of, spec_from_form
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -148,6 +149,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
+    tpl.env.globals["want_form"] = wantform
     pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
@@ -621,6 +623,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     owned.add_routes(app, db, s.refs_dir, page)
+    wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = ""):
@@ -732,15 +735,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 error=str(e),
                 art=art_choices(echo),
             )
-        new_id = db.save_want(spec, want_id, enabled=form.get("enabled") == "on")
-        # Its refs may have changed: photo verdicts are judged again on the next sweep.
-        saved = db.want(new_id)
-        fam = match.comp_id(saved) if saved else new_id
-        family = [x["_id"] for x in db.wants() if match.comp_id(x) == fam]
-        for fid in family or [new_id]:  # a sibling's photo may now belong to this print, or not
-            db.run("UPDATE listings SET art = NULL WHERE want_id = ?", fid)
-        if saved:
-            sweep.retire_unsearched(db, saved)
+        new_id = wantform.save(db, spec, want_id, enabled=form.get("enabled") == "on")
         return RedirectResponse(f"/wants/{new_id}", status_code=303)
 
     @app.post("/wants/{want_id}/delete")
@@ -929,72 +924,3 @@ FORM_KEYS = {
     "notes",
     "skip",
 }
-
-
-def set_of(v) -> set[str]:
-    return {str(x) for x in v} if isinstance(v, list) else set()
-
-
-def spec_from_form(form: dict) -> dict:
-    """Build a want from the form; the Advanced JSON box carries every other key."""
-    try:
-        spec = json.loads(form.get("extra") or "{}")
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Advanced JSON is not valid JSON: {e}") from e
-    if not isinstance(spec, dict):
-        raise ValueError("Advanced JSON must be an object")
-    for key in ("set", "who", "q", "rawq", "need", "id", "cards", "notes"):
-        v = str(form.get(key, "")).strip()
-        if v:
-            spec[key] = v
-        else:
-            spec.pop(key, None)
-    if not spec.get("who") or not spec.get("set"):
-        raise ValueError("Card name and set are required")
-    if spec.get("rawq") and spec.get("raw") is False:
-        raise ValueError(
-            'A raw query is set but Advanced JSON has "raw": false, which stops it running'
-        )
-    for key in ("need", "id"):
-        if spec.get(key):
-            try:
-                re.compile(spec[key])
-            except re.error as e:
-                raise ValueError(f"'{key}' is not a valid regular expression: {e}") from e
-    if isinstance(spec.get("pop"), dict) and spec["pop"].get("row"):
-        try:
-            re.compile(spec["pop"]["row"])
-        except re.error as e:
-            raise ValueError(f"pop.row is not a valid regular expression: {e}") from e
-    for key, prefix in (("max", "max_"), ("rawmax", "rawmax_")):
-        vals = {}
-        for b in ("1", "2", "3", "any"):
-            raw = str(form.get(prefix + b, "")).strip().lstrip("$").replace(",", "")
-            if raw:
-                try:
-                    vals[b] = float(raw)
-                except ValueError as e:
-                    raise ValueError(f"Ceiling '{raw}' is not a number") from e
-                if not math.isfinite(vals[b]) or vals[b] < 0:
-                    raise ValueError(f"Ceiling '{raw}' must be a number of zero or more")
-        if vals:
-            spec[key] = vals
-        else:
-            spec.pop(key, None)
-    refs = [r.strip() for r in str(form.get("refs", "")).split(",") if r.strip()]
-    if refs:
-        spec["refs"] = refs
-    else:
-        spec.pop("refs", None)
-    every, keep = form.get("art_all") or [], set(form.get("keep") or [])
-    # Exclusions for art not on the form (its file is missing just now) are kept as they were.
-    prev = set(form.get("prev_skip") or []) | set_of(spec.get("skip"))
-    skip = [a for a in sorted(prev) if a not in every]
-    skip += [a for a in every if a not in keep]
-    if skip:
-        spec["skip"] = skip
-    else:
-        spec.pop("skip", None)
-    if spec.get("set") not in match.UA_SETS and not spec.get("q"):
-        raise ValueError("Cards outside Union Arena need an eBay search (PSA 10 query)")
-    return spec

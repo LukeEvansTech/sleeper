@@ -4,7 +4,7 @@
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-{{ fkp.page_head(w.who or 'Add a card to watch', level=1, crumbs=[("Wants", "/wants"), (w.who or 'Add card', "")]) }}
+{{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=[("Wants", "/wants"), (w.who or 'Add card', "")]) }}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
 {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}" width="160">{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
@@ -27,27 +27,26 @@
 <form class="panel" method="post" action="/wants">
   <div class="pad">
   {% if w._id %}<input type="hidden" name="_id" value="{{ w._id }}">{% endif %}
-  {{ fkp.text("who", "Card name", w.who, required=true, placeholder="Vegito SPR signature") }}
-  {{ fkp.text("set", "Set or game tag", w.set, required=true, placeholder="DBS, FIN, FMA, EVA, CSM, AOT…", help="FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.") }}
+  {%- set f = want_form.FIELDS %}
+  {{ fkp.text("who", f.who.label, w.who, required=f.who.required, placeholder=f.who.placeholder) }}
+  {{ fkp.text("set", f.set.label, w.set, required=f.set.required, placeholder=f.set.placeholder, help=f.set.help) }}
   </div>
-  {{ fkp.panel_head('Custom eBay search' if ua else 'eBay search') }}
+  {{ fkp.panel_head('Custom eBay search' if ua else want_form.EBAY) }}
   <div class="pad">
   {% if ua %}<p class="muted">Union Arena cards build their searches from the card name; fill these only to override that.</p>{% endif %}
-  {{ fkp.text("q", "eBay search for PSA 10s", w.q, placeholder="vegito bt7-118 psa 10") }}
-  {{ fkp.text("rawq", "eBay search for raw copies", w.rawq, placeholder="optional") }}
-  {{ fkp.text("id", "Title must match (regex)", w.id, placeholder="bt7-118|vegito") }}
-  {{ fkp.text("need", "Title must also match (regex)", w.need, placeholder="optional") }}
+  {% for n in ['q', 'rawq', 'id', 'need'] %}{{ fkp.text(n, f[n].label, w[n], placeholder=f[n].placeholder) }}
+  {% endfor -%}
   </div>
-  {{ fkp.panel_head("PSA 10 ceiling (USD, landed)") }}
+  {{ fkp.panel_head(want_form.PSA_CEILING) }}
   <div class="pad"><div class="row">
-    {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("max_" ~ b, b | star or 'Any', (w.max or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
+    {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("max_" ~ b, f["max_" ~ b].label, (w.max or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
   </div></div>
-  {{ fkp.panel_head("Raw ceiling (USD, landed)") }}
+  {{ fkp.panel_head(want_form.RAW_CEILING) }}
   <div class="pad"><div class="row">
-    {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("rawmax_" ~ b, b | star or 'Any', (w.rawmax or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
+    {% for b in ['1', '2', '3', 'any'] %}{{ fkp.text("rawmax_" ~ b, f["rawmax_" ~ b].label, (w.rawmax or {}).get(b, ''), inputmode="decimal") }}{% endfor %}
   </div></div>
   <div class="pad">
-  {{ fkp.text("cards", "Card numbers", w.cards, placeholder="011, 012 (1★, 2★)") }}
+  {{ fkp.text("cards", f.cards.label, w.cards, placeholder=f.cards.placeholder) }}
   </div>
   {% if art | length > 1 or (art and not kept) %}
   {{ fkp.panel_head("Which of these arts do you want?") }}
@@ -61,15 +60,15 @@
   {% endif %}
   <div class="pad">
   {{ fkp.text("refs", "Official art files", (w.refs or []) | join(', '), placeholder="filenames in /api/refs") }}
-  {{ fkp.text("notes", "Notes", w.notes) }}
-  {{ fkp.check("enabled", "Watching", w._enabled is not defined or w._enabled, value="on") }}
+  {{ fkp.text("notes", f.notes.label, w.notes) }}
+  {{ fkp.check("enabled", f.enabled.label, w._enabled is not defined or w._enabled, value=f.enabled.value) }}
   </div>
   {{ fkp.panel_head("Advanced (JSON)") }}
   <div class="pad">
     {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
   </div>
   <div class="pad"><div class="row">
-    <button class="btn primary">Save changes</button>
+    <button class="btn primary">{{ want_form.SUBMIT }}</button>
     {% if w._id %}
     <button class="btn" formaction="/wants/{{ w._id }}/sweep" formnovalidate>Search this card now</button>
     <button class="btn" formaction="/wants/{{ w._id }}/delete" formnovalidate onclick="return confirm('Delete this want and its listings?')">Delete want</button>

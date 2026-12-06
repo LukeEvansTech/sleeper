@@ -1,0 +1,142 @@
+"""Adding a want from the phone: the form the page draws, worded by the server, and the page's own
+save path behind it. Every card name here is made up."""
+
+# pylint: disable=redefined-outer-name  # pytest fixtures are injected by name
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from markupsafe import escape
+from sleeper import config
+from sleeper.db import DB
+from sleeper.web import create_app
+
+FIXTURES = Path(__file__).parent / "fixtures" / "phone"
+LEFT_OUT = {"refs", "extra"}  # art files and the Advanced JSON stay on the website
+GOOD = {"who": "Quillfern Lantern Moth", "set": "ZZX", "q": "quillfern lantern moth psa 10"}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    for name in list(os.environ):
+        if name.startswith("SLEEPER_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    s = config.load()
+    db = DB(s.common.db_path)
+    return db, TestClient(create_app(s, db), base_url="https://sleeper.example")
+
+
+def form_names(client) -> list[str]:
+    page = client.get("/wants/new").text
+    form = page[page.index('action="/wants"') : page.index("</form>")]
+    return re.findall(r'<(?:input|textarea)[^>]*?name="([^"]+)"', form)
+
+
+def phone_names(form: dict) -> list[str]:
+    return [f["name"] for g in form["groups"] for f in g["fields"]]
+
+
+def test_form_route_matches_fixture_and_page(env):
+    _, client = env
+    form = client.get("/api/v1/wants/form").json()
+    assert form == json.loads((FIXTURES / "want_form.json").read_text())
+    assert phone_names(form) == [n for n in form_names(client) if n not in LEFT_OUT]
+    page = client.get("/wants/new").text
+    for f in (f for g in form["groups"] for f in g["fields"]):
+        assert str(escape(f["label"])) in page
+        for word in (f["placeholder"], f["help"]):
+            assert word is None or str(escape(word)) in page
+    for g in form["groups"]:
+        assert g["title"] is None or f"<h2>{escape(g['title'])}</h2>" in page
+    assert f">{form['submit_label']}</button>" in page and form["title"] in page
+
+
+def test_every_form_field_is_accepted(env):
+    db, client = env
+    form = client.get("/api/v1/wants/form").json()
+    body = {n: "" for n in phone_names(form)} | GOOD | {"max_any": "$45", "enabled": "on"}
+    r = client.post("/api/v1/wants", json=body)
+    assert r.status_code == 201, r.text
+    assert r.json() == {"id": r.json()["id"], "message": "Want added."}
+    w = db.want(r.json()["id"])
+    assert w["who"] == GOOD["who"] and w["max"] == {"any": 45.0} and w["_enabled"]
+
+
+def test_added_want_shows_in_api_and_page(env):
+    _, client = env
+    r = client.post("/api/v1/wants", json=GOOD)  # no "enabled": an unticked box
+    assert r.status_code == 201
+    listed = client.get("/api/v1/wants").json()
+    names = {w["name"]: w for x in listed["sets"] for w in x["wants"]}
+    assert names[GOOD["who"]]["id"] == r.json()["id"] and not names[GOOD["who"]]["enabled"]
+    assert GOOD["who"] in client.get("/wants").text
+
+
+REFUSALS = [
+    ({"set": "ZZX", "q": "x"}, "who"),
+    ({"who": "Brindlewick", "q": "x"}, "set"),
+    ({"q": "x"}, None),
+    (GOOD | {"id": "(unclosed"}, "id"),
+    (GOOD | {"need": "[z-a]"}, "need"),
+    (GOOD | {"max_2": "lots"}, "max_2"),
+    (GOOD | {"rawmax_any": "-3"}, "rawmax_any"),
+    ({"who": "Brindlewick", "set": "ZZX"}, "q"),
+]
+
+
+@pytest.mark.parametrize(("body", "field"), REFUSALS)
+def test_refusals_match_the_page(env, body, field):
+    db, client = env
+    r = client.post("/api/v1/wants", json=body)
+    assert r.status_code == 400 and r.json()["field"] == field
+    page = client.post("/wants", data=body | {"extra": "{}"})
+    assert "This was not saved" in page.text and str(escape(r.json()["error"])) in page.text
+    assert not db.wants()
+
+
+def test_refusal_fixture(env):
+    _, client = env
+    r = client.post("/api/v1/wants", json={"who": "Brindlewick", "set": "ZZX"})
+    assert r.json() == json.loads((FIXTURES / "want_refused.json").read_text())
+
+
+@pytest.mark.parametrize(
+    ("body", "word"),
+    [
+        (GOOD | {"colour": "red"}, "Unknown field: colour."),
+        (GOOD | {"extra": "{}"}, "Unknown field: extra."),
+        (GOOD | {"max_1": 40}, "1★ must be text."),
+        (GOOD | {"enabled": True}, "Watching must be text."),
+        (GOOD | {"_id": "1"}, "This adds a new want; change an existing want on its page."),
+        (["who"], "The body must be a JSON object."),
+    ],
+)
+def test_malformed_bodies(env, body, word):
+    db, client = env
+    r = client.post("/api/v1/wants", json=body)
+    assert r.status_code == 400 and r.json()["error"] == word
+    assert not db.wants()
+
+
+def test_not_json(env):
+    db, client = env
+    r = client.post(
+        "/api/v1/wants", content=b"who=x", headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 400 and r.json()["error"] == "The body must be a JSON object."
+    assert not db.wants()
+
+
+def test_cross_site_browser_post_refused(env):
+    db, client = env
+    r = client.post("/api/v1/wants", json=GOOD, headers={"origin": "https://elsewhere.example"})
+    assert r.status_code == 403
+    r = client.post("/api/v1/wants", json=GOOD, headers={"sec-fetch-site": "cross-site"})
+    assert r.status_code == 403
+    assert not db.wants()

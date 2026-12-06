@@ -5,7 +5,6 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
-
 from sleeper import __main__ as cli
 from sleeper import config, grading
 from sleeper.db import DB
@@ -83,7 +82,7 @@ def test_the_page_groups_by_submission_filters_and_marks_other_owners(env):
     assert "No cards match" in client.get("/grading?state=done").text
 
 
-def test_a_card_linked_to_a_want_shows_its_picture_to_enlarge(env, tmp_path):
+def test_a_card_linked_to_a_want_shows_its_picture_to_enlarge(env):
     db, client = env
     (config.load().refs_dir / "sky-captain.jpg").write_bytes(b"x")
     wid = db.save_want({"set": "FIN", "who": "Sky Captain", "q": "x", "refs": ["sky-captain.jpg"]})

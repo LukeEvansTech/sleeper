@@ -247,8 +247,9 @@ def owned_grade(grade: str, grader: str) -> str:
 
 
 def move_to_owned(db: DB, card_id: int, version: int) -> int:
-    """Put a graded card of Luke's on Owned through its want; the want's id. A second copy at the
-    same grade counts up Owned's "x2"; another grade is refused, as Owned keeps one per want."""
+    """Put a graded card of Luke's on Owned through its want, and return that want's number. A
+    second copy at the same grade counts up Owned's "x2"; another grade is refused, as Owned keeps
+    one grade per want."""
     with db.tx() as c:
         row = c.execute(
             "SELECT g.*, coalesce(s.grader, ?) AS grader FROM grading_cards g "

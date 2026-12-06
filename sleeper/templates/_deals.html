@@ -49,7 +49,9 @@
   {% for r in items %}
   <tr>
     <td><div class="item">
-      {% if r.img %}<img class="thumb" loading="lazy" src="{{ r.img | ebay_img(300) }}" alt="">{% endif %}
+      {#- a stored address that is not http(s) cannot go through the picture macro: drawn plain as before -#}
+      {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r.img | ebay_img(300), r.want.who, full=r.img | ebay_img(1600), id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}
+      {%- elif r.img %}<img class="thumb" loading="lazy" src="{{ r.img | ebay_img(300) }}" alt="">{% endif %}
       <div><b><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.want.who }}</a></b>
       <small>{{ r.want.set }} · {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}</small></div>
     </div></td>

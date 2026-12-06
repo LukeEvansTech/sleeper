@@ -1,0 +1,195 @@
+{
+  "title": "Add a card to watch",
+  "groups": [
+    {
+      "title": null,
+      "note": null,
+      "fields": [
+        {
+          "name": "who",
+          "label": "Card name",
+          "kind": "text",
+          "value": "",
+          "placeholder": "Vegito SPR signature",
+          "help": null,
+          "required": true
+        },
+        {
+          "name": "set",
+          "label": "Set or game tag",
+          "kind": "text",
+          "value": "",
+          "placeholder": "DBS, FIN, FMA, EVA, CSM, AOT…",
+          "help": "FMA, EVA, CSM and AOT build Union Arena searches from the card name. Anything else needs a search below.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "title": "eBay search",
+      "note": null,
+      "fields": [
+        {
+          "name": "q",
+          "label": "eBay search for PSA 10s",
+          "kind": "text",
+          "value": "",
+          "placeholder": "vegito bt7-118 psa 10",
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "rawq",
+          "label": "eBay search for raw copies",
+          "kind": "text",
+          "value": "",
+          "placeholder": "optional",
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "id",
+          "label": "Title must match (regex)",
+          "kind": "text",
+          "value": "",
+          "placeholder": "bt7-118|vegito",
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "need",
+          "label": "Title must also match (regex)",
+          "kind": "text",
+          "value": "",
+          "placeholder": "optional",
+          "help": null,
+          "required": false
+        }
+      ]
+    },
+    {
+      "title": "PSA 10 ceiling (USD, landed)",
+      "note": null,
+      "fields": [
+        {
+          "name": "max_1",
+          "label": "1★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "max_2",
+          "label": "2★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "max_3",
+          "label": "3★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "max_any",
+          "label": "any★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        }
+      ]
+    },
+    {
+      "title": "Raw ceiling (USD, landed)",
+      "note": null,
+      "fields": [
+        {
+          "name": "rawmax_1",
+          "label": "1★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "rawmax_2",
+          "label": "2★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "rawmax_3",
+          "label": "3★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "rawmax_any",
+          "label": "any★",
+          "kind": "decimal",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        }
+      ]
+    },
+    {
+      "title": null,
+      "note": null,
+      "fields": [
+        {
+          "name": "cards",
+          "label": "Card numbers",
+          "kind": "text",
+          "value": "",
+          "placeholder": "011, 012 (1★, 2★)",
+          "help": null,
+          "required": false
+        }
+      ]
+    },
+    {
+      "title": null,
+      "note": null,
+      "fields": [
+        {
+          "name": "notes",
+          "label": "Notes",
+          "kind": "text",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
+          "name": "enabled",
+          "label": "Watching",
+          "kind": "check",
+          "value": "on",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        }
+      ]
+    }
+  ],
+  "submit_label": "Save changes"
+}

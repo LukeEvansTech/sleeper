@@ -1,0 +1,210 @@
+"""The want form: its words, the one check that turns it into a want, and the one save path.
+
+The web page (want_form.html) and the phone (GET /api/v1/wants/form, POST /api/v1/wants) both read
+this, so the two never word a field or refuse a want differently.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from . import match, sweep
+from .db import DB
+
+BUCKETS = ("1", "2", "3", "any")
+TITLE = "Add a card to watch"
+SUBMIT = "Save changes"
+EBAY = "eBay search"
+PSA_CEILING = "PSA 10 ceiling (USD, landed)"
+RAW_CEILING = "Raw ceiling (USD, landed)"
+ADDED = "Want added."
+
+FIELDS: dict[str, dict] = {
+    "who": {"label": "Card name", "placeholder": "Vegito SPR signature", "required": True},
+    "set": {
+        "label": "Set or game tag",
+        "placeholder": "DBS, FIN, FMA, EVA, CSM, AOT…",
+        "help": "FMA, EVA, CSM and AOT build Union Arena searches from the card name. "
+        "Anything else needs a search below.",
+        "required": True,
+    },
+    "q": {"label": "eBay search for PSA 10s", "placeholder": "vegito bt7-118 psa 10"},
+    "rawq": {"label": "eBay search for raw copies", "placeholder": "optional"},
+    "id": {"label": "Title must match (regex)", "placeholder": "bt7-118|vegito"},
+    "need": {"label": "Title must also match (regex)", "placeholder": "optional"},
+    # the page has always labelled the last box "any★" (the star filter on "any")
+    **{
+        f"{p}_{b}": {"label": f"{b}★", "kind": "decimal"}
+        for p in ("max", "rawmax")
+        for b in BUCKETS
+    },
+    "cards": {"label": "Card numbers", "placeholder": "011, 012 (1★, 2★)"},
+    "notes": {"label": "Notes"},
+    "enabled": {"label": "Watching", "kind": "check", "value": "on"},
+}
+# The page's sections in order; a null title is a section with no heading of its own.
+GROUPS: list[tuple[str | None, tuple[str, ...]]] = [
+    (None, ("who", "set")),
+    (EBAY, ("q", "rawq", "id", "need")),
+    (PSA_CEILING, tuple(f"max_{b}" for b in BUCKETS)),
+    (RAW_CEILING, tuple(f"rawmax_{b}" for b in BUCKETS)),
+    (None, ("cards",)),
+    (None, ("notes", "enabled")),
+]
+
+
+class FormError(ValueError):
+    """A refusal, naming the one field at fault when there is one."""
+
+    def __init__(self, text: str, field: str | None = None):
+        super().__init__(text)
+        self.field = field
+
+
+def set_of(v) -> set[str]:
+    return {str(x) for x in v} if isinstance(v, list) else set()
+
+
+def spec_from_form(form: dict) -> dict:
+    """Build a want from the form; the Advanced JSON box carries every other key."""
+    try:
+        spec = json.loads(form.get("extra") or "{}")
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Advanced JSON is not valid JSON: {e}") from e
+    if not isinstance(spec, dict):
+        raise ValueError("Advanced JSON must be an object")
+    for key in ("set", "who", "q", "rawq", "need", "id", "cards", "notes"):
+        v = str(form.get(key, "")).strip()
+        if v:
+            spec[key] = v
+        else:
+            spec.pop(key, None)
+    missing = [k for k in ("who", "set") if not spec.get(k)]
+    if missing:
+        raise FormError("Card name and set are required", missing[0] if len(missing) == 1 else None)
+    if spec.get("rawq") and spec.get("raw") is False:
+        raise ValueError(
+            'A raw query is set but Advanced JSON has "raw": false, which stops it running'
+        )
+    for key in ("need", "id"):
+        if spec.get(key):
+            try:
+                re.compile(spec[key])
+            except re.error as e:
+                raise FormError(f"'{key}' is not a valid regular expression: {e}", key) from e
+    if isinstance(spec.get("pop"), dict) and spec["pop"].get("row"):
+        try:
+            re.compile(spec["pop"]["row"])
+        except re.error as e:
+            raise ValueError(f"pop.row is not a valid regular expression: {e}") from e
+    for key, prefix in (("max", "max_"), ("rawmax", "rawmax_")):
+        vals = {}
+        for b in BUCKETS:
+            raw = str(form.get(prefix + b, "")).strip().lstrip("$").replace(",", "")
+            if raw:
+                try:
+                    vals[b] = float(raw)
+                except ValueError as e:
+                    raise FormError(f"Ceiling '{raw}' is not a number", prefix + b) from e
+                if not math.isfinite(vals[b]) or vals[b] < 0:
+                    raise FormError(f"Ceiling '{raw}' must be a number of zero or more", prefix + b)
+        if vals:
+            spec[key] = vals
+        else:
+            spec.pop(key, None)
+    refs = [r.strip() for r in str(form.get("refs", "")).split(",") if r.strip()]
+    if refs:
+        spec["refs"] = refs
+    else:
+        spec.pop("refs", None)
+    every, keep = form.get("art_all") or [], set(form.get("keep") or [])
+    # Exclusions for art not on the form (its file is missing just now) are kept as they were.
+    prev = set(form.get("prev_skip") or []) | set_of(spec.get("skip"))
+    skip = [a for a in sorted(prev) if a not in every]
+    skip += [a for a in every if a not in keep]
+    if skip:
+        spec["skip"] = skip
+    else:
+        spec.pop("skip", None)
+    if spec.get("set") not in match.UA_SETS and not spec.get("q"):
+        raise FormError("Cards outside Union Arena need an eBay search (PSA 10 query)", "q")
+    return spec
+
+
+def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
+    """Store a want from the form and make its listings be judged again."""
+    new_id = db.save_want(spec, want_id, enabled=enabled)
+    # Its refs may have changed: photo verdicts are judged again on the next sweep.
+    saved = db.want(new_id)
+    fam = match.comp_id(saved) if saved else new_id
+    family = [x["_id"] for x in db.wants() if match.comp_id(x) == fam]
+    for fid in family or [new_id]:  # a sibling's photo may now belong to this print, or not
+        db.run("UPDATE listings SET art = NULL WHERE want_id = ?", fid)
+    if saved:
+        sweep.retire_unsearched(db, saved)
+    return new_id
+
+
+def phone_form() -> dict:
+    """The new-want form as the phone draws it: the page's fields, words and defaults."""
+
+    def field(name: str) -> dict:
+        f = FIELDS[name]
+        return {
+            "name": name,
+            "label": f["label"],
+            "kind": f.get("kind", "text"),
+            "value": f.get("value", ""),
+            "placeholder": f.get("placeholder"),
+            "help": f.get("help"),
+            "required": f.get("required", False),
+        }
+
+    return {
+        "title": TITLE,
+        "groups": [
+            {"title": t, "note": None, "fields": [field(n) for n in names]} for t, names in GROUPS
+        ],
+        "submit_label": SUBMIT,
+    }
+
+
+def refused(text: str, field: str | None = None) -> JSONResponse:
+    return JSONResponse({"error": text, "field": field}, status_code=400)
+
+
+def add_routes(app: FastAPI, db: DB) -> None:
+    @app.get("/api/v1/wants/form")
+    def want_form() -> dict:
+        return phone_form()
+
+    @app.post("/api/v1/wants", status_code=201)
+    async def want_add(request: Request):
+        """Add a want from the phone. Body: the form's field names to strings, as a browser posts
+        them; a missing name is an empty field or an unticked box."""
+        try:
+            body = await request.json()
+        except ValueError:
+            return refused("The body must be a JSON object.")
+        if not isinstance(body, dict):
+            return refused("The body must be a JSON object.")
+        for name, value in body.items():
+            if name == "_id":
+                return refused("This adds a new want; change an existing want on its page.")
+            if name not in FIELDS:
+                return refused(f"Unknown field: {name}.")
+            if not isinstance(value, str):
+                return refused(f"{FIELDS[name]['label']} must be text.", name)
+        try:
+            spec = spec_from_form(body)
+        except FormError as e:
+            return refused(str(e), e.field)
+        except ValueError as e:
+            return refused(str(e))
+        new_id = save(db, spec, None, enabled=body.get("enabled") == "on")
+        return JSONResponse({"id": new_id, "message": ADDED}, status_code=201)

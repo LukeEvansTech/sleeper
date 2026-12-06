@@ -4,7 +4,7 @@
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-{{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=[("Wants", "/wants"), (w.who or 'Add card', "")]) }}
+{{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=[("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")]) }}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
 {% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}" width="160">{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}

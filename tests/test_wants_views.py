@@ -1,0 +1,80 @@
+"""The Wants page: a picture that opens larger, a card grid by set, and the way back to a row."""
+
+import pytest
+from fastapi.testclient import TestClient
+from pagetext import plain
+from sleeper import config
+from sleeper.db import DB
+from sleeper.web import create_app
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    s = config.load()
+    c = TestClient(create_app(s, DB(s.common.db_path)), base_url="https://sleeper.example")
+    c.put("/api/refs/a.jpg", content=b"x" * 2000)
+    wants = [
+        {"set": "DBS", "who": "Vegito", "q": "v", "refs": ["a.jpg"]},
+        {"set": "FMA", "who": "Scar", "q": "s"},
+        {"set": "DBS", "who": "Goku", "q": "g", "refs": ["a.jpg"]},
+    ]
+    c.post("/api/import", json={"wants": wants})
+    return c
+
+
+def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
+    page = client.get("/wants").text
+    assert '<tr id="want-1">' in page and '<tr id="want-2">' in page
+    assert (
+        '<button class="zoom" type="button" popovertarget="fk-zoom-1" aria-label="Enlarge Vegito">'
+        '<img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
+    ) in page
+    assert 'id="fk-zoom-1" popover' in page and "fk-zoom-2" not in page  # Scar has no art
+    assert "<table" in page and 'class="grid"' not in page
+
+
+def test_the_cards_view_shows_pictures_only_grouped_by_set_in_the_tables_order(client):
+    page = client.get("/wants?view=cards").text
+    assert "<table" not in page and "popover" not in page  # a click opens the want, not the picture
+    assert (
+        '<li class="cell" id="want-1"><a class="cell-link" '
+        'href="/?want=1&amp;show=all&amp;view=cards" title="Vegito"><span class="ph tall">'
+        '<img loading="lazy" src="/refs/a.jpg" alt="Vegito"></span></a></li>'
+    ) in page
+    words = plain(page)
+    assert "Vegito" not in words and "Goku" not in words  # names only in alt and title
+    assert '<span class="no-ph">Scar</span>' in page  # no picture: the name, not a blank
+    table = client.get("/wants").text
+    order = [table.index(f'id="want-{n}"') for n in (1, 3, 2)]
+    assert order == sorted(order)
+    order = [page.index(f'id="want-{n}"') for n in (1, 3, 2)]
+    assert order == sorted(order)
+    assert page.index("<h2>DBS</h2>") < page.index('id="want-1"') < page.index("<h2>FMA</h2>")
+    assert '<h2>DBS</h2><span class="muted num">2 wants</span>' in page
+
+
+def test_the_view_switch_keeps_the_set_filter_and_the_set_filter_keeps_the_view(client):
+    page = client.get("/wants?set=DBS&view=cards").text
+    assert '<a href="/wants?set=DBS">Table</a>' in page
+    assert '<a href="/wants?set=DBS&amp;view=cards" aria-current="true">Cards</a>' in page
+    assert '<a href="/wants?set=FMA&amp;view=cards">FMA</a>' in page
+    assert "Scar" not in page
+
+
+@pytest.mark.parametrize("view", ["", "table", "nonsense"])
+def test_any_other_view_is_the_table(client, view):
+    page = client.get(f"/wants?view={view}").text
+    assert "<table" in page and 'class="grid"' not in page
+
+
+def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):
+    page = client.get("/?want=1&show=all").text
+    assert '<a href="/wants#want-1">Wants</a>' in page
+    assert '<a href="/wants?set=DBS#want-1">DBS</a>' in page
+    cards = client.get("/?want=1&show=all&view=cards").text
+    assert '<a href="/wants?view=cards#want-1">Wants</a>' in cards
+    assert '<a href="/wants?set=DBS&amp;view=cards#want-1">DBS</a>' in cards
+    odd = client.get("/?want=1&show=all&view=x").text
+    assert '<a href="/wants#want-1">Wants</a>' in odd

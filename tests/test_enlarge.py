@@ -7,6 +7,7 @@ from sleeper.db import DB
 from sleeper.web import create_app, ebay_img
 
 IMG = "https://i.ebayimg.com/images/g/x/s-l140.jpg"
+BIG = "https://i.ebayimg.com/images/g/x/s-l1600.jpg"
 
 
 class FakeBrowser:
@@ -58,7 +59,7 @@ def zoom(item_id):
 def listing_pictures(page):
     assert zoom("111") in page
     assert page.count('id="fk-zoom-deal-111-psa" popover') == 1
-    assert '<img loading="lazy" src="https://i.ebayimg.com/images/g/x/s-l1600.jpg" alt="Vegito">' in page
+    assert f'<img loading="lazy" src="{BIG}" alt="Vegito">' in page
     assert "fk-zoom-deal-222" not in page  # no picture: nothing drawn
     assert "fk-zoom-deal-333" not in page  # not an http address: the plain picture as before
     assert '<img class="thumb" loading="lazy" src="data:image/gif;base64,R0lG" alt="">' in page
@@ -104,8 +105,8 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
     client.post(f"/wants/{scar}/owned", data={"grade": "PSA 10"})
     page = client.get("/owned").text
     assert (
-        '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" aria-label="Enlarge Vegito">'
-        '<img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
+        '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" '
+        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
     ) in page
     assert '<img loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
     assert f"fk-zoom-own-{scar}" not in page and "Scar" in page
@@ -114,8 +115,8 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
 @pytest.mark.parametrize(
     ("src", "size", "want"),
     [
-        (IMG, 1600, "https://i.ebayimg.com/images/g/x/s-l1600.jpg"),
-        ("https://i.ebayimg.com/images/g/x/s-l1600.jpg", 1600, "https://i.ebayimg.com/images/g/x/s-l1600.jpg"),
+        (IMG, 1600, BIG),
+        (BIG, 1600, BIG),
         ("https://example.com/card.jpg", 1600, "https://example.com/card.jpg"),
         ("", 1600, ""),
     ],

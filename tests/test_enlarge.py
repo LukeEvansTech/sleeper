@@ -1,0 +1,125 @@
+"""Every card picture opens larger on a click; a row without one stays as it was."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sleeper import config, sweep
+from sleeper.db import DB
+from sleeper.web import create_app, ebay_img
+
+IMG = "https://i.ebayimg.com/images/g/x/s-l140.jpg"
+BIG = "https://i.ebayimg.com/images/g/x/s-l1600.jpg"
+
+
+class FakeBrowser:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def search(self, url):
+        return [] if "LH_Sold" in url else self.rows
+
+    def item_photos(self, _item_id):
+        return []
+
+
+def row(item_id, img):
+    text = f"PSA 10 Vegito BT7-118 SPR $500.00 +$5.64 delivery {item_id}"
+    return {"id": item_id, "title": "PSA 10 Vegito", "price": "$500.00", "text": text, "img": img}
+
+
+@pytest.fixture(name="env")
+def fixture_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
+    s = config.load()
+    db = DB(s.common.db_path)
+    c = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    c.put("/api/refs/a.jpg", content=b"x" * 2000)
+    wants = [{"set": "DBS", "who": "Vegito", "q": "v", "refs": ["a.jpg"], "max": {"any": 900}}]
+    c.post("/api/import", json={"wants": wants})
+    rows = [row("111", IMG), row("222", ""), row("333", "data:image/gif;base64,R0lG")]
+    run = sweep.run(db, s, browser=lambda: FakeBrowser(rows))
+    return db, c, run
+
+
+def zoom(item_id):
+    return (
+        f'<button class="zoom" type="button" popovertarget="fk-zoom-deal-{item_id}-psa" '
+        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" '
+        'src="https://i.ebayimg.com/images/g/x/s-l300.jpg" alt="Vegito"></button>'
+    )
+
+
+def listing_pictures(page):
+    assert zoom("111") in page
+    assert page.count('id="fk-zoom-deal-111-psa" popover') == 1
+    assert f'<img loading="lazy" src="{BIG}" alt="Vegito">' in page
+    assert "fk-zoom-deal-222" not in page  # no picture: nothing drawn
+    assert "fk-zoom-deal-333" not in page  # not an http address: the plain picture as before
+    assert '<img class="thumb" loading="lazy" src="data:image/gif;base64,R0lG" alt="">' in page
+
+
+def test_listing_tables_open_the_listing_photo_at_eBays_largest_size(env):
+    db, client, run = env
+    listing_pictures(client.get("/?show=all").text)
+    listing_pictures(client.get(f"/run/{run}").text)
+    db.run("UPDATE listings SET deal = 1")
+    for item_id in ("111", "222", "333"):
+        db.run(
+            "INSERT INTO outcomes (item_id, status, ended_at, checked_at, first_checked_at) "
+            "VALUES (?, 'sold', '2026-12-01', '2026-12-01', '2026-12-01')",
+            item_id,
+        )
+    listing_pictures(client.get("/ended").text)
+
+
+def test_a_deal_pages_other_listings_open_larger(env):
+    _, client, _ = env
+    page = client.get("/deal/222/psa").text
+    assert zoom("111") in page and "fk-zoom-deal-222" not in page
+
+
+def test_a_wants_listings_header_picture_opens_the_art(env):
+    db, client, _ = env
+    page = client.get("/?want=1&show=all").text
+    assert (
+        '<button class="zoom" type="button" popovertarget="fk-zoom-want-art" '
+        'aria-label="Enlarge Vegito, the card this want looks for">'
+    ) in page
+    assert page.count('id="fk-zoom-want-art" popover') == 1
+    scar = db.save_want({"set": "FMA", "who": "Scar", "q": "s"})
+    bare = client.get(f"/?want={scar}&show=all").text
+    assert "fk-zoom-want-art" not in bare and '<div class="side">' not in bare
+
+
+def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
+    db, client, _ = env
+    scar = db.save_want({"set": "FMA", "who": "Scar", "q": "s"})
+    client.post("/wants/1/owned", data={"grade": "PSA 10"})
+    client.post(f"/wants/{scar}/owned", data={"grade": "PSA 10"})
+    page = client.get("/owned").text
+    assert (
+        '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" '
+        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
+    ) in page
+    assert '<img loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
+    assert f"fk-zoom-own-{scar}" not in page and "Scar" in page
+
+
+@pytest.mark.parametrize(
+    ("src", "size", "want"),
+    [
+        (IMG, 1600, BIG),
+        (BIG, 1600, BIG),
+        ("https://example.com/card.jpg", 1600, "https://example.com/card.jpg"),
+        ("", 1600, ""),
+    ],
+)
+def test_ebay_img_changes_only_ebays_size_token(src, size, want):
+    assert ebay_img(src, size) == want

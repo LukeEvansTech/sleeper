@@ -13,7 +13,7 @@
   {% for c in cards %}
   <tr>
     <td><div class="item">
-      {% if c.art %}<img class="thumb" loading="lazy" src="/refs/{{ c.art }}" alt="">{% endif %}
+      {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}</small></div>
     </div></td>
     <td data-label="Grade">{{ c.grade }}</td>

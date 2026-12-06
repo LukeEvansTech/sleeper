@@ -38,7 +38,11 @@ FIELDS: dict[str, dict] = {
     "id": {"label": "Title must match (regex)", "placeholder": "bt7-118|vegito"},
     "need": {"label": "Title must also match (regex)", "placeholder": "optional"},
     # the page has always labelled the last box "any★" (the star filter on "any")
-    **{f"{p}_{b}": {"label": f"{b}★", "kind": "decimal"} for p in ("max", "rawmax") for b in BUCKETS},
+    **{
+        f"{p}_{b}": {"label": f"{b}★", "kind": "decimal"}
+        for p in ("max", "rawmax")
+        for b in BUCKETS
+    },
     "cards": {"label": "Card numbers", "placeholder": "011, 012 (1★, 2★)"},
     "notes": {"label": "Notes"},
     "enabled": {"label": "Watching", "kind": "check", "value": "on"},

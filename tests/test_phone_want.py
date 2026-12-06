@@ -126,9 +126,7 @@ def test_malformed_bodies(env, body, word):
 
 def test_not_json(env):
     db, client = env
-    r = client.post(
-        "/api/v1/wants", content=b"who=x", headers={"content-type": "application/json"}
-    )
+    r = client.post("/api/v1/wants", content=b"who=x", headers={"content-type": "application/json"})
     assert r.status_code == 400 and r.json()["error"] == "The body must be a JSON object."
     assert not db.wants()
 

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Grading{% endblock %}
+{% block main %}
+{% call fkp.page_head("Grading", rows | length, "card", level=1) %}<a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
+{{ fkp.filter_links("/grading", request.query_params, "owner", owners, cur_owner, "All", label="Owner") }}
+{{ fkp.filter_links("/grading", request.query_params, "state", states, cur_state, "All", label="State") }}
+{% if not groups %}
+<div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
+{% else %}
+<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Cards in grading"><table class="wide-table">
+  <thead><tr><th>Card</th><th>Grade</th><th>State</th><th class="r">Actions</th></tr></thead>
+  {% for sub, items in groups %}
+  <tbody>
+  {% if sub %}
+  {% call fkp.group_row(sub.grader ~ " " ~ (sub.ref or "#" ~ sub.id) ~ " · " ~ sub.status, items | length, "card", colspan=4, id="submission-" ~ sub.id) %}<a class="btn" href="/grading/submissions/{{ sub.id }}">Edit</a>{% endcall %}
+  {% else %}
+  {{ fkp.group_row("Not in a submission", items | length, "card", colspan=4, id="submission-none") }}
+  {% endif %}
+  {% for c in items %}
+  <tr id="card-{{ c.id }}">
+    <td><div class="item">
+      {% if c.art %}{{ fkp.picture('/refs/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
+      <div><b><a href="/grading/cards/{{ c.id }}">{{ c.name or c.line }}</a></b>
+      <small>{% if c.name %}{{ c.set_name or c.game }}{% if c.number %} · {{ c.number }}{% endif %}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}</small></div>
+    </div></td>
+    <td data-label="Grade">{% if c.grade %}{{ c.grade }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+    <td data-label="State">{{ fkp.badge(words[c.state], "ok" if c.state == "moved" else "") }}</td>
+    <td class="r"><a class="btn" href="/grading/cards/{{ c.id }}">Edit</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  {% endfor %}
+</table></div></div>
+{% endif %}
+<section class="panel">
+  {{ fkp.panel_head("Add cards", lead="One card per line, as PSA describes it. The same line twice is two copies; every line is kept, read or not.") }}
+  <form class="pad" method="post" action="/grading/cards">
+    {{ fkp.textarea("cards", "Cards", rows=6, required=true, spellcheck=false) }}
+    <div class="row">
+      {{ fkp.text("owner", "Owner", me, help="me for your own cards, else whose card it is. Only yours move to Owned.") }}
+      {{ fkp.select("submission_id", "Submission", sub_choices, blank="Not in a submission") }}
+    </div>
+    <div class="row"><button class="btn primary">Add cards</button></div>
+  </form>
+</section>
+{% if subs %}
+<section class="panel">
+  {{ fkp.panel_head("Submissions", subs | length, "submission") }}
+  <div class="scroll" tabindex="0" role="region" aria-label="Submissions"><table>
+    <thead><tr><th>Submission</th><th>Service</th><th>Sent</th><th>Status</th><th class="r">Cards</th><th class="r">Cost</th></tr></thead>
+    <tbody>
+    {% for s in subs %}
+    <tr>
+      <td><a href="/grading/submissions/{{ s.id }}">{{ s.grader }} {{ s.ref or "#" ~ s.id }}</a></td>
+      <td data-label="Service">{{ s.service }}</td>
+      <td data-label="Sent">{% if s.sent_on %}{{ fkp.day(s.sent_on) }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+      <td data-label="Status">{{ s.status }}</td>
+      <td class="r num" data-label="Cards">{{ counts.get(s.id, 0) }}</td>
+      <td class="r num" data-label="Cost">{{ s.cost | money }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,207 @@
+"""The Grading pages: cards away being graded, grouped by submission, and the forms that change them."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fieldkit import pages
+
+from . import grading, photos
+from .db import DB
+from .grading import Refused
+from .groups import ordered_sets
+
+DONE = {
+    "saved": "Saved.",
+    "deleted": "Card deleted.",
+    "moved": "Moved to Owned.",
+    "submission": "Submission saved.",
+}
+OWNERS = (("mine", "Mine"), ("others", "Others"))
+STATES = (("grading", "In grading"), ("graded", "Graded"), ("done", "Done"))
+GONE = ("Card not found", "Open Grading", "/grading")
+
+
+def _int(v) -> int | None:
+    v = str(v or "")
+    return int(v) if v.isdigit() else None
+
+
+def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
+    def art(want_id: int | None) -> str:
+        w = db.want(want_id) if want_id is not None else None
+        if not w:
+            return ""
+        refs = photos.refs_for(w, refs_dir)
+        kept = [r for r in refs if r.name not in set(w.get("skip") or [])] or refs
+        return kept[0].name if kept else ""
+
+    def want_choices() -> list:
+        wants = db.wants()
+        sets = ordered_sets((w.get("set", "") for w in wants), db.get("set_order", []))
+        return [
+            (name or "No set", [(w["_id"], w["who"]) for w in wants if w.get("set", "") == name])
+            for name in sets
+        ]
+
+    def sub_choices() -> list:
+        return [(s["id"], grading.label(s)) for s in grading.submissions(db)]
+
+    def notices(request: Request) -> list:
+        q = request.query_params
+        if q.get("added"):
+            n, unread = _int(q.get("added")) or 0, _int(q.get("unread")) or 0
+            said = f"Added {n} card{'s' * (n != 1)}."
+            return [
+                (
+                    "ok",
+                    said
+                    + (f" {unread} could not be read and are kept as written." if unread else ""),
+                )
+            ]
+        return [("ok", DONE[q["done"]])] if q.get("done") in DONE else []
+
+    @app.get("/grading", response_class=HTMLResponse)
+    def grading_page(request: Request, owner: str = "", state: str = ""):
+        subs = grading.submissions(db)
+        rows = [dict(r) | {"art": art(r["want_id"])} for r in grading.cards(db, owner, state)]
+        groups = [(None, [r for r in rows if r["submission_id"] is None])] + [
+            (s, [r for r in rows if r["submission_id"] == s["id"]]) for s in subs
+        ]
+        counts = {
+            r["submission_id"]: r["n"]
+            for r in db.all("SELECT submission_id, count(*) AS n FROM grading_cards GROUP BY 1")
+        }
+        return page(
+            request,
+            "grading.html",
+            rows=rows,
+            groups=[(s, items) for s, items in groups if items],
+            subs=subs,
+            counts=counts,
+            sub_choices=sub_choices(),
+            cur_owner=owner,
+            cur_state=state,
+            owners=OWNERS,
+            states=STATES,
+            words=grading.STATE_WORDS,
+            me=grading.ME,
+            notices=notices(request),
+        )
+
+    @app.post("/grading/cards")
+    async def grading_add(request: Request):
+        form = await request.form()
+        sub_id = _int(form.get("submission_id"))
+        if sub_id is not None and not db.one("SELECT 1 FROM submissions WHERE id = ?", sub_id):
+            raise pages.not_found("Submission not found", "Open Grading", "/grading")
+        added, unread = grading.add_cards(
+            db, str(form.get("cards") or ""), grading.owner_of(str(form.get("owner") or "")), sub_id
+        )
+        return RedirectResponse(f"/grading?added={added}&unread={unread}", status_code=303)
+
+    def card_page(request: Request, card: dict, error: str = "", status: int = 200):
+        return _with_status(
+            page(
+                request,
+                "grading_card.html",
+                c=card,
+                art=art(card["want_id"]),
+                want=db.want(card["want_id"]) if card["want_id"] is not None else None,
+                sub_choices=sub_choices(),
+                want_choices=want_choices(),
+                words=grading.STATE_WORDS,
+                me=grading.ME,
+                notices=[("bad", error)] if error else notices(request),
+            ),
+            status,
+        )
+
+    def stored(card_id: int) -> dict:
+        row = db.one("SELECT * FROM grading_cards WHERE id = ?", card_id)
+        if not row:
+            raise pages.not_found(*GONE)
+        return dict(row)
+
+    @app.get("/grading/cards/{card_id}", response_class=HTMLResponse)
+    def grading_card(request: Request, card_id: int):
+        return card_page(request, stored(card_id))
+
+    @app.post("/grading/cards/{card_id}")
+    async def grading_card_save(request: Request, card_id: int):
+        card = stored(card_id)
+        form = dict(await request.form())
+        try:
+            grading.save_card(db, card_id, _int(form.get("version")) or 0, form)
+        except Refused as e:
+            if str(e) == grading.STALE:  # show what is stored now
+                return card_page(request, stored(card_id), str(e), 409)
+            echo = card | {k: form.get(k, "") for k in ("owner", "declared", "grade", "cert")}
+            echo |= {k: _int(form.get(k)) for k in ("submission_id", "want_id")}
+            return card_page(request, echo, str(e), 400)
+        return RedirectResponse(f"/grading/cards/{card_id}?done=saved", status_code=303)
+
+    @app.post("/grading/cards/{card_id}/delete")
+    async def grading_card_delete(request: Request, card_id: int):
+        stored(card_id)
+        try:
+            grading.delete_card(db, card_id, _int((await request.form()).get("version")) or 0)
+        except Refused as e:
+            return card_page(request, stored(card_id), str(e), 409)
+        return RedirectResponse("/grading?done=deleted", status_code=303)
+
+    @app.post("/grading/cards/{card_id}/owned")
+    async def grading_card_owned(request: Request, card_id: int):
+        stored(card_id)
+        try:
+            grading.move_to_owned(db, card_id, _int((await request.form()).get("version")) or 0)
+        except Refused as e:
+            return card_page(request, stored(card_id), str(e), 409)
+        return RedirectResponse(f"/grading/cards/{card_id}?done=moved", status_code=303)
+
+    def sub_page(request: Request, sub: dict, error: str = "", status: int = 200):
+        return _with_status(
+            page(
+                request,
+                "grading_submission.html",
+                sub=sub,
+                statuses=grading.STATUSES,
+                notices=[("bad", error)] if error else notices(request),
+            ),
+            status,
+        )
+
+    @app.get("/grading/submissions/new", response_class=HTMLResponse)
+    def grading_sub_new(request: Request):
+        return sub_page(
+            request, {"id": None, "grader": grading.GRADER, "status": grading.STATUSES[0]}
+        )
+
+    @app.get("/grading/submissions/{sub_id}", response_class=HTMLResponse)
+    def grading_sub(request: Request, sub_id: int):
+        row = db.one("SELECT * FROM submissions WHERE id = ?", sub_id)
+        if not row:
+            raise pages.not_found("Submission not found", "Open Grading", "/grading")
+        return sub_page(request, dict(row))
+
+    @app.post("/grading/submissions")
+    async def grading_sub_save(request: Request):
+        form = dict(await request.form())
+        sub_id = _int(form.get("id"))
+        try:
+            grading.save_submission(db, form, sub_id, _int(form.get("version")))
+        except Refused as e:
+            if str(e) == grading.STALE and sub_id is not None:
+                row = db.one("SELECT * FROM submissions WHERE id = ?", sub_id)
+                if row:
+                    return sub_page(request, dict(row), str(e), 409)
+            return sub_page(request, form | {"id": sub_id}, str(e), 400)
+        return RedirectResponse("/grading?done=submission", status_code=303)
+
+
+def _with_status(resp: HTMLResponse, status: int) -> HTMLResponse:
+    resp.status_code = status
+    return resp

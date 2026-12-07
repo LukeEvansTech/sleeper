@@ -6,7 +6,7 @@
 {{ fkp.filter_links("/grading", request.query_params, "owner", owners, cur_owner, "All", label="Owner") }}
 {{ fkp.filter_links("/grading", request.query_params, "state", states, cur_state, "All", label="State") }}
 {% set grid = request.query_params.get("view") == "cards" %}
-{{ fkp.view_switch("/grading", request.query_params) }}
+{{ fkp.view_switch("/grading", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
 {% elif grid %}

@@ -1,0 +1,99 @@
+{
+  "title": "Price trend",
+  "empty_text": "Not enough sales yet to show a trend.",
+  "panels": [
+    {
+      "title": "Price trend: PSA 10",
+      "sentence": "Median sold price over the last 30 days is $340, down 16% on the 30 days before (3 and 2 sales).",
+      "tone": "plain",
+      "empty_text": null,
+      "points": [
+        {
+          "at": "2026-10-14",
+          "value": 410.0,
+          "label": "14 Oct 2026 · $410 · Quillfern Lantern Moth PSA 10"
+        },
+        {
+          "at": "2026-10-29",
+          "value": 395.0,
+          "label": "29 Oct 2026 · $395 · Quillfern Lantern Moth PSA 10 FIN"
+        },
+        {
+          "at": "2026-11-12",
+          "value": 360.0,
+          "label": "12 Nov 2026 · $360 · PSA 10 Quillfern Moth"
+        },
+        {
+          "at": "2026-11-24",
+          "value": 340.0,
+          "label": "24 Nov 2026 · $340 · Quillfern Lantern Moth gem mint"
+        },
+        {
+          "at": "2026-12-04",
+          "value": 322.0,
+          "label": "4 Dec 2026 · $322 · Quillfern Lantern Moth PSA 10"
+        }
+      ],
+      "line": {
+        "label": "Median of the last 5 sales",
+        "points": [
+          {
+            "at": "2026-10-14",
+            "value": 410.0
+          },
+          {
+            "at": "2026-10-29",
+            "value": 402.5
+          },
+          {
+            "at": "2026-11-12",
+            "value": 395.0
+          },
+          {
+            "at": "2026-11-24",
+            "value": 377.5
+          },
+          {
+            "at": "2026-12-04",
+            "value": 360.0
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "value": 300,
+          "label": "$300"
+        },
+        {
+          "value": 350,
+          "label": "$350"
+        },
+        {
+          "value": 400,
+          "label": "$400"
+        },
+        {
+          "value": 450,
+          "label": "$450"
+        }
+      ],
+      "refs": [
+        {
+          "label": "Cheapest listed now $375",
+          "value": 375.0,
+          "value_label": "$375"
+        }
+      ]
+    },
+    {
+      "title": "Price trend: Raw",
+      "sentence": "",
+      "tone": "plain",
+      "empty_text": "Not enough sales yet to show a trend.",
+      "points": [],
+      "line": null,
+      "ticks": [],
+      "refs": []
+    }
+  ]
+}

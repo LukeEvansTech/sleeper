@@ -14,11 +14,17 @@ from .db import DB
 DAYS = 30  # the trend sentence compares the last 30 days with the 30 before
 SMOOTH = 5  # the line is the median of each sale and the 4 before it
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
+TITLE = "Price trend"  # each panel's heading, on the page and the phone
+EMPTY = "Not enough sales yet to show a trend."
 
 
 def _name(kind: str, star: str) -> str:
     grade = "PSA 10" if kind == "psa" else "Raw"
     return f"{star}★ {grade}" if star and star != "-" else grade
+
+
+def ref_label(low: float) -> str:
+    return f"Cheapest listed now {chart.amount(low, '$')}"
 
 
 def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[dict[str, Any]]:
@@ -27,7 +33,9 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
     ``sold`` is the one record of sales: the sold search's rows, sales pushed from a browser and
     watched auctions that ended with a bid, each once by item id, at the item price without
     postage. Each panel has a title, its trend sentence and a chart; with under two sales it has
-    neither, and with no sales at all there is one such panel with no title."""
+    neither, and with no sales at all there is one such panel with no title. ``heading`` and
+    ``empty_text`` are the words the page and the phone show; ``sales`` (date, usd, title) and
+    ``low`` (cheapest listed now) are what the chart was drawn from, for the phone."""
     rows = db.all(
         "SELECT kind, star, usd, date, title FROM sold WHERE want_id = ? AND usd > 0 "
         "AND (? = '' OR kind = ?) ORDER BY kind, star, date",
@@ -63,7 +71,18 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
                     {"name": "Sales", "points": pts},
                 ],
                 money="$",
-                refs=[(low, f"Cheapest listed now {chart.amount(low, '$')}")] if low else [],
+                refs=[(low, ref_label(low))] if low else [],
             )
-        out.append({"title": _name(k, star), "text": said["text"] if drawn else "", "chart": drawn})
-    return out or [{"title": "", "text": "", "chart": None}]
+        out.append(
+            {
+                "title": _name(k, star),
+                "text": said["text"] if drawn else "",
+                "chart": drawn,
+                "sales": pts,
+                "low": asks.get((k, star)),
+            }
+        )
+    return [
+        p | {"heading": f"{TITLE}: {p['title']}" if p["title"] else TITLE, "empty_text": EMPTY}
+        for p in out or [{"title": "", "text": "", "chart": None, "sales": [], "low": None}]
+    ]

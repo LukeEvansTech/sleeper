@@ -162,6 +162,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
     tpl.env.globals["want_form"] = wantform
+    tpl.env.globals.update(view_labels=cards.VIEW_LABELS, own=owned.OWN, grade_max=owned.GRADE_MAX)
     pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 

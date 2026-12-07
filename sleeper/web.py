@@ -203,6 +203,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             ("Auctions ending in the next 24 hours", g["ending"]),
             ("New graded deals", g["new_graded"]),
             ("New raw deals", g["new_raw"]),
+            ("Other new listings on your wants (not deals)", g.get("new_other", [])),
         ):
             if rows:
                 lines.append(head)

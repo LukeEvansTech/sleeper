@@ -72,6 +72,23 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         )
     }
 
+    # every listing first seen in this window that isn't one of the deals above, ended or not
+    blocked = db.blocked()
+    others: list[dict] = []
+    for row in db.all(
+        "SELECT * FROM listings WHERE first_run > ? AND first_run <= ?", after, last_run
+    ):
+        w = wants.get(row["want_id"])
+        if not w or row["item_id"] in blocked or (row["item_id"], row["kind"]) in alerted:
+            continue
+        r = dict(row)
+        if (json.loads(r["art"]) if r["art"] else {}).get("verdict") == "differs":
+            continue
+        r["want"] = w
+        r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
+        others.append(r)
+    others.sort(key=lambda r: (r["kind"] != "psa", r["want"]["who"], r["v"].total))
+
     def best(r: dict) -> tuple:
         return (RATING_ORDER.get(r["v"].rating, 9), r["v"].total)
 
@@ -97,6 +114,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         "new_graded": [r for r in new if r["kind"] == "psa"],
         "new_raw": [r for r in new if r["kind"] == "raw"],
         "new_count": len(new),
+        "new_other": others,
         "ending": ending,
         "live": len(live),
         "live_graded": sum(1 for r in live if r["kind"] == "psa"),
@@ -111,14 +129,16 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
 
 def subject(g: dict) -> str:
     if not g["new_count"]:
-        return f"Sleeper: no new deals, {g['live']} still live"
+        more = f", {len(g['new_other'])} other new listings" if g.get("new_other") else ""
+        return f"Sleeper: no new deals, {g['live']} still live{more}"
     parts = [
         f"{len(g[k])} {label}"
         for k, label in (("new_graded", "graded"), ("new_raw", "raw"))
         if g[k]
     ]
     n = g["new_count"]
-    return f"Sleeper: {n} new deal{'s' if n != 1 else ''} ({', '.join(parts)})"
+    more = f", {len(g['new_other'])} other new listings" if g.get("new_other") else ""
+    return f"Sleeper: {n} new deal{'s' if n != 1 else ''} ({', '.join(parts)}){more}"
 
 
 def _thumb(url: str) -> bytes | None:
@@ -135,6 +155,7 @@ def send(s: Settings, g: dict, render) -> str:
     """Send the email; 'sent' or 'failed: <reason>'. ``render(g, img)`` returns (html, text)."""
     photos = mail.Photos(domain="sleeper", limit=MAX_PHOTOS)
     shown = g["ending"][:MAX_CARDS] + g["new_graded"][:MAX_CARDS] + g["new_raw"][:MAX_CARDS]
+    shown += g.get("new_other", [])[:MAX_CARDS]
     tried: set[str] = set()
     misses = 0
     for r in shown:

@@ -1,4 +1,4 @@
-"""Got it moves a want to the Owned page and stops it being searched; Want again puts it back."""
+"""Owned moves a want to the Owned page and stops it being searched; Want again puts it back."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -38,7 +38,7 @@ def test_got_it_moves_a_want_to_owned_and_want_again_brings_it_back(env):
     assert [w["who"] for w in owned.unowned(db)] == ["Tifa FIN #520"]
     assert "Aerith" not in client.get("/wants").text
     assert "Want again" in client.get(f"/wants/{aerith}").text
-    assert "Got it" in client.get(f"/wants/{tifa}").text
+    assert "Owned</button>" in client.get(f"/wants/{tifa}").text
     api = {
         w["id"]: w["owned"] for x in client.get("/api/v1/wants").json()["sets"] for w in x["wants"]
     }
@@ -121,7 +121,7 @@ def test_a_form_sent_back_with_an_error_offers_neither_got_it_nor_want_again(env
     r = client.post(
         "/wants", data={"_id": str(w), "who": "Zack", "set": "FIN", "q": "zack", "extra": "{bad"}
     )
-    assert "Got it" not in r.text and "Want again" not in r.text
+    assert "Owned</button>" not in r.text and "Want again" not in r.text
     assert db.owned()[w]["grade"] == "PSA 9"
 
 

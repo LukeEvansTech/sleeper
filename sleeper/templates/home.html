@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% from "_deals.html" import table %}
+{% set cards = request.query_params.get("view") == "cards" %}
 {% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
@@ -28,9 +29,13 @@
     {{ fkp.select("max", "Up to", price_choices, price_max or "", "Any price") }}
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
+    {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
   {{ fkp.buttons("/") }}
 </form>
-{% if groups %}
+{{ fkp.view_switch("/", request.query_params) }}
+{% if groups and cards %}
+{{ fkp.picture_grid(tiles, "listing") }}
+{% elif groups %}
 {{ table(none, 'Listings', groups=groups) }}
 {% else %}
 <div class="panel">

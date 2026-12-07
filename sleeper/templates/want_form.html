@@ -4,7 +4,17 @@
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-{{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=[("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")]) }}
+{% set crumbs = [("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
+{#- one press marks it owned, at PSA 10 unless the grade is changed; not offered on a form sent back with an error -#}
+{% if w._id and not w._owned and not error %}
+{% call fkp.page_head(w.who, level=1, crumbs=crumbs) %}<form class="row" method="post" action="/wants/{{ w._id }}/owned">
+  {{ fkp.text("grade", "Grade", "PSA 10", list="grades", maxlength=20, label_hidden=true) }}
+  <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
+  <button class="btn primary">Owned</button>
+</form>{% endcall %}
+{% else %}
+{{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}
+{% endif %}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
 {% if kept or art %}{% set pic = "/refs/" ~ (kept or art)[0].name %}{{ fkp.picture(pic, "Official art for " ~ w.who, full=pic, id="art", cls="medium") }}{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
@@ -15,13 +25,6 @@
 <form class="panel" method="post" action="/wants/{{ w._id }}/want-again"><div class="pad">
   <p><b>Owned</b>, {{ w._owned.grade }} since {{ fkp.day(w._owned.owned_on) }}. <a href="/owned">All owned cards</a></p>
   <div class="row"><button class="btn">Want again</button></div>
-</div></form>
-{% elif w._id %}
-<form class="panel" method="post" action="/wants/{{ w._id }}/owned"><div class="pad">
-  <p>Have this card now? It moves to Owned and stops being searched.</p>
-  {{ fkp.text("grade", "Grade", "PSA 10", list="grades", maxlength=20) }}
-  <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
-  <div class="row"><button class="btn">Got it</button></div>
 </div></form>
 {% endif %}
 <form class="panel" method="post" action="/wants">

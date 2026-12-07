@@ -18,7 +18,7 @@ from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, export, grading_web, match, owned, photos, summary, sweep, value, wantform
+from . import api, cards, export, grading_web, match, owned, photos, summary, sweep, value, wantform
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
@@ -471,6 +471,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             want_art=(kept or art)[0].name if art else "",
             rows=rows[:400],
             groups=grouped(rows[:400], group, SORTS[sort], set_order),
+            tiles=cards.grouped(cards.listing_tiles(rows[:400], ebay_img)),
             group=group,
             group_options=[(k, v[0]) for k, v in GROUPS.items()],
             total=len(rows),
@@ -514,7 +515,13 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/ended", response_class=HTMLResponse)
     def ended(request: Request):
-        return page(request, "ended.html", **ended_rows())
+        got = ended_rows()
+        return page(
+            request,
+            "ended.html",
+            tiles=cards.grouped(cards.listing_tiles(got["rows"], ebay_img)),
+            **got,
+        )
 
     def deal_ctx(item_id: str, kind: str) -> dict:
         """One listing with everything its deal page shows."""
@@ -657,11 +664,24 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                     "kept": len(kept),
                     "total": len(refs),
                 }
+        tiles = [
+            {
+                "id": f"want-{w['_id']}",
+                "href": f"/?want={w['_id']}&show=all&view=cards",
+                "name": w["who"],
+                "pic": f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else "",
+                "closed": not w.get("_enabled"),
+                "franchise": cards.franchise(name),
+            }
+            for name, items in groups
+            for w in items
+        ]
         return page(
             request,
             "wants.html",
             wants=wants,
             groups=groups,
+            tiles=cards.grouped(tiles),
             counts=counts,
             sets=sets,
             cur_set=set,

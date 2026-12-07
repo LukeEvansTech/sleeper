@@ -14,21 +14,11 @@
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
-{{ fkp.filter_links("/wants", request.query_params, "view", [("cards", "Cards")], "cards" if cards else "", "Table", label="View") }}
+{{ fkp.view_switch("/wants", request.query_params) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
-{% for name, items in groups %}
-{{ fkp.page_head(name or 'No set', items | length, "want") }}
-<ul class="grid">
-  {% for w in items %}
-  {% set t = thumbs.get(w._id) %}
-  <li class="cell{{ ' is-closed' if not w._enabled }}" id="{{ 'want-' ~ w._id }}"><a class="cell-link" href="{{ fk.href('/', want=w._id, show='all', view='cards') }}" title="{{ w.who }}"><span class="ph tall">
-    {%- if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, cls='') }}{% else %}<span class="no-ph">{{ w.who }}</span>{% endif -%}
-  </span></a></li>
-  {% endfor %}
-</ul>
-{% endfor %}
+{{ fkp.picture_grid(tiles, "want") }}
 {% else %}
 <div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Wants"><table class="wide-table">
   <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>

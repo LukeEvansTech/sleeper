@@ -1,0 +1,131 @@
+"""Every list page switches between its table and pictures grouped by franchise; Owned is one press."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+from sleeper import cards, config, grading, sweep
+from sleeper.db import DB
+from sleeper.web import create_app
+
+IMG = "https://i.ebayimg.com/images/g/x/s-l140.jpg"
+
+
+class FakeBrowser:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def search(self, url):
+        return [] if "LH_Sold" in url else self.rows
+
+    def item_photos(self, _item_id):
+        return []
+
+
+@pytest.fixture(name="env")
+def fixture_env(tmp_path, monkeypatch):
+    for k in [k for k in os.environ if k.startswith("SLEEPER_")]:
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
+    s = config.load()
+    db = DB(s.common.db_path)
+    c = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    c.put("/api/refs/a.jpg", content=b"x" * 2000)
+    wants = [
+        {"set": "DBS", "who": "Vegito", "q": "v", "refs": ["a.jpg"], "max": {"any": 900}},
+        {"set": "FIN", "who": "Tifa FIN #520", "q": "t", "id": "no-such-card"},
+        {"set": "ZZZ", "who": "Mystery", "q": "m", "id": "no-such-card"},
+    ]
+    c.post("/api/import", json={"wants": wants})
+    text = "PSA 10 Vegito BT7-118 SPR $500.00 +$5.64 delivery 111"
+    rows = [{"id": "111", "title": "PSA 10 Vegito", "price": "$500.00", "text": text, "img": IMG}]
+    sweep.run(db, s, browser=lambda: FakeBrowser(rows))
+    return db, c
+
+
+@pytest.mark.parametrize(
+    "tag, text, name",
+    [
+        ("FIN", "", "Final Fantasy"),
+        ("fic", "", "Final Fantasy"),
+        ("TLA", "", "Avatar: The Last Airbender"),
+        ("HOB", "", "The Lord of the Rings"),
+        ("PKM", "", "Pokémon"),
+        ("", "Magic the Gathering Final Fantasy Through the Ages", "Final Fantasy"),
+        ("", "Pokemon Japanese SV", "Pokémon"),
+        ("XYZ", "", "Other"),
+        ("", "", "Other"),
+    ],
+)
+def test_one_function_names_the_franchise(tag, text, name):
+    assert cards.franchise(tag, text) == name
+
+
+def test_other_comes_last_and_tile_order_is_kept():
+    tiles = [
+        {"franchise": f, "n": i} for i, f in enumerate(["Other", "Pokémon", "Other", "Pokémon"])
+    ]
+    got = cards.grouped(tiles)
+    assert [g for g, _ in got] == ["Pokémon", "Other"] and [t["n"] for t in got[1][1]] == [0, 2]
+
+
+@pytest.mark.parametrize("path", ["/", "/wants", "/owned", "/ended", "/grading"])
+def test_every_list_page_has_the_switch_and_a_cards_view(env, path):
+    _db, client = env
+    table = client.get(path)
+    assert table.status_code == 200 and 'aria-label="View"' in table.text
+    page = client.get(path, params={"view": "cards"})
+    assert page.status_code == 200
+    assert '<a href="' + path + '?view=cards" aria-current="true">Cards</a>' in page.text
+
+
+def test_deals_in_cards_group_by_franchise_and_link_to_the_deal(env):
+    _db, client = env
+    page = client.get("/?show=all&view=cards").text
+    assert "<h2>Dragon Ball Super</h2>" in page and "<table" not in page
+    assert '<li class="cell" id="deal-111-psa"><a class="cell-link" href="/deal/111/psa"' in page
+    assert 'src="https://i.ebayimg.com/images/g/x/s-l500.jpg" alt="Vegito"' in page
+    # the filter form and the switch both keep the other choice
+    assert '<input type="hidden" name="view" value="cards">' in page
+    assert '<a href="/?show=all">Table</a>' in page
+
+
+def test_wants_in_cards_put_an_unknown_set_under_other_last(env):
+    _db, client = env
+    page = client.get("/wants?view=cards").text
+    heads = ["<h2>Dragon Ball Super</h2>", "<h2>Final Fantasy</h2>", "<h2>Other</h2>"]
+    assert [page.index(h) for h in heads] == sorted(page.index(h) for h in heads)
+    assert page.index("<h2>Other</h2>") < page.index('id="want-3"')
+
+
+def test_owned_and_grading_cards_link_where_their_rows_do(env):
+    db, client = env
+    db.mark_owned(2, "PSA 10")
+    page = client.get("/owned?view=cards").text
+    assert '<li class="cell" id="own-2"><a class="cell-link" href="/wants/2"' in page
+    assert "<h2>Final Fantasy</h2>" in page
+    grading.add_cards(db, "2025 Pokemon Japanese SV 001 Pikachu", grading.ME, None)
+    page = client.get("/grading?view=cards&owner=mine").text
+    assert '<a href="/grading?owner=mine">Table</a>' in page
+    assert "<h2>Pokémon</h2>" in page and 'href="/grading/cards/1"' in page
+
+
+def test_the_edit_page_offers_owned_at_the_top_at_psa_10(env):
+    db, client = env
+    page = client.get("/wants/2").text
+    form = page.index('<form class="row" method="post" action="/wants/2/owned">')
+    assert form < page.index('<form class="panel" method="post" action="/wants">')
+    assert 'name="grade"\n    value="PSA 10"' in page or 'name="grade" value="PSA 10"' in page
+    assert '<button class="btn primary">Owned</button>' in page
+    r = client.post("/wants/2/owned", data={"grade": "PSA 10"}, follow_redirects=False)
+    assert r.status_code == 303 and db.owned()[2]["grade"] == "PSA 10"
+    page = client.get("/wants/2").text
+    assert "/wants/2/owned" not in page and "Want again" in page

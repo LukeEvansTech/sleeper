@@ -4,14 +4,18 @@
 {% block main %}
 {{ fkp.page_head("Owned", cards | length, "card", level=1) }}
 {% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: recent PSA 10 sales, else Collectr's market price</p>{% endif %}
+{% set grid = request.query_params.get("view") == "cards" %}
+{{ fkp.view_switch("/owned", request.query_params) }}
 {% if not cards %}
-<div class="panel">{{ fkp.empty("No owned cards yet", "Use Got it on a want once the card is yours.", "Open wants", "/wants") }}</div>
+<div class="panel">{{ fkp.empty("No owned cards yet", "Use Owned on a want once the card is yours.", "Open wants", "/wants") }}</div>
+{% elif grid %}
+{{ fkp.picture_grid(tiles, "card") }}
 {% else %}
 <div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="wide-table">
   <thead><tr><th>Card</th><th>Grade</th><th>Since</th><th>Worth</th><th class="r">Actions</th></tr></thead>
   <tbody>
   {% for c in cards %}
-  <tr>
+  <tr id="own-{{ c.w._id }}">
     <td><div class="item">
       {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}</small></div>

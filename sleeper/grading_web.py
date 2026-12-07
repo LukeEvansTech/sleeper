@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import pages
 
+from . import cards as cardview
 from . import grading, photos
 from .db import DB
 from .grading import Refused
@@ -68,6 +69,20 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     def grading_page(request: Request, owner: str = "", state: str = ""):
         subs = grading.submissions(db)
         rows = [dict(r) | {"art": art(r["want_id"])} for r in grading.cards(db, owner, state)]
+        tiles = [
+            {
+                "id": f"card-{r['id']}",
+                "href": f"/grading/cards/{r['id']}",
+                "name": r["name"] or r["line"],
+                "pic": f"/refs/{r['art']}" if r["art"] else "",
+                "closed": False,
+                "franchise": cardview.franchise(
+                    (db.want(r["want_id"]) or {}).get("set", "") if r["want_id"] else "",
+                    f"{r['game']} {r['set_name']}",
+                ),
+            }
+            for r in rows
+        ]
         groups = [(None, [r for r in rows if r["submission_id"] is None])] + [
             (s, [r for r in rows if r["submission_id"] == s["id"]]) for s in subs
         ]
@@ -80,6 +95,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             "grading.html",
             rows=rows,
             groups=[(s, items) for s, items in groups if items],
+            tiles=cardview.grouped(tiles),
             subs=subs,
             counts=counts,
             sub_choices=sub_choices(),

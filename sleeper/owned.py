@@ -1,4 +1,4 @@
-"""Cards Luke now has: "Got it" on a want switches it off and moves it from Wants to the Owned page,
+"""Cards Luke now has: "Owned" on a want switches it off and moves it from Wants to the Owned page,
 which shows the grade, the day and what the card is worth. "Want again" undoes it.
 
 A PSA 10 is worth the median of its recent PSA 10 sales; a card with none, or another grade, falls
@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import pages
 
+from . import cards as cardview
 from . import match, photos
 from .db import DB
 from .groups import UA_RARITY
@@ -87,7 +88,18 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             )
         cards.sort(key=lambda c: (c["w"].get("set", ""), c["w"]["who"]))
         total = sum(c["value"]["usd"] * c["copies"] for c in cards if c["value"])
-        return page(request, "owned.html", cards=cards, total=total)
+        tiles = [
+            {
+                "id": f"own-{c['w']['_id']}",
+                "href": f"/wants/{c['w']['_id']}",
+                "name": c["w"]["who"],
+                "pic": f"/refs/{c['art']}" if c["art"] else "",
+                "closed": False,
+                "franchise": cardview.franchise(c["w"].get("set", "")),
+            }
+            for c in cards
+        ]
+        return page(request, "owned.html", cards=cards, total=total, tiles=cardview.grouped(tiles))
 
     @app.post("/wants/{want_id}/owned")
     async def got_it(request: Request, want_id: int):

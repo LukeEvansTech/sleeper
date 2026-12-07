@@ -137,9 +137,10 @@ def want_for(db: DB, card: dict) -> int | None:
 def printing(card) -> tuple[str, str] | None:
     """(set code, collector number) of a Magic card's printing, or None when not one we can find."""
     code = PRINT_SETS.get(str(card["set_name"]).lower())
-    if str(card["game"]).lower() != "magic the gathering" or not code or not card["number"]:
+    number = str(card["number"] or "")
+    if str(card["game"]).lower() != "magic the gathering" or not code or not number.isdigit():
         return None
-    return code, str(int(card["number"]))
+    return code, str(int(number))
 
 
 def picture(card, refs_dir: Path) -> str:

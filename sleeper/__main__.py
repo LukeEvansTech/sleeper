@@ -2,6 +2,7 @@
 
 python -m sleeper serve                 # web UI on :8080 plus the scheduled sweeps
 python -m sleeper sweep [--only Vegito] [--no-notify]
+python -m sleeper push-test             # one test alert to every registered phone
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
 python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
 """
@@ -14,6 +15,8 @@ import logging
 import os
 import sys
 
+from fieldkit import push
+
 from . import config, grading, sweep
 from .db import DB
 
@@ -22,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="sleeper")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
+    sub.add_parser("push-test")
     sw = sub.add_parser("sweep")
     sw.add_argument("--only", default="", help="comma-separated substrings of want names")
     sw.add_argument("--no-notify", action="store_true")
@@ -53,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         run_id = sweep.run(db, s, trigger="cli", only=a.only, notify_on=not a.no_notify)
         row = db.one("SELECT status FROM runs WHERE id = ?", run_id)
         return 0 if row and row["status"] == "success" else 1
+    if a.cmd == "push-test":
+        return push_test(db, s)
     if a.cmd == "import":
         with open(a.path, encoding="utf-8") as f:
             print(sweep.load_export(db, json.load(f)))
@@ -60,6 +66,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "grading":
         return grading_import(db, a)
     return 2
+
+
+def push_test(db: DB, s: config.Settings) -> int:
+    """0 when every phone took the alert, or none is registered."""
+    with db.tx() as c:
+        c.executescript(push.SCHEMA)  # the table the phone's first registration would make
+    if not db.all("SELECT 1 FROM fk_devices LIMIT 1"):
+        print("No devices registered.")
+        return 0
+    results = push.test(db, s.common)
+    print(push.report(results))
+    return 0 if results and all(r.status == 200 for r in results) else 1
 
 
 def grading_import(db: DB, a: argparse.Namespace) -> int:

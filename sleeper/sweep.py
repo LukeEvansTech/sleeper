@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import health, match, outcomes, photos, slab, value
+from . import health, match, outcomes, phones, photos, slab, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -715,6 +715,9 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             s.common.link(f"/deal/{r['item_id']}/{r['kind']}"),
             "Open deal",
         )
+        # A price drop replaces the phone's earlier alert about the same listing.
+        key = f"{r['item_id']}/{r['kind']}"
+        phones.send(db, s, title, body, open=f"deals/{key}", collapse=key)
         results.append(res)
         if res == "sent":
             sent += 1
@@ -729,6 +732,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             s.common.link(f"/run/{run_id}"),
             "Open all deals",
         )
+        phones.send(db, s, f"Card deals: {len(rest)} more", lines)
         results.append(res)
         if res == "sent":
             sent += len(rest)
@@ -746,6 +750,12 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
         "From now on each new deal gets its own alert.",
         s.common.link(f"/run/{run_id}"),
         "Open deals",
+    )
+    phones.send(
+        db,
+        s,
+        f"sleeper is watching: {deals} deals live now",
+        "From now on each new deal gets its own alert.",
     )
     if res == "sent":
         for r in db.all(

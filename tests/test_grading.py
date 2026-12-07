@@ -263,7 +263,7 @@ def test_the_import_command_counts_and_dry_run_stores_nothing(tmp_path, monkeypa
         cli.main(["grading", "import", str(f), "--owner", "Sam", "--submission", "90000004"]) == 0
     )
     out = capsys.readouterr().out
-    assert out.strip() == "added 3, unparsed 1" and "Sky" not in out
+    assert out.strip() == "added 3, unparsed 1, pictures fetched 0" and "Sky" not in out
     cli.main(["grading", "import", str(f), "--submission", "90000004"])
     assert db.one("SELECT count(*) AS n FROM grading_cards")["n"] == 6
     assert db.one("SELECT count(*) AS n FROM submissions")["n"] == 1

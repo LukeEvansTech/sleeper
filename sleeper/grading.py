@@ -11,11 +11,14 @@ write itself, so a second tab or a second press is refused rather than applied t
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import sqlite3
+import time
+from pathlib import Path
 
-from . import match
+from . import match, photos
 from .db import DB
 
 ME = "me"
@@ -61,6 +64,15 @@ SET_CODES = {
     ("magic the gathering", "avatar: the last airbender"): "TLA",
 }
 EMPTY = {"year": "", "game": "", "set_name": "", "number": "", "name": "", "variant": ""}
+# PSA's Magic set name to the set code its printings are found by, for a card's own picture.
+PRINT_SETS = {
+    "final fantasy": "fin",
+    "final fantasy commander": "fic",
+    "final fantasy through the ages": "fca",
+    "marvel's spider-man": "spm",
+    "avatar: the last airbender": "tla",
+}
+log = logging.getLogger(__name__)
 
 
 class Refused(ValueError):
@@ -120,6 +132,44 @@ def want_for(db: DB, card: dict) -> int | None:
         if w.get("set") == code and int(card["number"]) in numbers_of(w)
     ]
     return hits[0] if len(hits) == 1 else None
+
+
+def printing(card) -> tuple[str, str] | None:
+    """(set code, collector number) of a Magic card's printing, or None when not one we can find."""
+    code = PRINT_SETS.get(str(card["set_name"]).lower())
+    if str(card["game"]).lower() != "magic the gathering" or not code or not card["number"]:
+        return None
+    return code, str(int(card["number"]))
+
+
+def picture(card, refs_dir: Path) -> str:
+    """The card's own picture in refs_dir, from its printing, or "": never fetched here."""
+    found = printing(card)
+    name = photos.printing_file(*found) if found else ""
+    return name if name and (refs_dir / name).is_file() else ""
+
+
+def fetch_pictures(
+    db: DB, refs_dir: Path, ids: list[int] | None = None, pause: float = 0.1
+) -> list[tuple[dict, str]]:
+    """Fetch the picture of each card (those in ids, else all) that has none yet:
+    (card, file name or "" when its printing was not found). Cards with no printing to look up
+    come back with "" too, without a call; one failed call is that card's "", not the end."""
+    out = []
+    for row in db.all("SELECT * FROM grading_cards ORDER BY id"):
+        card = dict(row)
+        if (ids is not None and card["id"] not in ids) or picture(card, refs_dir):
+            continue
+        found = printing(card)
+        got = ""
+        if found:
+            try:
+                got = photos.fetch_printing(*found, card["name"], refs_dir)
+            except Exception as e:  # pylint: disable=broad-exception-caught
+                log.warning("picture of grading card %s not fetched: %s", card["id"], e)
+            time.sleep(pause)  # the printing service asks for a gap between calls
+        out.append((card, got))
+    return out
 
 
 def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple[int, int]:

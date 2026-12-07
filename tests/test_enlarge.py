@@ -59,7 +59,7 @@ def zoom(item_id):
 def listing_pictures(page):
     assert zoom("111") in page
     assert page.count('id="fk-zoom-deal-111-psa" popover') == 1
-    assert f'<img loading="lazy" src="{BIG}" alt="Vegito">' in page
+    assert f'<img class="zoom-full" loading="lazy" src="{BIG}" alt="Vegito">' in page
     assert "fk-zoom-deal-222" not in page  # no picture: nothing drawn
     assert "fk-zoom-deal-333" not in page  # not an http address: the plain picture as before
     assert '<img class="thumb" loading="lazy" src="data:image/gif;base64,R0lG" alt="">' in page
@@ -85,6 +85,30 @@ def test_a_deal_pages_other_listings_open_larger(env):
     assert zoom("111") in page and "fk-zoom-deal-222" not in page
 
 
+def test_a_deal_pages_photo_and_art_are_medium_and_open_larger(env):
+    _, client, _ = env
+    page = client.get("/deal/111/psa").text
+    assert (
+        '<button class="zoom" type="button" popovertarget="fk-zoom-photo" aria-label="Enlarge Listing photo">'
+        '<img class="medium" loading="lazy" src="https://i.ebayimg.com/images/g/x/s-l500.jpg" alt="Listing photo">'
+    ) in page
+    assert f'<img class="zoom-full" loading="lazy" src="{BIG}" alt="Listing photo">' in page
+    assert '<img class="medium" loading="lazy" src="/refs/a.jpg" alt="Official art">' in page
+    assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art">' in page
+    assert 'popovertarget="fk-zoom-art-1"' in page and 'width="280"' not in page
+
+
+def test_the_edit_pages_art_is_medium_and_opens_larger(env):
+    _, client, _ = env
+    page = client.get("/wants/1").text
+    assert (
+        '<button class="zoom" type="button" popovertarget="fk-zoom-art" '
+        'aria-label="Enlarge Official art for Vegito"><img class="medium" loading="lazy" '
+        'src="/refs/a.jpg" alt="Official art for Vegito"></button>'
+    ) in page
+    assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art for Vegito">' in page
+    assert 'width="160"' not in page
+
 def test_a_wants_listings_header_picture_opens_the_art(env):
     db, client, _ = env
     page = client.get("/?want=1&show=all").text
@@ -108,7 +132,7 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
         '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" '
         'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
     ) in page
-    assert '<img loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
+    assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
     assert f"fk-zoom-own-{scar}" not in page and "Scar" in page
 
 

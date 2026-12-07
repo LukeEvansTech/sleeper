@@ -32,6 +32,12 @@
     {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
   {{ fkp.buttons("/") }}
 </form>
+{% for t in trends %}
+<section class="panel pad" aria-labelledby="trend-{{ loop.index }}">
+  {{ fkp.panel_head("Price trend" ~ (": " ~ t.title if t.title else ""), id="trend-" ~ loop.index, lead=t.text) }}
+  {{ fkp.chart(t.chart, desc=t.text, empty_text="Not enough sales yet to show a trend.", value_head="Sold for", label_head="Listing") }}
+</section>
+{% endfor %}
 {{ fkp.view_switch("/", request.query_params) }}
 {% if groups and cards %}
 {{ fkp.picture_grid(tiles, "listing") }}

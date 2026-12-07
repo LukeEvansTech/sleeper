@@ -182,6 +182,7 @@ def test_a_deal_carries_the_owned_button_of_its_want(env):
 def test_the_page_shares_the_figures_and_blank_grade_words(env):
     _, client = env
     got = client.get("/api/v1/wants/1/trend").json()
-    assert got["figures_label"] == trend.FIGURES in client.get("/?want=1&show=all").text
+    assert got["figures_label"] == trend.FIGURES
+    assert trend.FIGURES in client.get("/?want=1&show=all").text
     assert owned.OWN["grade_placeholder"] == f"{owned.DEFAULT_GRADE} if left blank"
     assert f'placeholder="{owned.OWN["grade_placeholder"]}"' in client.get("/wants/1").text

@@ -231,3 +231,17 @@ def test_a_partly_refused_send_is_not_a_success(env):
     FakeSMTP.refused = {"b@example.com": (550, b"no such user")}
     assert summary.run(db, s, lambda g, img: ("x", "x")).startswith("failed")
     assert db.get(summary.LAST_RUN, None) == 1
+
+
+def test_new_listings_over_the_ceiling_are_listed_too(env):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    sweep_with(db, s, [row("1", 700), row("2", 650), row("3", 2000)])
+    g = summary.gather(db, s)
+    assert [r["item_id"] for r in g["new_graded"]] == ["2"]
+    assert [r["item_id"] for r in g["new_other"]] == ["3"]  # over the $1,150 ceiling: no alert
+    client.post("/summary/send")
+    msg = FakeSMTP.sent[-1]
+    assert msg["Subject"] == "Sleeper: 1 new deal (1 graded), 1 other new listings"
+    assert "https://sleeper.example/deal/3/psa" in msg.get_body(("html",)).get_content()
+    assert "not deals" in msg.get_body(("plain",)).get_content()

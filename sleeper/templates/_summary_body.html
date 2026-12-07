@@ -19,6 +19,7 @@
       {%- if r.auction %}{{ ', ' if r.cap }}{{ r.bids or 'no bids' }}{% if r.ends %}, ends {{ r.ends | when }}{% endif %}{% else %}{{ ', ' if r.cap }}buy it now{% endif %}
       {%- if r.auction and r.v.snipe %}, <b class="sx-ink" style="color:{{ c.ink }};">max bid {{ r.v.snipe | bid }}</b>{% endif %}
       {%- if r.obo %}, takes offers{% endif %}
+      {%- if not r.active %}, <b class="sx-ink" style="color:{{ c.ink }};">already ended</b>{% endif %}
     </span>
   </td>
 </tr>
@@ -46,6 +47,7 @@
   {{ section('Auctions ending in the next 24 hours', g.ending) }}
   {{ section('New graded deals', g.new_graded) }}
   {{ section('New raw deals', g.new_raw) }}
+  {{ section('Other new listings on your wants (not deals)', g.new_other) }}
   <p class="sx-rule sx-muted" style="margin:28px 0 0;padding-top:16px;border-top:1px solid {{ c.rule }};font-size:13px;color:{{ c.muted }};">
     <a href="{{ link('/') }}" class="sx-link" style="color:{{ c.accent }};">Open all deals</a> &nbsp;&middot;&nbsp; <a href="{{ link('/summary/last') }}" class="sx-link" style="color:{{ c.accent }};">Latest summary on the web</a>
   </p>

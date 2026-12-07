@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,9 @@ from sleeper.db import DB
 from sleeper.export import print_set as export_print_set
 from sleeper.groups import grouped, moved, ordered_sets, rarity
 from sleeper.web import create_app
+
+# the one script a page may load: the shared design script
+SHARED_SCRIPT = re.compile(r'<script defer src="/design/app\.js\?v=[^"]*"></script>')
 
 
 class FakeBrowser:
@@ -972,7 +976,7 @@ def test_pages_use_the_shared_design_and_the_identity_icons(env):
     assert 'data-app="sleeper"' in page and 'href="/design/app.css?v=' in page
     assert "<title>Runs · Sleeper</title>" in page and 'rel="manifest"' in page
     assert '<a href="/runs" aria-current="page">Runs</a>' in page
-    assert "/static/app.css" not in page and "<script" not in page
+    assert "/static/app.css" not in page and "<script" not in SHARED_SCRIPT.sub("", page)
     manifest = c.get("/design/icons/sleeper.webmanifest").json()
     assert manifest["name"] == "Sleeper"
     for src in ("/design/app.css", "/design/fonts/HostGrotesk.woff2", manifest["icons"][0]["src"]):

@@ -121,7 +121,9 @@ def test_owned_and_grading_cards_link_where_their_rows_do(env):
 def test_the_edit_page_offers_owned_at_the_top_at_psa_10(env):
     db, client = env
     page = client.get("/wants/2").text
-    form = page.index('<form class="row" method="post" action="/wants/2/owned">')
+    form = page.index(
+        '<form class="row" method="post" action="/wants/2/owned" aria-label="Mark as owned">'
+    )
     assert form < page.index('<form class="panel" method="post" action="/wants">')
     assert 'name="grade"\n    value="PSA 10"' in page or 'name="grade" value="PSA 10"' in page
     assert '<button class="btn primary">Owned</button>' in page

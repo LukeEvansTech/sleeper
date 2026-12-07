@@ -5,7 +5,7 @@
 {{ fkp.page_head("Owned", cards | length, "card", level=1) }}
 {% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: recent PSA 10 sales, else Collectr's market price</p>{% endif %}
 {% set grid = request.query_params.get("view") == "cards" %}
-{{ fkp.view_switch("/owned", request.query_params) }}
+{{ fkp.view_switch("/owned", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not cards %}
 <div class="panel">{{ fkp.empty("No owned cards yet", "Use Owned on a want once the card is yours.", "Open wants", "/wants") }}</div>
 {% elif grid %}

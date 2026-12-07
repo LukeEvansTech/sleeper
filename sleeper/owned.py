@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -23,6 +24,30 @@ from .db import DB
 from .groups import UA_RARITY
 
 COMPS = 5  # recent PSA 10 sales the value is the median of
+DEFAULT_GRADE = "PSA 10"
+GRADE_MAX = 20  # longer grades are cut, as the form's maxlength
+# The Owned button's words, on the page of a want and the phone; a grade left blank is the default.
+OWN: dict[str, Any] = {
+    "label": "Owned",
+    "title": "Mark as owned",
+    "grade": DEFAULT_GRADE,
+    "grade_label": "Grade",
+    "grade_placeholder": None,
+    "grades": ["PSA 10", "PSA 9", "BGS 10", "BGS 9.5", "CGC 10", "Raw"],
+    "submit_label": "Owned",
+}
+
+
+def own_button(want_id: int, owned: dict[int, dict]) -> dict | None:
+    """The Owned button for a want still wanted; an owned one offers Want again instead."""
+    return None if want_id in owned else OWN
+
+
+def mark(db: DB, want_id: int, grade: str) -> str:
+    """Mark a want owned at the grade as typed (trimmed, cut to GRADE_MAX, blank is the default)."""
+    grade = grade.strip()[:GRADE_MAX] or DEFAULT_GRADE
+    db.mark_owned(want_id, grade)
+    return grade
 
 
 def unowned(db: DB) -> list[dict]:
@@ -105,8 +130,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     async def got_it(request: Request, want_id: int):
         if not db.want(want_id):
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        grade = str((await request.form()).get("grade") or "").strip()[:20] or "PSA 10"
-        db.mark_owned(want_id, grade)
+        mark(db, want_id, str((await request.form()).get("grade") or ""))
         return RedirectResponse("/owned", status_code=303)
 
     @app.post("/api/owned/{want_id}/market")

@@ -14,7 +14,7 @@
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
-{{ fkp.view_switch("/wants", request.query_params) }}
+{{ fkp.view_switch("/wants", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
 {% elif cards %}

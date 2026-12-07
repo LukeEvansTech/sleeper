@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
-from fieldkit import api, clients
+from fieldkit import api, chart, clients
 
-from . import health, match, photos
+from . import cards, health, match, owned, photos, trend
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -88,6 +88,7 @@ def listing_json(r: dict, since: str, gixen: Callable[[str, float | None], str])
         "kind": r["kind"],
         "title": r["title"],
         "want": {"id": w["_id"], "name": w.get("who", ""), "set": w.get("set", "")},
+        "franchise": cards.franchise(w.get("set", "")),
         "star": r.get("star") or "",
         "image": image(r.get("img", ""), 500),
         "price": r["usd"],
@@ -124,6 +125,49 @@ def listing_json(r: dict, since: str, gixen: Callable[[str, float | None], str])
         ),
         "outcome": outcome_json(r),
     }
+
+
+def views_json(items: list[dict]) -> dict[str, Any]:
+    """What every list adds for the Cards view: its franchise headings and the switch's words."""
+    return {"franchises": cards.order(items), "view_labels": cards.VIEW_LABELS}
+
+
+def trend_json(p: dict) -> dict[str, Any]:
+    """One price trend panel as figures: the sales the page plots, its axis and level lines."""
+    drawn = p["chart"]
+    out: dict[str, Any] = {
+        "title": p["heading"],
+        "sentence": p["text"],
+        "tone": "plain",  # the page colours no trend either
+        "empty_text": None if drawn else p["empty_text"],
+        "points": [],
+        "line": None,
+        "ticks": [],
+        "refs": [],
+    }
+    if not drawn:
+        return out
+    sales, line = drawn["series"][1], drawn["series"][0]
+    # the chart's own dots, in the order it sorted the sales, carry the page's hover words
+    order = sorted(p["sales"], key=lambda s: s[0])
+    out["points"] = [
+        {"at": s[0], "value": s[1], "label": d["title"]} for s, d in zip(order, sales["dots"])
+    ]
+    out["line"] = {
+        "label": line["name"],
+        "points": [
+            {"at": at.isoformat(), "value": v}
+            for at, v in chart.rolling_median(p["sales"], trend.SMOOTH)
+        ],
+    }
+    low = p["low"]
+    values = [s[1] for s in p["sales"]] + ([low] if low else [])
+    ys = chart.value_ticks(min(values), max(values))  # as chart.line placed its axis
+    out["ticks"] = [{"value": v, "label": y["label"]} for v, y in zip(ys, drawn["y"])]
+    if low:
+        label = trend.ref_label(low)
+        out["refs"] = [{"label": label, "value": low, "value_label": chart.amount(low, "$")}]
+    return out
 
 
 def add_routes(  # pylint: disable=too-many-locals,too-many-statements
@@ -225,8 +269,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            "deals": [tile(r, since) for r in rows[:400]],
-        }
+            "deals": (shown := [tile(r, since) for r in rows[:400]]),
+        } | views_json(shown)
 
     @app.get("/api/v1/deals/{item_id}/{kind}")
     def deal(item_id: str, kind: str) -> dict:
@@ -296,8 +340,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "total": got["total"],
             "sold": got["sold"],
             "tally": got["tally"],
-            "deals": [tile(r, since) for r in got["rows"]],
-        }
+            "deals": (shown := [tile(r, since) for r in got["rows"]]),
+        } | views_json(shown)
 
     @app.get("/api/v1/wants")
     def wants() -> dict:
@@ -310,7 +354,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             )
         }
         by_set: dict[str, list[dict]] = {}
-        owned = db.owned()
+        owned_now = db.owned()
         for w in db.wants():
             refs = photos.refs_for(w, s.refs_dir)
             kept = [r for r in refs if r.name not in views.skipped(w)] or refs
@@ -323,8 +367,10 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "cards": w.get("cards") or "",
                     "enabled": bool(w.get("_enabled")),
                     # the card is Luke's now ("PSA 10"); null while it is still wanted
-                    "owned": (owned.get(w["_id"]) or {}).get("grade"),
+                    "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
                     "image": f"/refs/{kept[0].name}" if kept else "",
+                    "franchise": cards.franchise(w.get("set", "")),
+                    "own": owned.own_button(w["_id"], owned_now),
                     "live": n,
                     "deals": d,
                     # by star bucket; raw is null when raw copies are switched off for this want
@@ -341,7 +387,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
             )
         order = ordered_sets(by_set, db.get(SET_ORDER, []))
-        return {
+        listed = [x for k in order if k in by_set for x in by_set[k]]
+        out: dict[str, Any] = {
             "total": sum(len(v) for v in by_set.values()),
             # wants whose settings rule out every listing their search returns (see health.py)
             "neverMatches": [x["want_id"] for x in health.never_matches(db)],
@@ -359,6 +406,36 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 for k, v in ((x, by_set[x]) for x in order if x in by_set)
             ],
         }
+        return views_json(listed) | out
+
+    @app.get("/api/v1/wants/{want_id}/trend")
+    def price_trend(want_id: int, kind: str = "") -> dict:
+        """The price trend panels of the listings page of a want, as figures: one per kind and star."""
+        w = db.want(want_id)
+        if w is None:
+            raise api.Problem(404, "no such want")
+        return {
+            "title": trend.TITLE,
+            "empty_text": trend.EMPTY,
+            "panels": [trend_json(p) for p in trend.panels(db, w, kind)],
+        }
+
+    @app.post("/api/v1/wants/{want_id}/owned")
+    async def mark_owned(want_id: int, request: Request) -> dict:
+        """The Owned button of a want. Body: {"grade": "PSA 10"}; a blank grade is PSA 10."""
+        if db.want(want_id) is None:
+            raise api.Problem(404, "no such want")
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        grade = body.get("grade", "") if isinstance(body, dict) else None
+        if not isinstance(grade, str):
+            raise api.Problem(400, 'send {"grade": "..."} as JSON')
+        if want_id in db.owned():  # the page offers Want again here, not Owned
+            raise api.Problem(409, "this card is already owned")
+        got = owned.mark(db, want_id, grade)
+        return {"message": f"Marked owned, {got}.", "owned": got}
 
     @app.get("/api/v1/wants/{want_id}/explain")
     def explain(want_id: int) -> dict:

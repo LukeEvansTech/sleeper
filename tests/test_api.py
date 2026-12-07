@@ -102,6 +102,8 @@ def test_new_view_and_json_api(env, monkeypatch):
         "sold": 0,
         "tally": {"open": 0, "range": 0, "lost": 0},
         "deals": [],
+        "franchises": [],
+        "view_labels": {"list": "Table", "cards": "Cards"},
     }
 
     assert client.post("/api/v1/deals/999/psa/block", json={}).status_code == 404

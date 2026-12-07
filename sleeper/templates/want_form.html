@@ -7,10 +7,10 @@
 {% set crumbs = [("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
 {#- one press marks it owned, at PSA 10 unless the grade is changed; not offered on a form sent back with an error -#}
 {% if w._id and not w._owned and not error %}
-{% call fkp.page_head(w.who, level=1, crumbs=crumbs) %}<form class="row" method="post" action="/wants/{{ w._id }}/owned">
-  {{ fkp.text("grade", "Grade", "PSA 10", list="grades", maxlength=20, label_hidden=true) }}
-  <datalist id="grades">{% for g in ['PSA 10', 'PSA 9', 'BGS 10', 'BGS 9.5', 'CGC 10', 'Raw'] %}<option value="{{ g }}">{% endfor %}</datalist>
-  <button class="btn primary">Owned</button>
+{% call fkp.page_head(w.who, level=1, crumbs=crumbs) %}<form class="row" method="post" action="/wants/{{ w._id }}/owned" aria-label="{{ own.title }}">
+  {{ fkp.text("grade", own.grade_label, own.grade, list="grades", maxlength=grade_max, label_hidden=true) }}
+  <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
+  <button class="btn primary">{{ own.submit_label }}</button>
 </form>{% endcall %}
 {% else %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}

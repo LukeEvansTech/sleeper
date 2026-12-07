@@ -20,6 +20,10 @@ FRANCHISES = (
     ("Attack on Titan", ("AOT",), ("attack on titan",)),
 )
 OTHER = "Other"
+VIEW_LABELS = {
+    "list": "Table",
+    "cards": "Cards",
+}  # the view switch's words, on the page and the phone
 
 
 def franchise(tag: str, text: str = "") -> str:
@@ -29,6 +33,11 @@ def franchise(tag: str, text: str = "") -> str:
         if tag in tags:
             return name
     return next((name for name, _, words in FRANCHISES if any(w in text for w in words)), OTHER)
+
+
+def order(items: Iterable[dict]) -> list[str]:
+    """The franchises of items with a "franchise" key, in the order the Cards view heads them."""
+    return [name for name, _ in grouped(items)]
 
 
 def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:

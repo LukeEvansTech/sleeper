@@ -1,0 +1,68 @@
+{
+  "franchises": ["Final Fantasy", "Other"],
+  "view_labels": {
+    "list": "Table",
+    "cards": "Cards"
+  },
+  "total": 2,
+  "neverMatches": [],
+  "duplicateCards": [],
+  "defaults": {
+    "psa_1star_max": 80,
+    "raw_1star_max": 20
+  },
+  "sets": [
+    {
+      "name": "FIN",
+      "wants": [
+        {
+          "id": 1,
+          "name": "Quillfern Lantern Moth",
+          "set": "FIN",
+          "cards": "",
+          "enabled": true,
+          "owned": null,
+          "image": "",
+          "franchise": "Final Fantasy",
+          "own": {
+            "label": "Owned",
+            "title": "Mark as owned",
+            "grade": "PSA 10",
+            "grade_label": "Grade",
+            "grade_placeholder": null,
+            "grades": ["PSA 10", "PSA 9", "BGS 10", "BGS 9.5", "CGC 10", "Raw"],
+            "submit_label": "Owned"
+          },
+          "live": 1,
+          "deals": 0,
+          "ceilings": {
+            "graded": {},
+            "raw": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "ZZX",
+      "wants": [
+        {
+          "id": 2,
+          "name": "Brassle the Tin Heron",
+          "set": "ZZX",
+          "cards": "",
+          "enabled": false,
+          "owned": "PSA 9",
+          "image": "",
+          "franchise": "Other",
+          "own": null,
+          "live": 0,
+          "deals": 0,
+          "ceilings": {
+            "graded": {},
+            "raw": {}
+          }
+        }
+      ]
+    }
+  ]
+}

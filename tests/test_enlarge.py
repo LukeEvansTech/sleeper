@@ -109,6 +109,7 @@ def test_the_edit_pages_art_is_medium_and_opens_larger(env):
     assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art for Vegito">' in page
     assert 'width="160"' not in page
 
+
 def test_a_wants_listings_header_picture_opens_the_art(env):
     db, client, _ = env
     page = client.get("/?want=1&show=all").text

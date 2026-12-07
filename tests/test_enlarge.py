@@ -106,7 +106,10 @@ def test_the_edit_pages_art_is_medium_and_opens_larger(env):
         'aria-label="Enlarge Official art for Vegito"><img class="medium" loading="lazy" '
         'src="/refs/a.jpg" alt="Official art for Vegito"></button>'
     ) in page
-    assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art for Vegito">' in page
+    assert (
+        '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art for Vegito">'
+        in page
+    )
     assert 'width="160"' not in page
 
 

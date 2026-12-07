@@ -41,7 +41,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         return kept[0].name if kept else ""
 
     def card_art(card) -> str:
-        """The linked want's art, else the card's own picture from its printing."""
+        """The art of the linked want, else the card's own picture from its printing."""
         return art(card["want_id"]) or grading.picture(card, refs_dir)
 
     def want_choices() -> list:

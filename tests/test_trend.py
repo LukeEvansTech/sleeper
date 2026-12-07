@@ -1,4 +1,6 @@
-"""The price trend on a want's listings page: sales over time, kinds kept apart."""
+"""The price trend on the listings page of a want: sales over time, kinds kept apart."""
+
+# pylint: disable=unsubscriptable-object
 
 import datetime as dt
 import os

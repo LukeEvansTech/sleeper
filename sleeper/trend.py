@@ -1,4 +1,4 @@
-"""The price trend on a want's listings page: its sold prices over time, one chart per kind and
+"""The price trend on the listings page of a want: its sold prices over time, one chart per kind and
 star bucket, as the valuation compares them, so a PSA 10 and a raw copy never share a line."""
 
 from __future__ import annotations

@@ -6,7 +6,7 @@
 {% set kept = art | selectattr('kept') | list %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=[("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")]) }}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
-{% if kept or art %}<img src="/refs/{{ (kept or art)[0].name }}" alt="Official art for {{ w.who }}" width="160">{% endif %}
+{% if kept or art %}{% set pic = "/refs/" ~ (kept or art)[0].name %}{{ fkp.picture(pic, "Official art for " ~ w.who, full=pic, id="art", cls="medium") }}{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
 {% if error %}<div class="panel">{{ fkp.error("This was not saved", error) }}</div>{% endif %}
 {# a form sent back with an error does not carry the owned state: show neither box then #}

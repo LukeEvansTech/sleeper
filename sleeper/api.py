@@ -79,15 +79,23 @@ def outcome_json(r: dict) -> dict | None:
     }
 
 
-def listing_json(r: dict, since: str, gixen: Callable[[str, float | None], str]) -> dict[str, Any]:
-    """One listing as a tile shows it. Prices are US dollars; `total` is the landed price."""
+def listing_json(
+    r: dict, since: str, gixen: Callable[[str, float | None], str], owned_now: dict[int, dict]
+) -> dict[str, Any]:
+    """One listing as a tile shows it. Prices are US dollars; `total` is the landed price.
+    ``owned_now`` is db.owned(), read once per request, for the Owned button of its want."""
     v, w = r["v"], r["want"]
     live = bool(r.get("active")) and not r.get("outcome")
     return {
         "item_id": r["item_id"],
         "kind": r["kind"],
         "title": r["title"],
-        "want": {"id": w["_id"], "name": w.get("who", ""), "set": w.get("set", "")},
+        "want": {
+            "id": w["_id"],
+            "name": w.get("who", ""),
+            "set": w.get("set", ""),
+            "own": owned.own_button(w["_id"], owned_now),
+        },
         "franchise": cards.franchise(w.get("set", "")),
         "star": r.get("star") or "",
         "image": image(r.get("img", ""), 500),
@@ -184,8 +192,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     api.devices(app, db)
     app.add_exception_handler(api.Problem, lambda _r, e: api.problem(e.status, e.error, **e.extra))
 
-    def tile(r: dict, since: str) -> dict:
-        return listing_json(r, since, gixen)
+    def tile(r: dict, since: str, owned_now: dict[int, dict]) -> dict:
+        return listing_json(r, since, gixen, owned_now)
 
     @app.get("/api/search")
     def search() -> dict:
@@ -248,7 +256,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         )
         since = new_since()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
-        rows = got["rows"]
+        rows, mine = got["rows"], db.owned()
         return {
             "version": s.common.version,
             "show": got["show"],
@@ -269,7 +277,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            "deals": (shown := [tile(r, since) for r in rows[:400]]),
+            "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
         } | views_json(shown)
 
     @app.get("/api/v1/deals/{item_id}/{kind}")
@@ -282,7 +290,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             x for x in c["refs"] if x != artd.get("ref")
         ]
         alerted = c["alerted"]
-        return tile(r, since) | {
+        mine = db.owned()
+        return tile(r, since, mine) | {
             "reasons": list(r["v"].reasons),
             "limit_why": r["v"].limit_why,
             "expected": r["v"].expected,
@@ -312,7 +321,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
                 for x in c["recent"]
             ],
-            "others": [tile(x, since) for x in c["others"]],
+            "others": [tile(x, since, mine) for x in c["others"]],
             "links": [{"label": label, "url": url} for label, url in c["links"]],
             "alerted": (
                 {"sent": utc(alerted["sent"]), "price": alerted["usd"]} if alerted else None
@@ -335,12 +344,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     def ended() -> dict:
         """Deals and alerts whose listing has ended, newest first, with how each finished."""
         got = views.ended()
-        since = new_since()
+        since, mine = new_since(), db.owned()
         return {
             "total": got["total"],
             "sold": got["sold"],
             "tally": got["tally"],
-            "deals": (shown := [tile(r, since) for r in got["rows"]]),
+            "deals": (shown := [tile(r, since, mine) for r in got["rows"]]),
         } | views_json(shown)
 
     @app.get("/api/v1/wants")
@@ -417,6 +426,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         return {
             "title": trend.TITLE,
             "empty_text": trend.EMPTY,
+            "figures_label": trend.FIGURES,
             "panels": [trend_json(p) for p in trend.panels(db, w, kind)],
         }
 

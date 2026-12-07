@@ -17,7 +17,8 @@ from sleeper.db import DB
 from sleeper.web import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
-NOW = dt.date(2026, 12, 5)  # the trend sentence counts days back from here
+NOW = dt.date(2026, 12, 5)
+SEEN = "2026-12-05 10:00:00"  # a sweep time the deal page can read  # the trend sentence counts days back from here
 WANTS = [
     {"set": "FIN", "who": "Quillfern Lantern Moth", "q": "quillfern lantern moth"},
     {"set": "ZZX", "who": "Brassle the Tin Heron", "q": "brassle tin heron"},
@@ -159,3 +160,28 @@ def test_the_page_draws_the_owned_button_from_the_shared_words(env):
     assert f'aria-label="{own["title"]}"' in form and f">{own['submit_label']}</button>" in form
     assert f'value="{own["grade"]}"' in form and own["grade_label"] in form
     assert all(f'<option value="{g}">' in form for g in own["grades"])
+
+
+def test_a_deal_carries_the_owned_button_of_its_want(env):
+    db, client = env
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, "
+            "last_seen, active, deal) VALUES ('l2', 'psa', 2, 'Heron', 90, '-', ?, ?, 1, 1)",
+            (SEEN, SEEN),
+        )
+        c.execute("UPDATE listings SET first_seen = ?, last_seen = ?", (SEEN, SEEN))
+    db.mark_owned(2, "PSA 9")
+    deals = client.get("/api/v1/deals?show=all").json()["deals"]
+    assert {d["want"]["id"]: d["want"]["own"] for d in deals} == {1: owned.OWN, 2: None}
+    one = client.get("/api/v1/deals/l1/psa").json()
+    assert one["want"]["own"] == owned.OWN
+    assert {o["want"]["id"]: o["want"]["own"] for o in one["others"]} in ({}, {1: owned.OWN})
+
+
+def test_the_page_shares_the_figures_and_blank_grade_words(env):
+    _, client = env
+    got = client.get("/api/v1/wants/1/trend").json()
+    assert got["figures_label"] == trend.FIGURES in client.get("/?want=1&show=all").text
+    assert owned.OWN["grade_placeholder"] == f"{owned.DEFAULT_GRADE} if left blank"
+    assert f'placeholder="{owned.OWN["grade_placeholder"]}"' in client.get("/wants/1").text

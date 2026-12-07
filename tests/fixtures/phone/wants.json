@@ -29,7 +29,7 @@
             "title": "Mark as owned",
             "grade": "PSA 10",
             "grade_label": "Grade",
-            "grade_placeholder": null,
+            "grade_placeholder": "PSA 10 if left blank",
             "grades": ["PSA 10", "PSA 9", "BGS 10", "BGS 9.5", "CGC 10", "Raw"],
             "submit_label": "Owned"
           },

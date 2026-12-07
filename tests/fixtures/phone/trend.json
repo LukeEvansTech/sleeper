@@ -1,6 +1,7 @@
 {
   "title": "Price trend",
   "empty_text": "Not enough sales yet to show a trend.",
+  "figures_label": "Show the figures",
   "panels": [
     {
       "title": "Price trend: PSA 10",

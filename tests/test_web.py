@@ -83,7 +83,8 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     assert 'scope="rowgroup">DBS <span' in client.get("/?show=all&group=set").text
     assert 'scope="rowgroup">Vegito <span' in client.get("/?show=all&group=card").text
     assert 'scope="rowgroup"' not in client.get("/?show=all&group=none").text
-    assert client.get("/?group=bogus").text == client.get("/").text
+    # the same page; only the view switch's links carry the parameter on
+    assert plain(client.get("/?group=bogus").text) == plain(client.get("/").text)
     assert client.get(f"/run/{run1}").status_code == 200
     assert client.get("/wants").status_code == 200
     ops = client.get("/runs")

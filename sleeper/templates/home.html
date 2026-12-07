@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% from "_deals.html" import table %}
+{% set cards = request.query_params.get("view") == "cards" %}
 {% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
@@ -28,9 +29,19 @@
     {{ fkp.select("max", "Up to", price_choices, price_max or "", "Any price") }}
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
+    {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
   {{ fkp.buttons("/") }}
 </form>
-{% if groups %}
+{% for t in trends %}
+<section class="panel pad" aria-labelledby="trend-{{ loop.index }}">
+  {{ fkp.panel_head("Price trend" ~ (": " ~ t.title if t.title else ""), id="trend-" ~ loop.index, lead=t.text) }}
+  {{ fkp.chart(t.chart, desc=t.text, empty_text="Not enough sales yet to show a trend.", value_head="Sold for", label_head="Listing") }}
+</section>
+{% endfor %}
+{{ fkp.view_switch("/", request.query_params) }}
+{% if groups and cards %}
+{{ fkp.picture_grid(tiles, "listing") }}
+{% elif groups %}
 {{ table(none, 'Listings', groups=groups) }}
 {% else %}
 <div class="panel">

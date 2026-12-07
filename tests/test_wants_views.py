@@ -1,4 +1,4 @@
-"""The Wants page: a picture that opens larger, a card grid by set, and the way back to a row."""
+"""The Wants page: a picture that opens larger, a card grid by franchise, and the way back to a row."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,7 +35,7 @@ def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
     assert "<table" in page and 'class="grid"' not in page
 
 
-def test_the_cards_view_shows_pictures_only_grouped_by_set_in_the_tables_order(client):
+def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_order(client):
     page = client.get("/wants?view=cards").text
     assert "<table" not in page and "popover" not in page  # a click opens the want, not the picture
     assert (
@@ -51,8 +51,9 @@ def test_the_cards_view_shows_pictures_only_grouped_by_set_in_the_tables_order(c
     assert order == sorted(order)
     order = [page.index(f'id="want-{n}"') for n in (1, 3, 2)]
     assert order == sorted(order)
-    assert page.index("<h2>DBS</h2>") < page.index('id="want-1"') < page.index("<h2>FMA</h2>")
-    assert '<h2>DBS</h2><span class="muted num">2 wants</span>' in page
+    first, second = "<h2>Dragon Ball Super</h2>", "<h2>Fullmetal Alchemist</h2>"
+    assert page.index(first) < page.index('id="want-1"') < page.index(second)
+    assert first + '<span class="muted num">2 wants</span>' in page
 
 
 def test_the_view_switch_keeps_the_set_filter_and_the_set_filter_keeps_the_view(client):

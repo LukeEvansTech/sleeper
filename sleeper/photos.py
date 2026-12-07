@@ -8,8 +8,10 @@ cannot judge print quality, so a match means "same art", not "authentic".
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -114,7 +116,7 @@ def fetch_prints(w: dict, refs_dir: Path, tried: set[str] | None = None) -> None
 def _save(url: str, f: Path) -> bool:
     """Download an image unless a good copy is cached; only an image that decodes is kept, so a
     truncated or error download is never compared (and is fetched again)."""
-    if long_side(f) > 0:
+    if f.is_file() and long_side(f) > 0:
         return True
     part = f.with_suffix(f.suffix + ".part")
     part.write_bytes(_get(url))
@@ -134,8 +136,45 @@ def card_codes(w: dict, refs_dir: Path) -> list[str]:
     return sorted(set(CODE.findall(w.get("cards") or "")) | set(CODE.findall(names)))
 
 
+MTG_API = "https://api.scryfall.com/cards"  # one Magic printing by set code and collector number
+
+
+def printing_file(set_code: str, number: str) -> str:
+    """The refs file a Magic printing's art is kept in, named so a page finds it without asking."""
+    return f"print-{set_code}-{number}.jpg"
+
+
+def _face(name: str) -> str:
+    """A card's first face as letters only: "Cloud, EX-Soldier" and "Cloud, Ex-SOLDIER" agree."""
+    return re.sub(r"[^a-z]", "", re.split(r"\s*//?\s*", name, maxsplit=1)[0].lower())
+
+
+def fetch_printing(set_code: str, number: str, name: str, refs_dir: Path) -> str:
+    """The art of one Magic printing saved in refs_dir; its file name, or "" when the printing is
+    not found, carries another card's name or has no image. A file already kept is not fetched."""
+    f = refs_dir / printing_file(set_code, number)
+    if f.is_file() and long_side(f) > 0:
+        return f.name
+    try:
+        card = json.loads(_get(f"{MTG_API}/{set_code}/{number}"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return ""
+        raise
+    face = (card.get("card_faces") or [card])[0]
+    url = (card.get("image_uris") or face.get("image_uris") or {}).get("large", "")
+    # a Through the Ages card is graded under the name printed on it, its flavour name
+    names = {_face(str(x.get(k) or "")) for x in (card, face) for k in ("name", "flavor_name")}
+    if _face(name) not in names - {""} or not url.startswith("https://"):
+        return ""
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    return f.name if _save(url, f) else ""
+
+
 def _get(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    # Scryfall refuses a request without Accept; the Union Arena site takes any
+    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json;q=0.9,*/*;q=0.8"}
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:  # nosec B310 - fixed https host
         return r.read()
 

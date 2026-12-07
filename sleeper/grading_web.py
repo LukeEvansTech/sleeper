@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import pages
 
+from . import cards as cardview
 from . import grading, photos
 from .db import DB
 from .grading import Refused
@@ -39,6 +40,10 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         kept = [r for r in refs if r.name not in set(w.get("skip") or [])] or refs
         return kept[0].name if kept else ""
 
+    def card_art(card) -> str:
+        """The art of the linked want, else the card's own picture from its printing."""
+        return art(card["want_id"]) or grading.picture(card, refs_dir)
+
     def want_choices() -> list:
         wants = db.wants()
         sets = ordered_sets((w.get("set", "") for w in wants), db.get("set_order", []))
@@ -67,7 +72,21 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     @app.get("/grading", response_class=HTMLResponse)
     def grading_page(request: Request, owner: str = "", state: str = ""):
         subs = grading.submissions(db)
-        rows = [dict(r) | {"art": art(r["want_id"])} for r in grading.cards(db, owner, state)]
+        rows = [dict(r) | {"art": card_art(r)} for r in grading.cards(db, owner, state)]
+        tiles = [
+            {
+                "id": f"card-{r['id']}",
+                "href": f"/grading/cards/{r['id']}",
+                "name": r["name"] or r["line"],
+                "pic": f"/refs/{r['art']}" if r["art"] else "",
+                "closed": False,
+                "franchise": cardview.franchise(
+                    (db.want(r["want_id"]) or {}).get("set", "") if r["want_id"] else "",
+                    f"{r['game']} {r['set_name']}",
+                ),
+            }
+            for r in rows
+        ]
         groups = [(None, [r for r in rows if r["submission_id"] is None])] + [
             (s, [r for r in rows if r["submission_id"] == s["id"]]) for s in subs
         ]
@@ -80,6 +99,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             "grading.html",
             rows=rows,
             groups=[(s, items) for s, items in groups if items],
+            tiles=cardview.grouped(tiles),
             subs=subs,
             counts=counts,
             sub_choices=sub_choices(),
@@ -101,6 +121,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         added, unread = grading.add_cards(
             db, str(form.get("cards") or ""), grading.owner_of(str(form.get("owner") or "")), sub_id
         )
+        grading.fetch_pictures(db, refs_dir)
         return RedirectResponse(f"/grading?added={added}&unread={unread}", status_code=303)
 
     def card_page(request: Request, card: dict, error: str = "", status: int = 200):
@@ -109,7 +130,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 request,
                 "grading_card.html",
                 c=card,
-                art=art(card["want_id"]),
+                art=card_art(card),
                 want=db.want(card["want_id"]) if card["want_id"] is not None else None,
                 sub_choices=sub_choices(),
                 want_choices=want_choices(),

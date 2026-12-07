@@ -5,8 +5,12 @@
 {% call fkp.page_head("Grading", rows | length, "card", level=1) %}<a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
 {{ fkp.filter_links("/grading", request.query_params, "owner", owners, cur_owner, "All", label="Owner") }}
 {{ fkp.filter_links("/grading", request.query_params, "state", states, cur_state, "All", label="State") }}
+{% set grid = request.query_params.get("view") == "cards" %}
+{{ fkp.view_switch("/grading", request.query_params) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
+{% elif grid %}
+{{ fkp.picture_grid(tiles, "card") }}
 {% else %}
 <div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Cards in grading"><table class="wide-table">
   <thead><tr><th>Card</th><th>Grade</th><th>State</th><th class="r">Actions</th></tr></thead>

@@ -5,6 +5,7 @@ python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper push-test             # one test alert to every registered phone
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
 python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
+python -m sleeper grading pictures [--dry-run]   # fetch each stored card's own picture
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     gi.add_argument("--owner", default=grading.ME, help="whose cards: me (yours) or a name")
     gi.add_argument("--submission", default="", help="submission number; made when not known")
     gi.add_argument("--dry-run", action="store_true", help="count the lines, store nothing")
+    gp = gr.add_parser("pictures", help="fetch the picture of each card that has none yet")
+    gp.add_argument("--dry-run", action="store_true", help="list what would be looked up")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     s = config.load()
@@ -63,8 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         with open(a.path, encoding="utf-8") as f:
             print(sweep.load_export(db, json.load(f)))
         return 0
+    if a.cmd == "grading" and a.grading_cmd == "pictures":
+        return grading_pictures(db, s, a.dry_run)
     if a.cmd == "grading":
-        return grading_import(db, a)
+        return grading_import(db, a, s)
     return 2
 
 
@@ -80,7 +85,26 @@ def push_test(db: DB, s: config.Settings) -> int:
     return 0 if results and all(r.status == 200 for r in results) else 1
 
 
-def grading_import(db: DB, a: argparse.Namespace) -> int:
+def grading_pictures(db: DB, s: config.Settings, dry_run: bool) -> int:
+    """Fetch the cards' own pictures; names each card left without one. 1 when any is left."""
+    if dry_run:
+        rows = [dict(r) for r in db.all("SELECT * FROM grading_cards ORDER BY id")]
+        todo = [c for c in rows if not grading.picture(c, s.refs_dir)]
+        for c in todo:
+            found = grading.printing(c)
+            look = f"look up {found[0]} {found[1]}" if found else "no printing to look up"
+            print(f"card {c['id']} {c['name'] or 'not read'}: {look}")
+        print(f"would look up {sum(1 for c in todo if grading.printing(c))} of {len(todo)}")
+        return 0
+    done = grading.fetch_pictures(db, s.refs_dir)
+    for c, got in done:
+        if not got:
+            print(f"card {c['id']} {c['name'] or 'not read'}: no picture found")
+    print(f"fetched {sum(1 for _, got in done if got)} of {len(done)}")
+    return 1 if any(not got for _, got in done) else 0
+
+
+def grading_import(db: DB, a: argparse.Namespace, s: config.Settings) -> int:
     """Counts only: the lines say what Luke sent, which stays out of logs."""
     with open(a.path, encoding="utf-8") as f:
         text = f.read()
@@ -96,7 +120,8 @@ def grading_import(db: DB, a: argparse.Namespace) -> int:
             row["id"] if row else db.run("INSERT INTO submissions (ref) VALUES (?)", a.submission)
         )
     added, unread = grading.add_cards(db, text, grading.owner_of(a.owner), sub_id)
-    print(f"added {added}, unparsed {unread}")
+    got = sum(1 for _, name in grading.fetch_pictures(db, s.refs_dir) if name)
+    print(f"added {added}, unparsed {unread}, pictures fetched {got}")
     return 0
 
 

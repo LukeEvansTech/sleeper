@@ -1,0 +1,69 @@
+"""The price trend on the listings page of a want: its sold prices over time, one chart per kind and
+star bucket, as the valuation compares them, so a PSA 10 and a raw copy never share a line."""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from fieldkit import chart
+
+from . import match
+from .db import DB
+
+DAYS = 30  # the trend sentence compares the last 30 days with the 30 before
+SMOOTH = 5  # the line is the median of each sale and the 4 before it
+SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
+
+
+def _name(kind: str, star: str) -> str:
+    grade = "PSA 10" if kind == "psa" else "Raw"
+    return f"{star}★ {grade}" if star and star != "-" else grade
+
+
+def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[dict[str, Any]]:
+    """One panel per (kind, star) the want has sales in, PSA 10 first; ``kind`` keeps only that one.
+
+    ``sold`` is the one record of sales: the sold search's rows, sales pushed from a browser and
+    watched auctions that ended with a bid, each once by item id, at the item price without
+    postage. Each panel has a title, its trend sentence and a chart; with under two sales it has
+    neither, and with no sales at all there is one such panel with no title."""
+    rows = db.all(
+        "SELECT kind, star, usd, date, title FROM sold WHERE want_id = ? AND usd > 0 "
+        "AND (? = '' OR kind = ?) ORDER BY kind, star, date",
+        match.comp_id(w),
+        kind,
+        kind,
+    )
+    asks = {
+        (r["kind"], r["star"]): r["low"]
+        for r in db.all(
+            f"SELECT kind, star, min(usd) AS low FROM listings WHERE active = 1 AND want_id = ? "
+            f"AND {SHOWN} GROUP BY kind, star",
+            w["_id"],
+        )
+    }
+    by: dict[tuple[str, str], list[tuple[str, float, str]]] = {}
+    for r in rows:
+        by.setdefault((r["kind"], r["star"]), []).append((r["date"], r["usd"], r["title"]))
+    out = []
+    for (k, star), pts in sorted(by.items(), key=lambda kv: (kv[0][0] != "psa", kv[0][1])):
+        said = chart.trend(pts, days=DAYS, now=now, money="$")
+        drawn = None
+        if len(pts) >= 2:
+            low = asks.get((k, star))
+            drawn = chart.line(
+                [
+                    {
+                        "name": f"Median of the last {SMOOTH} sales",
+                        "points": chart.rolling_median(pts, SMOOTH),
+                        "draw": "line",
+                        "table": False,
+                    },
+                    {"name": "Sales", "points": pts},
+                ],
+                money="$",
+                refs=[(low, f"Cheapest listed now {chart.amount(low, '$')}")] if low else [],
+            )
+        out.append({"title": _name(k, star), "text": said["text"] if drawn else "", "chart": drawn})
+    return out or [{"title": "", "text": "", "chart": None}]

@@ -32,7 +32,7 @@ OWN: dict[str, Any] = {
     "title": "Mark as owned",
     "grade": DEFAULT_GRADE,
     "grade_label": "Grade",
-    "grade_placeholder": None,
+    "grade_placeholder": f"{DEFAULT_GRADE} if left blank",
     "grades": ["PSA 10", "PSA 9", "BGS 10", "BGS 9.5", "CGC 10", "Raw"],
     "submit_label": "Owned",
 }

@@ -35,7 +35,7 @@
 {% for t in trends %}
 <section class="panel pad" aria-labelledby="trend-{{ loop.index }}">
   {{ fkp.panel_head(t.heading, id="trend-" ~ loop.index, lead=t.text) }}
-  {{ fkp.chart(t.chart, desc=t.text, empty_text=t.empty_text, value_head="Sold for", label_head="Listing") }}
+  {{ fkp.chart(t.chart, desc=t.text, empty_text=t.empty_text, figures=t.figures_label, value_head="Sold for", label_head="Listing") }}
 </section>
 {% endfor %}
 {{ fkp.view_switch("/", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}

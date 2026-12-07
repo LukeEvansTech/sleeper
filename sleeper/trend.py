@@ -16,6 +16,7 @@ SMOOTH = 5  # the line is the median of each sale and the 4 before it
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 TITLE = "Price trend"  # each panel's heading, on the page and the phone
 EMPTY = "Not enough sales yet to show a trend."
+FIGURES = "Show the figures"  # the fold under each chart holding its sales as a table
 
 
 def _name(kind: str, star: str) -> str:
@@ -83,6 +84,11 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
             }
         )
     return [
-        p | {"heading": f"{TITLE}: {p['title']}" if p["title"] else TITLE, "empty_text": EMPTY}
+        p
+        | {
+            "heading": f"{TITLE}: {p['title']}" if p["title"] else TITLE,
+            "empty_text": EMPTY,
+            "figures_label": FIGURES,
+        }
         for p in out or [{"title": "", "text": "", "chart": None, "sales": [], "low": None}]
     ]

@@ -119,3 +119,12 @@ def test_every_dark_declaration_is_important():
     assert rules
     plain = [(c, d) for c, decls in rules.items() for _, d in decls if "!important" not in d]
     assert not plain
+
+
+def test_the_summary_page_gives_every_mail_class_the_pages_own_colours():
+    page = (TEMPLATES / "summary.html").read_text()
+    style = page[page.index("<style>") : page.index("</style>")]
+    used = set(re.findall(r"sx-[a-z]+", (TEMPLATES / "_summary_body.html").read_text()))
+    used |= {f"sx-{r}" for r in ("great", "good", "fair", "high", "unknown")}
+    assert used - {"sx-body"} <= set(re.findall(r"sx-[a-z]+", style))
+    assert "#" not in style and style.count("!important") == style.count(";")

@@ -12,7 +12,7 @@
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
-  {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, crumbs=[("Wants", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
+  {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, note=pop_note, crumbs=[("Wants", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
     <a class="btn" href="/wants/{{ cur_want._id }}">Edit want</a>
     <form method="post" action="/wants/{{ cur_want._id }}/sweep"><button class="btn">Sweep this card</button></form>
   {% endcall %}

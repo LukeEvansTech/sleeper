@@ -832,6 +832,9 @@ def test_raw_caution_shows_on_raw_tiles_deal_page_and_alert(env, monkeypatch):
     home = client.get("/").text
     assert "Fake risk" in home
     assert "4% gem rate" in plain(home) and "PSA pop 1/27" in plain(home)
+    # the card's own page says it at the top, with no listing needed
+    head = client.get("/?want=1&show=all").text.split('class="page-head', 1)[1].split("</div>\n", 2)
+    assert "PSA pop 1/27, 4% gem rate." in plain("".join(head[:2]))
 
 
 def test_rarity_and_grouping():

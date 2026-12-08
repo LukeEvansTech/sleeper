@@ -503,12 +503,17 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
+        pop_note = ""
+        if cur_want:
+            pop = [dict(r) for r in db.all("SELECT * FROM pop")]
+            pop_note = value.pop_line(cur_want, value.pop_for(pop, cur_want), db.gem_rates())
         # A ?max= off the scale (an old link) stays a choice, so the form shows it.
         prices = sorted({*PRICE_SCALE, cap} - {0})
         return page(
             request,
             "home.html",
             want_art=(kept or art)[0].name if art else "",
+            pop_note=pop_note,
             rows=rows[:400],
             groups=grouped(rows[:400], group, SORTS[sort], set_order),
             tiles=cards.grouped(cards.listing_tiles(rows[:400], ebay_img)),

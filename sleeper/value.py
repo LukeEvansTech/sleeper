@@ -89,6 +89,32 @@ def gem_rate(w: dict, star: str, pop_rows: list[dict], set_rates: dict) -> tuple
     return None, ""
 
 
+def pop_line(w: dict, pop_rows: list[dict], set_rates: dict) -> str:
+    """One sentence for the top of the page for one want: its PSA pop and gem rate, per star when it has several."""
+    stars = sorted({star_of(p["descr"]) for p in pop_rows}) or ["-"]
+    parts = []
+    for star in stars:
+        gems, total = card_pop(w, star, pop_rows)
+        if not total:
+            continue
+        label = f"{star} star: " if len(stars) > 1 else ""
+        text = f"{label}PSA pop {gems}/{total}, {gems / total:.0%} gem rate"
+        if total < 10:  # gem_rate needs 10 graded before it trusts the card's own pop
+            rate, src = gem_rate(w, star, pop_rows, set_rates)
+            text += (
+                f" (under 10 graded, so prices use {src})"
+                if rate
+                else " (too few graded to price on)"
+            )
+        parts.append(text)
+    if parts:
+        return "; ".join(parts) + "."
+    rate = set_rates.get(w.get("set", ""))
+    if rate:
+        return f"No PSA pop for this card; the {w['set']} set gem rate is {float(rate):.0%}."
+    return "No PSA pop or gem rate for this card yet."
+
+
 @dataclass
 class Verdict:
     rating: str  # great | good | fair | high | unknown

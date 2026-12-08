@@ -208,6 +208,27 @@ def test_typed_psa_pop_sets_the_gem_rate_and_band():
     assert value.Verdict("good", "", "").gem_band == ""
 
 
+def test_pop_line_says_pop_gem_rate_and_what_prices_use():
+    ring = {"set": "HOB", "psa_pop": {"gems": 0, "total": 8}}
+    assert value.pop_line(ring, [], {}) == (
+        "PSA pop 0/8, 0% gem rate (too few graded to price on)."
+    )
+    assert "prices use the HOB set average" in value.pop_line(ring, [], {"HOB": 0.5})
+    assert value.pop_line({"set": "FIN", "psa_pop": {"gems": 1, "total": 27}}, [], {}) == (
+        "PSA pop 1/27, 4% gem rate."
+    )
+    rows = [
+        {"descr": "Edward 1 Star", "gems": 9, "total": 10},
+        {"descr": "Edward 2 Star", "gems": 1, "total": 2},
+    ]
+    line = value.pop_line({"set": "FMA"}, rows, {"FMA": 0.77})
+    assert line.startswith("1 star: PSA pop 9/10, 90% gem rate; 2 star: PSA pop 1/2")
+    assert value.pop_line({"set": "FMA"}, [], {"FMA": 0.77}) == (
+        "No PSA pop for this card; the FMA set gem rate is 77%."
+    )
+    assert value.pop_line({"set": "HOB"}, [], {}) == "No PSA pop or gem rate for this card yet."
+
+
 def test_a_running_auction_is_never_a_steal_on_its_opening_bid():
     assert value.Verdict("great", "", "", total=30, median=100).steal
     assert not value.Verdict("great", "", "", total=30, median=100, expected=100).steal

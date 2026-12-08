@@ -131,3 +131,29 @@ def test_the_edit_page_offers_owned_at_the_top_at_psa_10(env):
     assert r.status_code == 303 and db.owned()[2]["grade"] == "PSA 10"
     page = client.get("/wants/2").text
     assert "/wants/2/owned" not in page and "Want again" in page
+
+
+@pytest.mark.parametrize(
+    "tag, title, label",
+    [
+        ("FIN", "PSA 10 Cloud Strife 0520 Borderless-Surge Foil", "Surge foil"),
+        ("FCA", "PSA 10 Sephiroth the Savior Through the Ages Foil", "Foil"),
+        ("FCA", "PSA 10 Sephiroth the Savior Through the Ages Non-Foil", "Non-foil"),
+        ("FIN", "Tifa Lockhart borderless regular NM", "Non-foil"),
+        ("FIN", "PSA 10 Sephiroth 382 Borderless", "Foil not stated"),
+        ("PKM", "PSA 10 Pikachu ex foil", ""),
+    ],
+)
+def test_a_magic_listing_says_its_finish(tag, title, label):
+    assert cards.finish({"want": {"set": tag}, "title": title}) == label
+
+
+def test_the_finish_is_the_caption_under_a_magic_tile():
+    row = {
+        "item_id": "1",
+        "kind": "psa",
+        "img": IMG,
+        "title": "Cloud surge foil",
+        "want": {"set": "FIN", "who": "Cloud"},
+    }
+    assert cards.listing_tiles([row], lambda u, _w: u)[0]["caption"] == "Surge foil"

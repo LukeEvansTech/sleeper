@@ -155,6 +155,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.filters["star"] = star_label
     tpl.env.filters["ebay_img"] = ebay_img
     tpl.env.filters["pct"] = pct
+    tpl.env.filters["finish"] = cards.finish
     tpl.env.filters["rating_tone"] = rating_tone
     tpl.env.globals["gixen_link"] = gixen_link
     tpl.env.globals["caution"] = match.caution

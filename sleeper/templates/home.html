@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_find.html" as filter_box %}
 {% from "_deals.html" import table %}
 {% set cards = request.query_params.get("view") == "cards" %}
 {% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
@@ -30,6 +31,7 @@
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
     {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
+    {{ filter_box.box(request.query_params.get("q", "")) }}
   {{ fkp.buttons("/") }}
 </form>
 {% for t in trends %}
@@ -46,10 +48,11 @@
 {% else %}
 <div class="panel">
   {% set q = request.query_params %}
-  {% if kind or buy %}{{ fkp.empty("Nothing matches these filters", "", "Show graded and raw in any format", fk.href("/", q, kind=none, buy=none)) }}
+  {% if kind or buy or q.q %}{{ fkp.empty("Nothing matches these filters", "", "Show graded and raw in any format", fk.href("/", q, kind=none, buy=none, q=none)) }}
   {% elif show == 'new' %}{{ fkp.empty("No new deals in the last %d hours" % new_hours, "", "See every deal", fk.href("/", q, show="deals", sort=none)) }}
   {% elif show == 'deals' %}{{ fkp.empty("No deals right now", "Or raise a ceiling on the Wants page.", "See every live listing", fk.href("/", q, show="all")) }}
   {% else %}{{ fkp.empty("No live listings yet", "The next sweep will look again.") }}{% endif %}
 </div>
 {% endif %}
+{{ filter_box.script(tiles) }}
 {% endblock %}

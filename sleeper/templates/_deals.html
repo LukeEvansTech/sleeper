@@ -47,7 +47,7 @@
   <tbody>
   {% if title %}{{ fkp.group_row(title, items | length, colspan=5) }}{% endif %}
   {% for r in items %}
-  <tr>
+  <tr data-q="{{ find.listing(r) }}">
     <td><div class="item">
       {#- a stored address that is not http(s) cannot go through the picture macro: drawn plain as before -#}
       {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r.img | ebay_img(300), r.want.who, full=r.img | ebay_img(1600), id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}

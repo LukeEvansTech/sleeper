@@ -23,7 +23,8 @@ from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, cards, export, grading_web, match, owned, photos, summary, sweep, value, wantform
+from . import api, cards, export, find, grading_web, match, owned, photos, summary, sweep, value
+from . import wantform
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
@@ -162,6 +163,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["version"] = s.common.version
     tpl.env.globals["new_hours"] = NEW_HOURS
     tpl.env.globals["want_form"] = wantform
+    tpl.env.globals["find"] = find
     tpl.env.globals.update(view_labels=cards.VIEW_LABELS, own=owned.OWN, grade_max=owned.GRADE_MAX)
     pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
@@ -414,7 +416,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
 
     def listed(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str
+        show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str, q: str = ""
     ) -> dict:
         """The live listings a set of filters shows, for the listings page and the API."""
         sql = "SELECT * FROM listings WHERE active = 1"
@@ -434,6 +436,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         rows = scored([dict(r) for r in db.all(sql, *args)])
         if set_ and not cur_want:  # a card picked from another set keeps its own listings
             rows = [r for r in rows if r["want"].get("set") == set_]
+        rows = [r for r in rows if find.matches(q, find.listing(r))]
         cap = price_cap(max_)
         if cap:
             rows = [r for r in rows if r["v"].total <= cap]
@@ -475,14 +478,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         sort: str = "deal",
         max: str = "",  # pylint: disable=redefined-builtin
         group: str = "rating",
+        q: str = "",
     ):
-        got = listed(show, want, set, kind, buy, sort, max)
-        rows, counts, cur_want, cap = (
-            got["rows"],
-            got["counts"],
-            got["want"],
-            got["cap"],
-        )
+        got = listed(show, want, set, kind, buy, sort, max, q)
+        rows, counts, cur_want, cap = got["rows"], got["counts"], got["want"], got["cap"]
         show, kind, buy, sort = got["show"], got["kind"], got["buy"], got["sort"]
         group = group if group in GROUPS else "rating"
         set_order = db.get(SET_ORDER, [])
@@ -521,7 +520,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             running=ledger.busy(db),
         )
 
-    def ended_rows() -> dict:
+    def ended_rows(q: str = "") -> dict:
         """Deals and alerts whose listing has since ended, newest first, with how each finished."""
         rows = scored(
             [
@@ -535,6 +534,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 )
             ]
         )
+        rows = [r for r in rows if find.matches(q, find.listing(r))]
         sold = sum(1 for r in rows if r["outcome"]["status"] == "sold")
         tally = {
             k: sum(1 for r in rows if (r.get("hindsight") or {}).get("result") == k)
@@ -543,8 +543,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return {"rows": rows[:400], "total": len(rows), "sold": sold, "tally": tally}
 
     @app.get("/ended", response_class=HTMLResponse)
-    def ended(request: Request):
-        got = ended_rows()
+    def ended(request: Request, q: str = ""):
+        got = ended_rows(q)
         return page(
             request,
             "ended.html",
@@ -709,6 +709,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
                 "franchise": cards.franchise(name),
+                "q": find.want(w),
             }
             for name, items in groups
             for w in items

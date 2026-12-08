@@ -1,0 +1,79 @@
+{
+  "total": 3,
+  "unsubmitted_label": "Not in a submission",
+  "unsubmitted": [
+    {
+      "id": 2,
+      "name": "Brassle the Tin Heron",
+      "read": true,
+      "line": "2025 Magic the Gathering Final Fantasy 0213 Brassle the Tin Heron",
+      "game": "Magic the Gathering",
+      "set": "Final Fantasy",
+      "number": "0213",
+      "variant": "",
+      "grade": null,
+      "state": "in grading",
+      "state_text": "In grading",
+      "owner": "Dana",
+      "mine": false,
+      "image": "",
+      "franchise": "Final Fantasy"
+    },
+    {
+      "id": 3,
+      "name": "a box of assorted cards",
+      "read": false,
+      "line": "a box of assorted cards",
+      "game": "",
+      "set": "",
+      "number": "",
+      "variant": "",
+      "grade": null,
+      "state": "in grading",
+      "state_text": "In grading",
+      "owner": "me",
+      "mine": true,
+      "image": "",
+      "franchise": "Other"
+    }
+  ],
+  "submissions": [
+    {
+      "id": 1,
+      "label": "PSA 24680135",
+      "grader": "PSA",
+      "ref": "24680135",
+      "service": "Value",
+      "status": "Grading",
+      "sent_on": "2026-11-20",
+      "cost": null,
+      "cards": [
+        {
+          "id": 1,
+          "name": "Quillfern Lantern Moth",
+          "read": true,
+          "line": "2025 Magic the Gathering Final Fantasy 0545 Quillfern Lantern Moth Borderless-Foil",
+          "game": "Magic the Gathering",
+          "set": "Final Fantasy",
+          "number": "0545",
+          "variant": "Borderless-Foil",
+          "grade": null,
+          "state": "in grading",
+          "state_text": "In grading",
+          "owner": "me",
+          "mine": true,
+          "image": "",
+          "franchise": "Final Fantasy"
+        }
+      ]
+    }
+  ],
+  "franchises": [
+    "Final Fantasy",
+    "Other"
+  ],
+  "view_labels": {
+    "list": "Table",
+    "cards": "Cards"
+  }
+}

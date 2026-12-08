@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_find.html" as filter_box %}
 {% macro move(name) -%}
 {% if not cur_set and sets | length > 1 %}
 <form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
@@ -14,6 +15,7 @@
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
+<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/wants", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
@@ -28,7 +30,7 @@
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
-  <tr id="want-{{ w._id }}">
+  <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
       <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b><small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
@@ -44,6 +46,7 @@
   {% endfor %}
 </table></div></div>
 {% endif %}
+{{ filter_box.script(tiles) }}
 <section class="panel">
   {{ fkp.panel_head("Defaults", lead="Used for 1★ copies of any card without a ceiling of its own.") }}
   <form class="pad" method="post" action="/wants/defaults">

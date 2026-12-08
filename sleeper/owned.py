@@ -19,10 +19,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import pages
 
 from . import cards as cardview
-from . import match, photos
+from . import find, match, photos
 from .db import DB
 from .groups import UA_RARITY
 
+# The Owned page's words beside the total and for a card with no price, on the page and the phone.
+WORTH_NOTE = "recent PSA 10 sales, else Collectr's market price"
+NO_PRICE = "No price yet"
 COMPS = 5  # recent PSA 10 sales the value is the median of
 DEFAULT_GRADE = "PSA 10"
 GRADE_MAX = 20  # longer grades are cut, as the form's maxlength
@@ -92,27 +95,38 @@ def value(db: DB, w: dict) -> dict | None:
     return {"usd": median(r["usd"] for r in rows), "n": len(rows), "last": rows[0]["date"]}
 
 
+def listed(db: DB, refs_dir: Path) -> list[dict]:
+    """The owned cards as the Owned page and /api/v1/owned list them, by set then name."""
+    owned = db.owned()
+    cards = []
+    for w in db.wants():
+        if w["_id"] not in owned:
+            continue
+        refs = photos.refs_for(w, refs_dir)
+        kept = [r for r in refs if r.name not in set(w.get("skip") or [])] or refs
+        cards.append(
+            {
+                "w": w,
+                "art": kept[0].name if kept else "",
+                "value": worth(db, w, owned[w["_id"]]),
+                "copies": copies(owned[w["_id"]]["grade"]),
+                **owned[w["_id"]],
+            }
+        )
+    cards.sort(key=lambda c: (c["w"].get("set", ""), c["w"]["who"]))
+    return cards
+
+
+def worth_total(cards: list[dict]) -> float:
+    """What the cards are worth together: the page's "Worth about"."""
+    return sum(c["value"]["usd"] * c["copies"] for c in cards if c["value"])
+
+
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
     @app.get("/owned", response_class=HTMLResponse)
     def owned_page(request: Request):
-        owned = db.owned()
-        cards = []
-        for w in db.wants():
-            if w["_id"] not in owned:
-                continue
-            refs = photos.refs_for(w, refs_dir)
-            kept = [r for r in refs if r.name not in set(w.get("skip") or [])] or refs
-            cards.append(
-                {
-                    "w": w,
-                    "art": kept[0].name if kept else "",
-                    "value": worth(db, w, owned[w["_id"]]),
-                    "copies": copies(owned[w["_id"]]["grade"]),
-                    **owned[w["_id"]],
-                }
-            )
-        cards.sort(key=lambda c: (c["w"].get("set", ""), c["w"]["who"]))
-        total = sum(c["value"]["usd"] * c["copies"] for c in cards if c["value"])
+        cards = listed(db, refs_dir)
+        total = worth_total(cards)
         tiles = [
             {
                 "id": f"own-{c['w']['_id']}",
@@ -121,10 +135,19 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 "pic": f"/refs/{c['art']}" if c["art"] else "",
                 "closed": False,
                 "franchise": cardview.franchise(c["w"].get("set", "")),
+                "q": find.want(c["w"], c["grade"]),
             }
             for c in cards
         ]
-        return page(request, "owned.html", cards=cards, total=total, tiles=cardview.grouped(tiles))
+        return page(
+            request,
+            "owned.html",
+            cards=cards,
+            total=total,
+            tiles=cardview.grouped(tiles),
+            worth_note=WORTH_NOTE,
+            no_price=NO_PRICE,
+        )
 
     @app.post("/wants/{want_id}/owned")
     async def got_it(request: Request, want_id: int):

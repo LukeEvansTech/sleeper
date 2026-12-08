@@ -149,5 +149,11 @@ def test_a_magic_listing_says_its_finish(tag, title, label):
 
 
 def test_the_finish_is_the_caption_under_a_magic_tile():
-    row = {"item_id": "1", "kind": "psa", "img": IMG, "title": "Cloud surge foil", "want": {"set": "FIN", "who": "Cloud"}}
+    row = {
+        "item_id": "1",
+        "kind": "psa",
+        "img": IMG,
+        "title": "Cloud surge foil",
+        "want": {"set": "FIN", "who": "Cloud"},
+    }
     assert cards.listing_tiles([row], lambda u, _w: u)[0]["caption"] == "Surge foil"

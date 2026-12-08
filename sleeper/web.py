@@ -505,7 +505,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
         pop_note = ""
         if cur_want:
-            _, pop = sweep.context(db)
+            pop = [dict(r) for r in db.all("SELECT * FROM pop")]
             pop_note = value.pop_line(cur_want, value.pop_for(pop, cur_want), db.gem_rates())
         # A ?max= off the scale (an old link) stays a choice, so the form shows it.
         prices = sorted({*PRICE_SCALE, cap} - {0})

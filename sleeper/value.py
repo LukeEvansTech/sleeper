@@ -97,7 +97,7 @@ def pop_line(w: dict, pop_rows: list[dict], set_rates: dict) -> str:
         gems, total = card_pop(w, star, pop_rows)
         if not total:
             continue
-        label = f"{star} star: " if len(stars) > 1 else ""
+        label = ("No star: " if star == "-" else f"{star} star: ") if len(stars) > 1 else ""
         text = f"{label}PSA pop {gems}/{total}, {gems / total:.0%} gem rate"
         if total < 10:  # gem_rate needs 10 graded before it trusts the card's own pop
             rate, src = gem_rate(w, star, pop_rows, set_rates)

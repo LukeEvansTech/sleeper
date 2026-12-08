@@ -223,6 +223,8 @@ def test_pop_line_says_pop_gem_rate_and_what_prices_use():
     ]
     line = value.pop_line({"set": "FMA"}, rows, {"FMA": 0.77})
     assert line.startswith("1 star: PSA pop 9/10, 90% gem rate; 2 star: PSA pop 1/2")
+    mixed = [{"descr": "Edward Promo", "gems": 3, "total": 5}, *rows[:1]]
+    assert value.pop_line({"set": "FMA"}, mixed, {}).startswith("No star: PSA pop 3/5")
     assert value.pop_line({"set": "FMA"}, [], {"FMA": 0.77}) == (
         "No PSA pop for this card; the FMA set gem rate is 77%."
     )

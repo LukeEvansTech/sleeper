@@ -7,6 +7,8 @@ from collections.abc import Iterable
 
 from fieldkit import pages
 
+from . import find
+
 # A franchise, the set tags wants use for it, and words naming it in a grader's description.
 FRANCHISES = (
     ("Final Fantasy", ("FIN", "FIC", "FCA"), ("final fantasy",)),
@@ -62,7 +64,7 @@ def order(items: Iterable[dict]) -> list[str]:
 def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:
     """Tiles for fieldkit's picture_grid under their franchise, Other last, tile order kept.
 
-    A tile is {"id", "href", "name", "pic", "closed", "franchise"}."""
+    A tile is {"id", "href", "name", "pic", "closed", "franchise", "q"}: q is its filter text."""
     return pages.grouped(tiles, lambda t: t["franchise"], [OTHER])
 
 
@@ -82,6 +84,7 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             "closed": False,
             "franchise": franchise(r["want"].get("set", "")),
             "caption": finish(r),
+            "q": find.listing(r),
         }
         for r in rows
     ]

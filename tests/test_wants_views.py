@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
 
 def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
     page = client.get("/wants").text
-    assert '<tr id="want-1">' in page and '<tr id="want-2">' in page
+    assert '<tr id="want-1" ' in page and '<tr id="want-2" ' in page
     assert (
         '<button class="zoom" type="button" popovertarget="fk-zoom-1" aria-label="Enlarge Vegito">'
         '<img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'

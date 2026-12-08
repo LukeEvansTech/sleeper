@@ -1,0 +1,60 @@
+{# The filter box of a list page. As you type it hides each table row (tr[data-q]) and Cards tile
+   (its text in tiles, by id) that lacks a typed word, then any group left empty. The rule is
+   sleeper/find.py's, which the server and the API apply to ?q=: fold case and accents, every word a
+   substring. "/" focuses the box, Escape clears it, and the query stays in ?q= and the
+   filter links.
+   box() goes inside a form.filters; script() once anywhere on the page. #}
+{% import "fieldkit_page.html" as fkp %}
+{% macro box(q) -%}
+{{ fkp.text("q", "Filter", q, type="search", grow=true, placeholder="Name, set, number or grade", autocomplete="off", spellcheck=false) }}
+{%- endmacro %}
+
+{% macro script(tiles=[]) -%}
+<p class="muted" id="find-none" style="display: none">Nothing on this page matches the filter.</p>
+{%- set index = {} %}{% for _, items in tiles %}{% for t in items %}{% set _ = index.update({t.id: t.q}) %}{% endfor %}{% endfor %}
+<script type="application/json" id="find-tiles">{{ index | tojson }}</script>
+<script>
+(() => {
+  const box = document.querySelector("input[type=search][name=q]");
+  if (!box) return;
+  const tiles = JSON.parse(document.getElementById("find-tiles").textContent);
+  const none = document.getElementById("find-none");
+  const fold = (s) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+  const show = (el, on) => { el.style.display = on ? "" : "none"; return on; };
+  const apply = () => {
+    const words = fold(box.value).split(/\s+/).filter(Boolean);
+    const hit = (text) => { const t = fold(text || ""); return words.every((w) => t.includes(w)); };
+    let shown = 0;
+    document.querySelectorAll("tr[data-q]").forEach((el) => { shown += show(el, hit(el.dataset.q)); });
+    document.querySelectorAll("ul.grid > li[id]").forEach((el) => { shown += show(el, hit(tiles[el.id] ?? el.textContent)); });
+    document.querySelectorAll("tbody").forEach((g) => {
+      const rows = [...g.querySelectorAll("tr[data-q]")];
+      if (rows.length) show(g, rows.some((r) => r.style.display !== "none"));
+    });
+    document.querySelectorAll("ul.grid").forEach((g) => {
+      const on = show(g, [...g.children].some((li) => li.style.display !== "none"));
+      const head = g.previousElementSibling;
+      if (head && head.classList.contains("page-head")) show(head, on);
+    });
+    show(none, words.length > 0 && shown === 0);
+    const keep = (href) => {
+      const url = new URL(href, location.href);
+      if (box.value.trim()) url.searchParams.set("q", box.value.trim()); else url.searchParams.delete("q");
+      return url;
+    };
+    history.replaceState(history.state, "", keep(location.href));
+    // the Table / Cards switch and the other filter links carry the query too
+    document.querySelectorAll(".filter-links a").forEach((a) => { a.href = keep(a.href); });
+  };
+  box.addEventListener("input", apply);
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.value = ""; apply(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    box.focus();
+  });
+  apply();
+})();
+</script>
+{%- endmacro %}

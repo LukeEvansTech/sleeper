@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_find.html" as filter_box %}
 {% block title %}Grading{% endblock %}
 {% block main %}
 {% call fkp.page_head("Grading", rows | length, "card", level=1) %}<a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
 {{ fkp.filter_links("/grading", request.query_params, "owner", owners, cur_owner, "All", label="Owner") }}
 {{ fkp.filter_links("/grading", request.query_params, "state", states, cur_state, "All", label="State") }}
 {% set grid = request.query_params.get("view") == "cards" %}
+<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/grading", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
@@ -19,10 +21,10 @@
   {% if sub %}
   {% call fkp.group_row(sub.grader ~ " " ~ (sub.ref or "#" ~ sub.id) ~ " · " ~ sub.status, items | length, "card", colspan=4, id="submission-" ~ sub.id) %}<a class="btn" href="/grading/submissions/{{ sub.id }}">Edit</a>{% endcall %}
   {% else %}
-  {{ fkp.group_row("Not in a submission", items | length, "card", colspan=4, id="submission-none") }}
+  {{ fkp.group_row(no_sub, items | length, "card", colspan=4, id="submission-none") }}
   {% endif %}
   {% for c in items %}
-  <tr id="card-{{ c.id }}">
+  <tr id="card-{{ c.id }}" data-q="{{ find.grading(c, sub) }}">
     <td><div class="item">
       {% if c.art %}{{ fkp.picture('/refs/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
       <div><b><a href="/grading/cards/{{ c.id }}">{{ c.name or c.line }}</a></b>
@@ -37,6 +39,7 @@
   {% endfor %}
 </table></div></div>
 {% endif %}
+{{ filter_box.script(tiles) }}
 <section class="panel">
   {{ fkp.panel_head("Add cards", lead="One card per line, as PSA describes it. The same line twice is two copies; every line is kept, read or not.") }}
   <form class="pad" method="post" action="/grading/cards">

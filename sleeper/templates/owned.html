@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_find.html" as filter_box %}
 {% block title %}Owned{% endblock %}
 {% block main %}
 {{ fkp.page_head("Owned", cards | length, "card", level=1) }}
-{% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: recent PSA 10 sales, else Collectr's market price</p>{% endif %}
+{% if total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: {{ worth_note }}</p>{% endif %}
 {% set grid = request.query_params.get("view") == "cards" %}
+<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/owned", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if not cards %}
 <div class="panel">{{ fkp.empty("No owned cards yet", "Use Owned on a want once the card is yours.", "Open wants", "/wants") }}</div>
@@ -15,18 +17,19 @@
   <thead><tr><th>Card</th><th>Grade</th><th>Since</th><th>Worth</th><th class="r">Actions</th></tr></thead>
   <tbody>
   {% for c in cards %}
-  <tr id="own-{{ c.w._id }}">
+  <tr id="own-{{ c.w._id }}" data-q="{{ find.want(c.w, c.grade) }}">
     <td><div class="item">
       {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}</small></div>
     </div></td>
     <td data-label="Grade">{{ c.grade }}</td>
     <td data-label="Since">{{ fkp.day(c.owned_on) }}</td>
-    <td data-label="Worth">{% if not c.value %}<span class="muted">No price yet</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</td>
+    <td data-label="Worth">{% if not c.value %}<span class="muted">{{ no_price }}</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</td>
     <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
   </tr>
   {% endfor %}
   </tbody>
 </table></div></div>
 {% endif %}
+{{ filter_box.script(tiles) }}
 {% endblock %}

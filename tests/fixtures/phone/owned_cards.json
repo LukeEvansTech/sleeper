@@ -1,0 +1,49 @@
+{
+  "total": 2,
+  "worth": 560.0,
+  "worth_note": "recent PSA 10 sales, else Collectr's market price",
+  "no_price_text": "No price yet",
+  "cards": [
+    {
+      "want_id": 1,
+      "name": "Quillfern Lantern Moth",
+      "set": "FIN",
+      "cards": "",
+      "grade": "PSA 10",
+      "copies": 1,
+      "owned_on": "2026-12-01",
+      "image": "",
+      "franchise": "Final Fantasy",
+      "value": {
+        "usd": 320.0,
+        "source": "sold",
+        "sales": 3,
+        "as_of": "2026-11-03",
+        "note": "median of 3 sales"
+      }
+    },
+    {
+      "want_id": 2,
+      "name": "Brassle the Tin Heron",
+      "set": "ZZX",
+      "cards": "",
+      "grade": "BGS 9.5 x2",
+      "copies": 2,
+      "owned_on": "2026-12-01",
+      "image": "",
+      "franchise": "Other",
+      "value": {
+        "usd": 120.0,
+        "source": "market",
+        "sales": null,
+        "as_of": "2026-11-30",
+        "note": "Collectr market"
+      }
+    }
+  ],
+  "franchises": ["Final Fantasy", "Other"],
+  "view_labels": {
+    "list": "Table",
+    "cards": "Cards"
+  }
+}

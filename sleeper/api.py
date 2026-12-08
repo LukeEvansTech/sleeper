@@ -14,7 +14,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request
 from fieldkit import api, chart, clients
 
-from . import cards, health, match, owned, photos, trend
+from . import cards, find, grading, grading_web, health, match, owned, photos, trend
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -32,7 +32,7 @@ class Views:
     """What web.py already works out for its pages, handed over so the API reuses it."""
 
     listed: Callable[..., dict]
-    ended: Callable[[], dict]
+    ended: Callable[..., dict]
     deal: Callable[[str, str], dict]
     block: Callable[[str, str], None]
     scored: Callable[[list[dict]], list[dict]]
@@ -178,6 +178,53 @@ def trend_json(p: dict) -> dict[str, Any]:
     return out
 
 
+def owned_json(c: dict) -> dict[str, Any]:
+    """One row of the Owned page. value is one copy's worth: the median of recent PSA 10 sales
+    ("sold") or a price guide's market price ("market"); null shows NO_PRICE."""
+    w, v = c["w"], c["value"]
+    return {
+        "want_id": w["_id"],
+        "name": w["who"],
+        "set": w.get("set", ""),
+        "cards": w.get("cards") or "",
+        "grade": c["grade"],
+        "copies": c["copies"],
+        "owned_on": c.get("owned_on"),
+        "image": f"/refs/{c['art']}" if c["art"] else "",
+        "franchise": cards.franchise(w.get("set", "")),
+        "value": v
+        and {
+            "usd": v["usd"],
+            "source": v["source"],
+            "sales": v.get("n"),
+            "as_of": v.get("last") or None,
+            # the page's words beside the price, before its date
+            "note": f"median of {v['n']} sales" if v["source"] == "sold" else "Collectr market",
+        },
+    }
+
+
+def grading_card_json(c: dict) -> dict[str, Any]:
+    """One card of the Grading page: name is as read, else PSA's line as written (read false)."""
+    return {
+        "id": c["id"],
+        "name": c["name"] or c["line"],
+        "read": bool(c["name"]),
+        "line": c["line"],
+        "game": c["game"],
+        "set": c["set_name"],
+        "number": c["number"],
+        "variant": c["variant"],
+        "grade": c["grade"] or None,
+        "state": c["state"],
+        "state_text": grading.STATE_WORDS.get(c["state"], c["state"]),
+        "owner": c["owner"],
+        "mine": c["owner"] == grading.ME,
+        "image": f"/refs/{c['art']}" if c["art"] else "",
+        "franchise": c["franchise"],
+    }
+
+
 def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     app: FastAPI,
     db: DB,
@@ -248,11 +295,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         buy: str = "",
         sort: str = "",
         max: str = "",  # pylint: disable=redefined-builtin
+        q: str = "",
     ) -> dict:
         """Live listings. show: deals, new (deals first seen in the last day) or all. Sort defaults
-        to newest on the new view and best elsewhere."""
+        to newest on the new view and best elsewhere. q keeps the listings find.matches."""
         got = views.listed(
-            show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max
+            show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q
         )
         since = new_since()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
@@ -341,9 +389,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         return {"blocked": item_id}
 
     @app.get("/api/v1/ended")
-    def ended() -> dict:
+    def ended(q: str = "") -> dict:
         """Deals and alerts whose listing has ended, newest first, with how each finished."""
-        got = views.ended()
+        got = views.ended(q)
         since, mine = new_since(), db.owned()
         return {
             "total": got["total"],
@@ -353,8 +401,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         } | views_json(shown)
 
     @app.get("/api/v1/wants")
-    def wants() -> dict:
-        """Every want with its live listing and deal counts, by set."""
+    def wants(q: str = "") -> dict:
+        """Every want with its live listing and deal counts, by set; q keeps those it matches."""
         counts = {
             r["want_id"]: (r["n"], r["d"] or 0)
             for r in db.all(
@@ -365,6 +413,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         by_set: dict[str, list[dict]] = {}
         owned_now = db.owned()
         for w in db.wants():
+            if not find.matches(q, find.want(w)):
+                continue
             refs = photos.refs_for(w, s.refs_dir)
             kept = [r for r in refs if r.name not in views.skipped(w)] or refs
             n, d = counts.get(w["_id"], (0, 0))
@@ -416,6 +466,56 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             ],
         }
         return views_json(listed) | out
+
+    @app.get("/api/v1/owned")
+    def owned_cards(q: str = "") -> dict:
+        """The Owned page: Luke's cards with grade, day and worth, by set; q keeps those it matches."""
+        got = [
+            c
+            for c in owned.listed(db, s.refs_dir)
+            if find.matches(q, find.want(c["w"], c["grade"]))
+        ]
+        shown = [owned_json(c) for c in got]
+        return {
+            "total": len(shown),
+            "worth": owned.worth_total(got) or None,
+            "worth_note": owned.WORTH_NOTE,
+            "no_price_text": owned.NO_PRICE,
+            "cards": shown,
+        } | views_json(shown)
+
+    @app.get("/api/v1/grading")
+    def grading_cards(owner: str = "", state: str = "", q: str = "") -> dict:
+        """The Grading page: cards in no submission, then each submission, newest first. owner
+        (mine, others) and state (grading, graded, done) as the page's filters; q keeps the cards
+        find.matches, and a submission none of whose cards match is left out."""
+        groups = [
+            (sub, [c for c in items if find.matches(q, find.grading(c, sub))])
+            for sub, items in grading_web.grouped(db, s.refs_dir, owner, state)
+        ]
+        loose = [grading_card_json(c) for c in groups[0][1]]
+        subs = [
+            {
+                "id": sub["id"],
+                "label": grading.label(sub),
+                "grader": sub["grader"],
+                "ref": sub["ref"],
+                "service": sub["service"],
+                "status": sub["status"],
+                "sent_on": sub["sent_on"] or None,
+                "cost": sub["cost"],
+                "cards": [grading_card_json(c) for c in items],
+            }
+            for sub, items in groups[1:]
+            if items or not (q or owner or state)  # as the page drops a group a filter empties
+        ]
+        every = loose + [c for x in subs for c in x["cards"]]
+        return {
+            "total": len(every),
+            "unsubmitted_label": grading_web.NO_SUBMISSION,
+            "unsubmitted": loose,
+            "submissions": subs,
+        } | views_json(every)
 
     @app.get("/api/v1/wants/{want_id}/trend")
     def price_trend(want_id: int, kind: str = "") -> dict:

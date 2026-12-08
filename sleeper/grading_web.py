@@ -52,7 +52,7 @@ def grouped(db: DB, refs_dir: Path, owner: str = "", state: str = "") -> list[tu
         dict(r)
         | {
             "art": card_art(db, refs_dir, r),
-            # the linked want's set, else the franchise PSA's line names
+            # the set of the linked want, else the franchise PSA's line names
             "franchise": cardview.franchise(
                 (db.want(r["want_id"]) or {}).get("set", "") if r["want_id"] else "",
                 f"{r['game']} {r['set_name']}",

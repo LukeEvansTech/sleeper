@@ -41,10 +41,7 @@
       }
     }
   ],
-  "franchises": [
-    "Final Fantasy",
-    "Other"
-  ],
+  "franchises": ["Final Fantasy", "Other"],
   "view_labels": {
     "list": "Table",
     "cards": "Cards"

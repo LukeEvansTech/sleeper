@@ -23,8 +23,20 @@ from fieldkit import design, guard, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
-from . import api, cards, export, find, grading_web, match, owned, photos, summary, sweep, value
-from . import wantform
+from . import (
+    api,
+    cards,
+    export,
+    find,
+    grading_web,
+    match,
+    owned,
+    photos,
+    summary,
+    sweep,
+    value,
+    wantform,
+)
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets
@@ -977,17 +989,4 @@ def form_echo(form: dict, want_id: int | None) -> dict:
     return w
 
 
-FORM_KEYS = {
-    "set",
-    "who",
-    "q",
-    "rawq",
-    "need",
-    "id",
-    "max",
-    "rawmax",
-    "refs",
-    "cards",
-    "notes",
-    "skip",
-}
+FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip".split())

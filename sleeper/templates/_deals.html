@@ -53,7 +53,7 @@
       {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r.img | ebay_img(300), r.want.who, full=r.img | ebay_img(1600), id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}
       {%- elif r.img %}<img class="thumb" loading="lazy" src="{{ r.img | ebay_img(300) }}" alt="">{% endif %}
       <div><b><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.want.who }}</a></b>
-      <small>{{ r.want.set }} · {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}</small></div>
+      <small>{{ r.want.set }} · {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}{% if r | finish %} · {{ r | finish }}{% endif %}</small></div>
     </div></td>
     <td class="r num" data-label="Price">{{ r.v.total | money }}</td>
     {% if ended %}

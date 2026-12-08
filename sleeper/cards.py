@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 from fieldkit import pages
@@ -22,6 +23,8 @@ FRANCHISES = (
     ("Attack on Titan", ("AOT",), ("attack on titan",)),
 )
 OTHER = "Other"
+# Magic set tags: their listings say which finish the copy is.
+MTG_SETS = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC", "SPM", "SLD"}
 VIEW_LABELS = {
     "list": "Table",
     "cards": "Cards",
@@ -35,6 +38,22 @@ def franchise(tag: str, text: str = "") -> str:
         if tag in tags:
             return name
     return next((name for name, _, words in FRANCHISES if any(w in text for w in words)), OTHER)
+
+
+def finish(r: dict) -> str:
+    """A Magic listing's finish as its title states it; "" for other games.
+
+    PSA labels a foil "FOIL" ("BORDERLESS-FOIL"), so a slab title copied from its label without
+    the word is most likely non-foil, but a seller may simply leave it out: that reads as not stated.
+    """
+    if str(r["want"].get("set") or "").upper() not in MTG_SETS:
+        return ""
+    t = str(r.get("title") or "").lower()
+    if re.search(r"non[- ]?foil|\bregular\b", t):
+        return "Non-foil"
+    if "surge" in t:
+        return "Surge foil"
+    return "Foil" if "foil" in t else "Foil not stated"
 
 
 def order(items: Iterable[dict]) -> list[str]:
@@ -64,6 +83,7 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             ),
             "closed": False,
             "franchise": franchise(r["want"].get("set", "")),
+            "caption": finish(r),
             "q": find.listing(r),
         }
         for r in rows

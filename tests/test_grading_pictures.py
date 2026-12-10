@@ -149,7 +149,12 @@ def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(e
     ]
     grading.add_cards(db, "\n".join(lines), grading.ME, None)
     got = [name for _, name in grading.fetch_pictures(db, s.refs_dir, pause=0)]
-    assert got == ["print-pkm-mep-31.png", "", "", "print-pkm-twm-86.png"]  # another card's page, and no set code: neither
+    assert got == [
+        "print-pkm-mep-31.png",
+        "",
+        "",
+        "print-pkm-twm-86.png",
+    ]  # another card's page, and no set code: neither
     assert calls[:3] == [site + "MEP/31", ART + "MEP_031_R_EN_LG.png", site + "30C/149"]
     card = dict(db.one("SELECT * FROM grading_cards ORDER BY id"))
     assert grading.picture(card, s.refs_dir) == "print-pkm-mep-31.png"

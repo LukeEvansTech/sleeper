@@ -8,7 +8,7 @@
     {% if art %}{{ fkp.picture('/refs/' ~ art, c.name or c.line, full='/refs/' ~ art, id='g' ~ c.id) }}{% endif %}
     <div>
       <b>{{ words[c.state] }}{% if c.grade %} · {{ c.grade }}{% endif %}</b>
-      <small>{% if c.name %}{{ c.year }} {{ c.game }}{% if c.set_name %} · {{ c.set_name }}{% endif %} · {{ c.number }}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read: kept as written{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}{% if want %} · <a href="/wants/{{ want._id }}">{{ want.who }}</a>{% endif %}</small>
+      <small>{% if c.name %}{{ c.year }} {{ c.game }}{% if c.set_name %} · {{ c.set_name }}{% endif %}{% if c.number %} · {{ c.number }}{% endif %}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read: kept as written{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}{% if want %} · <a href="/wants/{{ want._id }}">{{ want.who }}</a>{% endif %}</small>
     </div>
   </div>
 </section>

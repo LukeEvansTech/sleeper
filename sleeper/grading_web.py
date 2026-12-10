@@ -20,9 +20,10 @@ DONE = {
     "deleted": "Card deleted.",
     "moved": "Moved to Owned.",
     "submission": "Submission saved.",
+    "tosubmit": "Added to Grading, to submit.",
 }
 OWNERS = (("mine", "Mine"), ("others", "Others"))
-STATES = (("grading", "In grading"), ("graded", "Graded"), ("done", "Done"))
+STATES = (("submit", "To submit"), ("grading", "In grading"), ("graded", "Graded"), ("done", "Done"))
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
 GONE = ("Card not found", "Open Grading", "/grading")
 
@@ -142,6 +143,14 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         )
         grading.fetch_pictures(db, refs_dir)
         return RedirectResponse(f"/grading?added={added}&unread={unread}", status_code=303)
+
+    @app.post("/wants/{want_id}/to-submit")
+    def want_to_submit(want_id: int):
+        want = db.want(want_id)
+        if not want:
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
+        card_id = grading.to_submit(db, want)
+        return RedirectResponse(f"/grading/cards/{card_id}?done=tosubmit", status_code=303)
 
     def card_page(request: Request, card: dict, error: str = "", status: int = 200):
         return _with_status(

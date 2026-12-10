@@ -42,7 +42,7 @@ def test_got_it_moves_a_want_to_owned_and_want_again_brings_it_back(env):
     api = {
         w["id"]: w["owned"] for x in client.get("/api/v1/wants").json()["sets"] for w in x["wants"]
     }
-    assert api == {aerith: "PSA 10", tifa: None}
+    assert api == {tifa: None}  # an owned card is off the phone's Wants too
 
     client.post(f"/wants/{aerith}/want-again")
     assert db.want(aerith)["_enabled"] is True and not db.owned()

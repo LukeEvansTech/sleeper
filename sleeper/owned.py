@@ -134,7 +134,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 "name": c["w"]["who"],
                 "pic": f"/refs/{c['art']}" if c["art"] else "",
                 "closed": False,
-                "franchise": cardview.franchise(c["w"].get("set", "")),
+                "franchise": cardview.of(c["w"]),
                 "q": find.want(c["w"], c["grade"]),
             }
             for c in cards

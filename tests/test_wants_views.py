@@ -47,9 +47,13 @@ def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_o
     assert "Vegito" not in words and "Goku" not in words  # names only in alt and title
     assert '<span class="no-ph">Scar</span>' in page  # no picture: the name, not a blank
     table = client.get("/wants").text
-    order = [table.index(f'id="want-{n}"') for n in (1, 3, 2)]
+    order = [
+        table.index(f'id="want-{n}"') for n in (3, 1, 2)
+    ]  # no card number: by name inside a set
     assert order == sorted(order)
-    order = [page.index(f'id="want-{n}"') for n in (1, 3, 2)]
+    order = [
+        page.index(f'id="want-{n}"') for n in (3, 1, 2)
+    ]  # no card number: by name inside a set
     assert order == sorted(order)
     first, second = "<h2>Dragon Ball Super</h2>", "<h2>Fullmetal Alchemist</h2>"
     assert page.index(first) < page.index('id="want-1"') < page.index(second)

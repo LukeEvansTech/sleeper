@@ -1,10 +1,10 @@
 {
-  "franchises": ["Final Fantasy", "Other"],
+  "franchises": ["Final Fantasy"],
   "view_labels": {
     "list": "Table",
     "cards": "Cards"
   },
-  "total": 2,
+  "total": 1,
   "neverMatches": [],
   "duplicateCards": [],
   "defaults": {
@@ -34,28 +34,6 @@
             "submit_label": "Owned"
           },
           "live": 1,
-          "deals": 0,
-          "ceilings": {
-            "graded": {},
-            "raw": {}
-          }
-        }
-      ]
-    },
-    {
-      "name": "ZZX",
-      "wants": [
-        {
-          "id": 2,
-          "name": "Brassle the Tin Heron",
-          "set": "ZZX",
-          "cards": "",
-          "enabled": false,
-          "owned": "PSA 9",
-          "image": "",
-          "franchise": "Other",
-          "own": null,
-          "live": 0,
           "deals": 0,
           "ceilings": {
             "graded": {},

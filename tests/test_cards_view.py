@@ -157,3 +157,27 @@ def test_the_finish_is_the_caption_under_a_magic_tile():
         "want": {"set": "FIN", "who": "Cloud"},
     }
     assert cards.listing_tiles([row], lambda u, _w: u)[0]["caption"] == "Surge foil"
+
+
+def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():
+    names = [
+        "Snapcaster Mage SLD #808 Secret Lair bonus",
+        "Yojimbo (Solitude) SLD #7004 Secret Lair x Final Fantasy",
+        "Meteorfall SLD #1862 Secret Lair x Final Fantasy",
+        "Zidane FIN #550 Borderless",
+        "Aerith FIN #0519 Borderless",
+        "Tidus FCA #58 Through the Ages",
+    ]
+    wants = [{"set": "SLD" if "SLD" in n else "FIN", "who": n, "_enabled": True} for n in names]
+    wants.append({"set": "FIN", "who": "Paused FIN #1", "_enabled": False})
+    got = [w["who"].split()[0] for w in sorted(wants, key=cards.want_order)]
+    # Final Fantasy before Other; FCA before FIN; 519 before 550; a paused want last
+    assert got == ["Tidus", "Aerith", "Zidane", "Meteorfall", "Yojimbo", "Snapcaster", "Paused"]
+    by_name = [
+        w["who"].split()[0] for w in sorted(wants, key=lambda w: cards.want_order(w, "name"))
+    ]
+    assert by_name == ["Aerith", "Meteorfall", "Snapcaster", "Tidus", "Yojimbo", "Zidane", "Paused"]
+    ua = [{"who": "Levi", "cards": c} for c in ("UE10BT/AOT-1-042_p1 SR", "UE10BT/AOT-1-011_p2 SR")]
+    assert [w["cards"][13:16] for w in sorted(ua, key=cards.want_order)] == ["011", "042"]
+    pkm = [{"set": "PKM", "who": f"Pikachu ex {n}/217 · Ascended Heroes"} for n in (277, 276)]
+    assert [w["who"][11:14] for w in sorted(pkm, key=cards.want_order)] == ["276", "277"]

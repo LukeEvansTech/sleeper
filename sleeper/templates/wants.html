@@ -17,6 +17,7 @@
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/wants", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
+{{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
 {% elif cards %}

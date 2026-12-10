@@ -96,7 +96,7 @@ def listing_json(
             "set": w.get("set", ""),
             "own": owned.own_button(w["_id"], owned_now),
         },
-        "franchise": cards.franchise(w.get("set", "")),
+        "franchise": cards.of(w),
         "star": r.get("star") or "",
         "image": image(r.get("img", ""), 500),
         "price": r["usd"],
@@ -191,7 +191,7 @@ def owned_json(c: dict) -> dict[str, Any]:
         "copies": c["copies"],
         "owned_on": c.get("owned_on"),
         "image": f"/refs/{c['art']}" if c["art"] else "",
-        "franchise": cards.franchise(w.get("set", "")),
+        "franchise": cards.of(w),
         "value": v
         and {
             "usd": v["usd"],
@@ -412,7 +412,10 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         }
         by_set: dict[str, list[dict]] = {}
         owned_now = db.owned()
-        for w in db.wants():
+        # by set and card number; the phone sorts by name itself when asked
+        for w in sorted(
+            owned.unowned(db), key=cards.want_order
+        ):  # a card Luke has is on Owned, as on the web page
             if not find.matches(q, find.want(w)):
                 continue
             refs = photos.refs_for(w, s.refs_dir)
@@ -428,7 +431,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     # the card is Luke's now ("PSA 10"); null while it is still wanted
                     "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
                     "image": f"/refs/{kept[0].name}" if kept else "",
-                    "franchise": cards.franchise(w.get("set", "")),
+                    "franchise": cards.of(w),
                     "own": owned.own_button(w["_id"], owned_now),
                     "live": n,
                     "deals": d,
@@ -460,7 +463,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "sets": [
                 {
                     "name": k,
-                    "wants": sorted(v, key=lambda w: (not w["enabled"], w["name"].lower())),
+                    "wants": v,
                 }
                 for k, v in ((x, by_set[x]) for x in order if x in by_set)
             ],

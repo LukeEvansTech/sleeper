@@ -692,7 +692,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)
-    def wants_page(request: Request, set: str = ""):
+    def wants_page(request: Request, set: str = "", sort: str = ""):
         wants = owned.unowned(db)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
@@ -708,8 +708,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         for w in wants:
             by_set.setdefault(w.get("set", ""), []).append(w)
         # each set's wants that are on come first, then its paused ones
+        by = "name" if sort == "name" else "number"
         groups = [
-            (x, sorted(by_set[x], key=lambda w: not w.get("_enabled"))) for x in sets if x in by_set
+            (x, sorted(by_set[x], key=lambda w: cards.want_order(w, by)))
+            for x in sets
+            if x in by_set
         ]
         thumbs = {}
         for w in wants:
@@ -728,7 +731,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "name": w["who"],
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
-                "franchise": cards.franchise(name),
+                "franchise": cards.of(w),
                 "q": find.want(w),
             }
             for name, items in groups

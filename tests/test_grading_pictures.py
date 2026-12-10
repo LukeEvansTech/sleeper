@@ -128,6 +128,7 @@ def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(e
     pages = {
         "MEP/31": "<title>N&#039;s Zekrom - Mega Promos (MEP) #31</title>"
         f'<img src="{ART}MEP_031_R_EN_LG.png">',
+        "TWM/86": f'<title>Flabébé - Twilight Masquerade (TWM) #86</title><img src="{ART}f_LG.png">',
         "30C/149": f'<title>Pikachu ex - 30th Celebration (30C) #149</title><img src="{ART}x_LG.png">',
     }
 
@@ -144,10 +145,11 @@ def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(e
         "2026 Pokemon Mep EN-Me Black Star Promo 031 N's Zekrom Ascended Heroes Elite Trainer Box",
         "2026 Pokemon 30C EN-30th Celebration Classic Collection 149 Lugia",
         POKE,
+        "2024 Pokemon Twm EN-Twilight Masquerade 086 Flabebe",
     ]
     grading.add_cards(db, "\n".join(lines), grading.ME, None)
     got = [name for _, name in grading.fetch_pictures(db, s.refs_dir, pause=0)]
-    assert got == ["print-pkm-mep-31.png", "", ""]  # another card's page, and no set code: neither
-    assert calls == [site + "MEP/31", ART + "MEP_031_R_EN_LG.png", site + "30C/149"]
+    assert got == ["print-pkm-mep-31.png", "", "", "print-pkm-twm-86.png"]  # another card's page, and no set code: neither
+    assert calls[:3] == [site + "MEP/31", ART + "MEP_031_R_EN_LG.png", site + "30C/149"]
     card = dict(db.one("SELECT * FROM grading_cards ORDER BY id"))
     assert grading.picture(card, s.refs_dir) == "print-pkm-mep-31.png"

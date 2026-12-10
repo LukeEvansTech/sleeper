@@ -12,6 +12,7 @@ import html
 import json
 import logging
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -179,6 +180,11 @@ def pokemon_file(set_code: str, number: str) -> str:
     return f"print-pkm-{set_code.lower()}-{number}.png"
 
 
+def _plain(text: str) -> str:
+    """Accents off: PSA writes FLABEBE where the card says Flabébé."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+
 def fetch_pokemon(set_code: str, number: str, name: str, refs_dir: Path) -> str:
     """The art of one English Pokemon card saved in refs_dir; its file name, or "" when the card
     is not found, is another card or has no image. A file already kept is not fetched."""
@@ -194,8 +200,8 @@ def fetch_pokemon(set_code: str, number: str, name: str, refs_dir: Path) -> str:
     title = re.search(r"<title>(.+?) - ", page)
     art = re.search(r"https://[^\s\"']+_LG\.png", page)
     # PSA's name runs on into the rarity or the product: "Pikachu EX Special Illustration Rare"
-    said = _face(html.unescape(title.group(1))) if title else ""
-    if not said or not art or not _face(name).startswith(said):
+    said = _face(_plain(html.unescape(title.group(1)))) if title else ""
+    if not said or not art or not _face(_plain(name)).startswith(said):
         return ""
     refs_dir.mkdir(parents=True, exist_ok=True)
     return f.name if _save(art.group(0), f) else ""

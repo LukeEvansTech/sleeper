@@ -120,3 +120,34 @@ def test_the_pictures_command_names_what_it_could_not_find(env, capsys):
     out = capsys.readouterr().out
     assert "card 2 Cloud Strife: no picture found" in out and "fetched 1 of 2" in out
     assert (s.refs_dir / "print-fic-213.jpg").exists()
+
+
+def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(env, monkeypatch):
+    s, db, calls = env
+    site = "https://limitlesstcg.com/cards/"
+    pages = {
+        "MEP/31": "<title>N&#039;s Zekrom - Mega Promos (MEP) #31</title>"
+        f'<img src="{ART}MEP_031_R_EN_LG.png">',
+        "30C/149": f'<title>Pikachu ex - 30th Celebration (30C) #149</title><img src="{ART}x_LG.png">',
+    }
+
+    def fake(url):
+        calls.append(url)
+        if url.startswith(ART):
+            return JPG
+        if url.removeprefix(site) not in pages:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return pages[url.removeprefix(site)].encode()
+
+    monkeypatch.setattr(photos, "_get", fake)
+    lines = [
+        "2026 Pokemon Mep EN-Me Black Star Promo 031 N's Zekrom Ascended Heroes Elite Trainer Box",
+        "2026 Pokemon 30C EN-30th Celebration Classic Collection 149 Lugia",
+        POKE,
+    ]
+    grading.add_cards(db, "\n".join(lines), grading.ME, None)
+    got = [name for _, name in grading.fetch_pictures(db, s.refs_dir, pause=0)]
+    assert got == ["print-pkm-mep-31.png", "", ""]  # another card's page, and no set code: neither
+    assert calls == [site + "MEP/31", ART + "MEP_031_R_EN_LG.png", site + "30C/149"]
+    card = dict(db.one("SELECT * FROM grading_cards ORDER BY id"))
+    assert grading.picture(card, s.refs_dir) == "print-pkm-mep-31.png"

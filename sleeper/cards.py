@@ -56,12 +56,15 @@ def want_order(w: dict, by: str = "number") -> tuple:
     name = who.lower()
     if by == "name":
         return (not w.get("_enabled"), name)
-    m = MTG_NUMBER.search(who) or re.search(r"(\d+)\s*/", who)  # "FIN #0364", "276/217"
-    listed = sorted(card_numbers(str(w.get("cards") or "")) or ([] if m else card_numbers(who)))
-    m = None if listed else m or re.search(r"-(\d+)", who)  # "BT7-115"
+    cards = str(w.get("cards") or "")
+    # the number the name states ("FIN #0364", "276/217"), else the first one listed or named
+    m = MTG_NUMBER.search(who) or re.search(r"(\d+)\s*/", who)
+    listed = [] if m else sorted(card_numbers(cards) or card_numbers(who))
+    m = m or re.search(r"(\d+)", cards) or re.search(r"-(\d+)", who)  # "58", "BT7-115"
     number = listed[0] if listed else m.group(1) if m else "~"
     number = number.zfill(6) if number.isdigit() else number  # "AP11" follows the numbers
     fr, code = of(w), print_set(w)
+    code = (w.get("set") or "") if code.isdigit() else code  # "277/217" is no print code
     # a name's "· Ascended Heroes" is a sub-set only where no print code names one
     sub_set = who.partition(" · ")[2].lower() if code == (w.get("set") or "") else ""
     return (not w.get("_enabled"), fr == OTHER, fr, code, sub_set, number, name)

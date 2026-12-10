@@ -192,5 +192,11 @@ def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():
     assert numbers(mixed) == ["000519", "000550"]  # a number from either box compares alike
     in_name = [{"set": "EVA", "who": "Asuka EVA-1-082"}, {"set": "EVA", "who": "Rei EVA-1-005"}]
     assert numbers(in_name) == ["000005", "000082"]
-    pkm[0]["cards"] = "277"
+    pkm[0]["cards"] = "277/217"
     assert numbers(pkm) == ["000276", "000277"]  # the sub-set holds with Card numbers filled in
+    loose = [
+        {"who": "Odin", "cards": "7004"},
+        {"who": "Ramuh", "cards": "58"},
+        {"who": "Ixion #100"},
+    ]
+    assert numbers(loose) == ["000058", "000100", "007004"]  # any length, not only three digits

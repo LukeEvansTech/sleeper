@@ -56,16 +56,15 @@ def want_order(w: dict, by: str = "number") -> tuple:
     name = who.lower()
     if by == "name":
         return (not w.get("_enabled"), name)
-    listed = sorted(card_numbers(str(w.get("cards") or "")))
-    m = (
-        MTG_NUMBER.search(who)  # "FIN #0364"
-        or re.search(r"(\d+)\s*/", who)  # "276/217"
-        or re.search(r"-(\d+)", who)  # "BT7-115"
-    )
-    number = listed[0] if listed else f"{int(m.group(1)):06d}" if m else "~"
-    fr = of(w)
-    sub_set = "" if listed else who.partition(" · ")[2].lower()
-    return (not w.get("_enabled"), fr == OTHER, fr, print_set(w), sub_set, number, name)
+    m = MTG_NUMBER.search(who) or re.search(r"(\d+)\s*/", who)  # "FIN #0364", "276/217"
+    listed = sorted(card_numbers(str(w.get("cards") or "")) or ([] if m else card_numbers(who)))
+    m = None if listed else m or re.search(r"-(\d+)", who)  # "BT7-115"
+    number = listed[0] if listed else m.group(1) if m else "~"
+    number = number.zfill(6) if number.isdigit() else number  # "AP11" follows the numbers
+    fr, code = of(w), print_set(w)
+    # a name's "· Ascended Heroes" is a sub-set only where no print code names one
+    sub_set = who.partition(" · ")[2].lower() if code == (w.get("set") or "") else ""
+    return (not w.get("_enabled"), fr == OTHER, fr, code, sub_set, number, name)
 
 
 def finish(r: dict) -> str:

@@ -181,3 +181,16 @@ def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():
     assert [w["cards"][13:16] for w in sorted(ua, key=cards.want_order)] == ["011", "042"]
     pkm = [{"set": "PKM", "who": f"Pikachu ex {n}/217 · Ascended Heroes"} for n in (277, 276)]
     assert [w["who"][11:14] for w in sorted(pkm, key=cards.want_order)] == ["276", "277"]
+
+    def numbers(wants):
+        return [cards.want_order(w)[5] for w in sorted(wants, key=cards.want_order)]
+
+    mixed = [
+        {"set": "FIN", "who": "Zidane FIN #550"},
+        {"set": "FIN", "who": "Aerith FIN", "cards": "519"},
+    ]
+    assert numbers(mixed) == ["000519", "000550"]  # a number from either box compares alike
+    in_name = [{"set": "EVA", "who": "Asuka EVA-1-082"}, {"set": "EVA", "who": "Rei EVA-1-005"}]
+    assert numbers(in_name) == ["000005", "000082"]
+    pkm[0]["cards"] = "277"
+    assert numbers(pkm) == ["000276", "000277"]  # the sub-set holds with Card numbers filled in

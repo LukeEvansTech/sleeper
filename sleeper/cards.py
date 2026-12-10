@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from fieldkit import pages
 
 from . import find
+from .export import MTG_NUMBER, print_set
+from .match import card_numbers
 
 # A franchise, the set tags wants use for it, and words naming it in a grader's description.
 FRANCHISES = (
@@ -38,6 +40,35 @@ def franchise(tag: str, text: str = "") -> str:
         if tag in tags:
             return name
     return next((name for name, _, words in FRANCHISES if any(w in text for w in words)), OTHER)
+
+
+def of(w: dict) -> str:
+    """The franchise of a want: its set tag, else its name ("... Secret Lair x Final Fantasy")."""
+    return franchise(w.get("set", ""), w.get("who", ""))
+
+
+def want_order(w: dict, by: str = "number") -> tuple:
+    """Sort key for the wants of one set: those switched on first, then by card number or by name.
+
+    By number, a mixed set (SLD) keeps each franchise together, Other last; then the print set
+    (FIN, FIC, FCA), a named sub-set ("276/217 · Ascended Heroes") and the collector number."""
+    who = str(w.get("who") or "")
+    name = who.lower()
+    if by == "name":
+        return (not w.get("_enabled"), name)
+    cards = str(w.get("cards") or "")
+    # the number the name states ("FIN #0364", "276/217"), else the first one listed or named
+    fraction = re.compile(r"(\d+)\s*/\s*\d")
+    m = MTG_NUMBER.search(who) or fraction.search(who) or fraction.search(cards)
+    listed = [] if m else sorted(card_numbers(cards) or card_numbers(who))
+    m = m or re.search(r"(\d+)", cards) or re.search(r"-(\d+)", who)  # "58", "BT7-115"
+    number = listed[0] if listed else m.group(1) if m else "~"
+    number = number.zfill(6) if number.isdigit() else number  # "AP11" follows the numbers
+    fr, code = of(w), print_set(w)
+    code = (w.get("set") or "") if code.isdigit() else code  # "277/217" is no print code
+    # a name's "· Ascended Heroes" is a sub-set only where no print code names one
+    sub_set = who.partition(" · ")[2].lower() if code == (w.get("set") or "") else ""
+    return (not w.get("_enabled"), fr == OTHER, fr, code, sub_set, number, name)
 
 
 def finish(r: dict) -> str:
@@ -82,7 +113,7 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
                 else ""
             ),
             "closed": False,
-            "franchise": franchise(r["want"].get("set", "")),
+            "franchise": of(r["want"]),
             "caption": finish(r),
             "q": find.listing(r),
         }

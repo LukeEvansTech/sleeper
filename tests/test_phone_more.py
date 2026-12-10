@@ -104,9 +104,8 @@ def test_wants_carry_franchise_and_own_and_match_fixture(env):
     assert got == fixture("wants.json")
     moth = got["sets"][0]["wants"][0]
     assert moth["own"] == owned.OWN and moth["franchise"] == "Final Fantasy"
-    heron = got["sets"][1]["wants"][0]
-    assert heron["own"] is None and heron["franchise"] == cards.OTHER  # owned: Want again instead
-    assert got["franchises"] == ["Final Fantasy", "Other"]
+    assert [x["name"] for x in got["sets"]] == ["FIN"]  # the owned heron is on Owned, not here
+    assert got["franchises"] == ["Final Fantasy"]
 
 
 def test_listings_carry_franchise_and_the_list_order(env):

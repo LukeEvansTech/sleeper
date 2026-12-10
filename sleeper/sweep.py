@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import health, match, outcomes, phones, photos, slab, value
+from . import health, match, outcomes, phones, photos, slab, tcgplayer, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -128,6 +128,7 @@ def collect(
                     "deal": int(cap is not None and usd + (ship or 0) <= cap),
                 }
             )
+    found += tcgplayer.collect(w, blocked, defaults, cache, ok, failed)
     return found, sold, ok, failed
 
 
@@ -222,8 +223,9 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                 {**f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
-            c.execute(
-                "UPDATE listings SET active = 0 WHERE want_id = ? AND kind = ? AND last_run != ?",
+            c.execute(  # a TCGplayer read ('tcg') retires its own raw rows, an eBay search its own
+                "UPDATE listings SET active = 0 WHERE want_id = ?1 AND last_run != ?3 AND kind = "
+                "CASE ?2 WHEN 'tcg' THEN 'raw' ELSE ?2 END AND (item_id LIKE 'tcg%') = (?2 = 'tcg')",
                 (want_id, kind, run_id),
             )
 
@@ -233,10 +235,12 @@ def retire_unsearched(db: DB, w: dict) -> None:
     kinds = sorted({k for k, _ in match.searches(w)})
     marks = ",".join("?" * len(kinds)) or "''"
     db.run(
-        f"UPDATE listings SET active = 0 WHERE want_id = ? AND kind NOT IN ({marks})",  # nosec B608
+        "UPDATE listings SET active = 0 WHERE want_id = ? AND item_id NOT LIKE 'tcg%' "  # nosec B608
+        f"AND kind NOT IN ({marks})",
         w["_id"],
         *kinds,
     )
+    tcgplayer.retire(db, w)
 
 
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
@@ -372,8 +376,8 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
         return 0
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
-        "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
-        "WHERE kind = 'raw' AND active = 1 AND deal = 1 AND last_run = ?",
+        "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings WHERE kind = 'raw' "
+        "AND active = 1 AND deal = 1 AND last_run = ? AND item_id NOT LIKE 'tcg%'",  # no photo
         run_id,
     )
     langs = {w["_id"]: w.get("lang") for w in db.wants()}
@@ -705,6 +709,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
                 v.advice,
                 r["time_left"] and f"auction {r['bids']} {r['time_left']}",
                 tag,
+                r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
             ]
             if x
         )

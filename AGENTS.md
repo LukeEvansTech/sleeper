@@ -24,3 +24,9 @@ holds what the code does not say.
   listings get marked inactive.
 - **Do not add evasion of eBay's bot checks** (stealth patches, captcha solving). A blocked load is
   retried as is; sold prices come from a signed-in browser through `/api/sold`.
+- **TCGplayer is read with a browser's User-Agent, and nothing more** (owner's decision,
+  2026-12-10): its listings feed answers 403 to any other client. `tcgplayer.py` sends that one
+  header; no cookies, proxies, stealth patches or captcha solving. Like an eBay search,
+  `listings` returns `None` when every try failed and `[]` only for a product with nothing listed.
+- **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
+  TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.

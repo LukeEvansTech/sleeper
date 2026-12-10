@@ -100,6 +100,7 @@ def candidates(db: DB, now: dt.datetime, limit: int = MAX_CHECKS) -> list[dict]:
         """SELECT l.item_id, l.kind, l.want_id, l.star, l.title, l.obo, l.auction, l.art, l.slab, o.checked_at
            FROM listings l LEFT JOIN outcomes o ON o.item_id = l.item_id
            WHERE (l.active = 0 OR (l.auction = 1 AND l.ends IS NOT NULL AND l.ends < ?))
+             AND l.item_id NOT LIKE 'tcg%'  -- a TCGplayer listing: eBay has no record of it
              AND (o.item_id IS NULL
                   OR (o.status NOT IN ('sold', 'unsold') AND o.checked_at < ? AND o.first_checked_at > ?))
            ORDER BY o.checked_at IS NOT NULL, o.checked_at, l.item_id""",

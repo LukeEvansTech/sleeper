@@ -14,6 +14,7 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     nostar    raw listings with no star marker still count
     needstar  PSA listings must carry a star marker
     refs      official-art filenames for the photo check
+    tcgplayer TCGplayer product id: its listings are read as raw copies, against the raw ceiling
     cards     free-text card numbers ("011, 012 (1★, 2★)") used to find Union Arena refs
     pop       {"term": ..., "row": regex} picks this card's PSA pop rows
     lang      "japanese" or "chinese": a print in that language, so titles and sellers naming it
@@ -187,6 +188,13 @@ def searches(w: dict) -> list[tuple[str, str]]:
     if w.get("raw", True):
         out.append(("raw", f"union arena {ua['raw']} {name} -psa -bgs -cgc -tag"))
     return out
+
+
+def tcg_product(w: dict) -> int | None:
+    """The TCGplayer product whose listings count as raw copies of this want, unless raw is off.
+    The feed is read for English copies only, so a want in another language reads nothing."""
+    on = w.get("tcgplayer") and w.get("raw", True) and not w.get("lang")
+    return int(w["tcgplayer"]) if on else None
 
 
 def caution(w: dict, kind: str) -> str:

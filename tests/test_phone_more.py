@@ -173,7 +173,9 @@ def test_a_deal_carries_the_owned_button_of_its_want(env):
         c.execute("UPDATE listings SET first_seen = ?, last_seen = ?", (SEEN, SEEN))
     db.mark_owned(2, "PSA 9")
     deals = client.get("/api/v1/deals?show=all").json()["deals"]
-    assert {d["want"]["id"]: d["want"]["own"] for d in deals} == {1: owned.OWN, 2: None}
+    # the listing of the owned want left the live list; its page offers no Owned button
+    assert {d["want"]["id"]: d["want"]["own"] for d in deals} == {1: owned.OWN}
+    assert client.get("/api/v1/deals/l2/psa").json()["want"]["own"] is None
     one = client.get("/api/v1/deals/l1/psa").json()
     assert one["want"]["own"] == owned.OWN
     assert {o["want"]["id"]: o["want"]["own"] for o in one["others"]} in ({}, {1: owned.OWN})

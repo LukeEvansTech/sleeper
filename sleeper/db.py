@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS grading_cards (
     declared REAL,
     grade TEXT NOT NULL DEFAULT '',
     cert TEXT NOT NULL DEFAULT '',
-    state TEXT NOT NULL DEFAULT 'in grading',  -- in grading | graded | moved | returned
+    state TEXT NOT NULL DEFAULT 'in grading',  -- to submit | in grading | graded | moved | returned
     created TEXT NOT NULL DEFAULT (datetime('now')),
     updated TEXT NOT NULL DEFAULT (datetime('now')),
     version INTEGER NOT NULL DEFAULT 1

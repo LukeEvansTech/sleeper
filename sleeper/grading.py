@@ -48,7 +48,9 @@ STATE_WORDS = {
 # The page's filters: which states each choice shows.
 STATE_FILTER = {
     "submit": (TO_SUBMIT,),
-    "grading": (IN_GRADING,), "graded": (GRADED,), "done": (MOVED, RETURNED),
+    "grading": (IN_GRADING,),
+    "graded": (GRADED,),
+    "done": (MOVED, RETURNED),
 }
 
 GAMES = ("Magic the Gathering", "Pokemon", "One Piece")
@@ -200,7 +202,7 @@ def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple
 
 
 def to_submit(db: DB, want: dict) -> int:
-    """Add a copy of a want's card that Luke has and means to send for grading; the new card's id."""
+    """Add a copy Luke has of the card a want names, to send for grading; the new card's id."""
     return db.run(
         "INSERT INTO grading_cards (owner, line, game, name, want_id, state) VALUES (?, ?, ?, ?, ?, ?)",
         ME,

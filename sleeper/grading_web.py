@@ -23,7 +23,12 @@ DONE = {
     "tosubmit": "Added to Grading, to submit.",
 }
 OWNERS = (("mine", "Mine"), ("others", "Others"))
-STATES = (("submit", "To submit"), ("grading", "In grading"), ("graded", "Graded"), ("done", "Done"))
+STATES = (
+    ("submit", "To submit"),
+    ("grading", "In grading"),
+    ("graded", "Graded"),
+    ("done", "Done"),
+)
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
 GONE = ("Card not found", "Open Grading", "/grading")
 

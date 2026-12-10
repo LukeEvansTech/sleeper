@@ -238,7 +238,9 @@ def test_a_want_marked_to_submit_is_on_grading_until_it_joins_a_submission(env):
     client.post(f"/grading/cards/{c['id']}", data=form)
     assert db.one("SELECT state FROM grading_cards")["state"] == "to submit"
     sub = grading.save_submission(db, {"ref": "90000009"}, None, None)
-    client.post(f"/grading/cards/{c['id']}", data=form | {"version": "2", "submission_id": str(sub)})
+    client.post(
+        f"/grading/cards/{c['id']}", data=form | {"version": "2", "submission_id": str(sub)}
+    )
     assert db.one("SELECT state FROM grading_cards")["state"] == "in grading"
     assert client.post("/wants/999/to-submit").status_code == 404
 

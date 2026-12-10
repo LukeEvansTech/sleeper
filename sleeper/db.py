@@ -163,6 +163,14 @@ DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}
 GEM_RATES = {"FMA": 0.77, "EVA": 0.89, "CSM": 0.82, "AOT": 0.77}
 
 
+# A paused or owned want is not swept, so nothing else would ever retire its listings: they would
+# stay live, and its deals stay on the Deals page, as of the last sweep before the pause.
+RETIRE_PAUSED = (
+    "UPDATE listings SET active = 0 WHERE active = 1 "
+    "AND want_id IN (SELECT id FROM wants WHERE enabled = 0)"
+)
+
+
 def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the listing's own currency (API searches only), 2026-11-06
@@ -172,6 +180,7 @@ def migrate(c: sqlite3.Connection) -> None:
     # an owned card's market price per copy from a price guide (Collectr), and its date, 2026-12-03
     fkdb.add_column(c, "owned", "market_usd", "REAL")
     fkdb.add_column(c, "owned", "market_on", "TEXT")
+    c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
 
 
 class DB(fkdb.DB):
@@ -223,6 +232,7 @@ class DB(fkdb.DB):
             int(enabled),
             want_id,
         )
+        self.run(RETIRE_PAUSED)
         return want_id
 
     # --- owned ---
@@ -247,6 +257,7 @@ class DB(fkdb.DB):
             (want_id, grade),
         )
         c.execute("UPDATE wants SET enabled = 0 WHERE id = ?", (want_id,))
+        c.execute(RETIRE_PAUSED)
 
     def set_market(self, want_id: int, usd: float, as_of: str) -> bool:
         """Store a price guide's market price per copy for an owned card; False if it is not owned."""

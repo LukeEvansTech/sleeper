@@ -38,6 +38,15 @@ def test_tiles_say_auction_or_buy_it_now_and_auctions_link_to_gixen(env):
     assert "autosnipe.php?itemid=111" in client.get("/deal/111/psa").text
 
 
+def test_dismiss_blocks_a_listing_for_good_and_goes_back_to_the_list(env):
+    s, db, client = env
+    assert 'target="_blank" rel="noopener">Open on eBay' in client.get("/deal/333/psa").text
+    gone = client.post("/deal/333/psa/block", data={"reason": "dismissed"}, follow_redirects=False)
+    assert gone.headers["location"] == "/" and "333" in db.blocked()
+    sweep.run(db, s, browser=lambda: FakeBrowser([ROW]))  # still listed on eBay, still gone here
+    assert "/deal/333/" not in client.get("/?show=all").text
+
+
 def test_the_gixen_bid_is_the_max_bid_and_never_zero_or_infinite():
     class V:
         def __init__(self, snipe):

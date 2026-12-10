@@ -10,8 +10,9 @@
 {% if r.v.market %}<p>{{ market(r.v, true) }}.</p>
 {% else %}<p class="muted">No {{ 'PSA 10' if r.kind == 'psa' else 'raw' }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %} sales of this card in the last 90 days to set this price against.</p>{% endif %}
 <div class="row">
-  <a class="btn primary" href="{{ listing_url(r.item_id, w) }}">Open on {{ 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
+  <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
+  <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block"><button class="btn" name="reason" value="dismissed">Dismiss</button></form>
   {% if r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
 </div>
 {% if not r.active and not r.outcome %}{{ fkp.status_line([("warn", "This listing was not in the latest search: it may have sold or ended.")]) }}{% endif %}

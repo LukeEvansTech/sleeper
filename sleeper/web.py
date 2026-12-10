@@ -632,9 +632,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         db.run("UPDATE listings SET active = 0 WHERE item_id = ?", item_id)
 
     @app.post("/deal/{item_id}/{kind}/block")
-    def block(item_id: str, kind: str, reason: str = Form("not wanted")):
+    def block(item_id: str, reason: str = Form("not wanted")):
         block_listing(item_id, reason)
-        return RedirectResponse(f"/deal/{item_id}/{kind}", status_code=303)
+        return RedirectResponse("/", status_code=303)  # gone from the list it came from
 
     @app.get("/run/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: int):

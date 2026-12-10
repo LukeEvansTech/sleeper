@@ -8,9 +8,11 @@ cannot judge print quality, so a match means "same art", not "authentic".
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -169,6 +171,40 @@ def fetch_printing(set_code: str, number: str, name: str, refs_dir: Path) -> str
         return ""
     refs_dir.mkdir(parents=True, exist_ok=True)
     return f.name if _save(url, f) else ""
+
+
+PKM_SITE = "https://limitlesstcg.com/cards"  # one English Pokemon card by set code and number
+
+
+def pokemon_file(set_code: str, number: str) -> str:
+    return f"print-pkm-{set_code.lower()}-{number}.png"
+
+
+def _plain(text: str) -> str:
+    """Accents off: PSA writes FLABEBE where the card says Flabébé."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+
+def fetch_pokemon(set_code: str, number: str, name: str, refs_dir: Path) -> str:
+    """The art of one English Pokemon card saved in refs_dir; its file name, or "" when the card
+    is not found, is another card or has no image. A file already kept is not fetched."""
+    f = refs_dir / pokemon_file(set_code, number)
+    if f.is_file() and long_side(f) > 0:
+        return f.name
+    try:
+        page = _get(f"{PKM_SITE}/{set_code}/{number}").decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return ""
+        raise
+    title = re.search(r"<title>(.+?) - ", page)
+    art = re.search(r"https://[^\s\"']+_LG\.png", page)
+    # PSA's name runs on into the rarity or the product: "Pikachu EX Special Illustration Rare"
+    said = _face(_plain(html.unescape(title.group(1)))) if title else ""
+    if not said or not art or not _face(_plain(name)).startswith(said):
+        return ""
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    return f.name if _save(art.group(0), f) else ""
 
 
 def _get(url: str) -> bytes:

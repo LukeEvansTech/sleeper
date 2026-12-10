@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import math
 import re
@@ -708,12 +709,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         for w in wants:
             by_set.setdefault(w.get("set", ""), []).append(w)
         # each set's wants that are on come first, then its paused ones
-        by = "name" if sort == "name" else "number"
-        groups = [
-            (x, sorted(by_set[x], key=lambda w: cards.want_order(w, by)))
-            for x in sets
-            if x in by_set
-        ]
+        key = functools.partial(cards.want_order, by=sort)
+        groups = [(x, sorted(by_set[x], key=key)) for x in sets if x in by_set]
         thumbs = {}
         for w in wants:
             refs = photos.refs_for(w, s.refs_dir)

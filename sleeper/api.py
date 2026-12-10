@@ -14,7 +14,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request
 from fieldkit import api, chart, clients
 
-from . import cards, find, grading, grading_web, health, match, owned, photos, trend
+from . import cards, find, grading, grading_web, health, match, owned, photos, tcgplayer, trend
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -127,7 +127,7 @@ def listing_json(
         "last_seen": stamp(r.get("last_seen")),
         "new": str(r.get("first_seen") or "") >= since,
         "active": bool(r.get("active")),
-        "ebay_url": f"https://www.ebay.com/itm/{r['item_id']}",
+        "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone's buy link, either shop
         "gixen_url": (
             gixen(r["item_id"], r.get("gixen_bid")) if r.get("auction") and live else None
         ),

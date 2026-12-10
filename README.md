@@ -57,6 +57,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   the eBay developer console), searches and listing photos go through the Browse API; without
   them, through headless Chromium. The Browse API query has no `-word` exclusion, so excluded words are
   matched against titles instead, and it has no sold search.
+- **TCGplayer**: a want whose extra JSON carries `"tcgplayer": <product id>` also has that
+  product's listings read each sweep (English, shipping to the US, the cheapest 50). They count as
+  raw copies against the flat raw ceiling of the want (`raw_max`), with no photo to check, and the deal
+  page opens the product on TCGplayer.
 - **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so sold prices are posted
   to `POST /api/sold` by a signed-in browser elsewhere.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal

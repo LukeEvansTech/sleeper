@@ -299,3 +299,12 @@ def test_ready_to_ship_is_not_a_psa_10_prospect():
     assert match.keep(w, "psa", "Hoopa 155/XY-P GEM MINT PSA 10 READY TO SHIP", "")
     assert match.keep(w, "psa", "Hoopa 155/XY-P GEM MINT PSA 10 READY FOR DISPATCH", "")
     assert match.keep(w, "psa", "Hoopa 155/XY-P PSA 10 Contenders promo", "")
+
+
+def test_a_slab_titled_psa10_is_not_a_raw_copy():
+    w = {"set": "FIN", "who": "Seifer", "q": "seifer psa 10", "id": "seifer", "nostar": True}
+    slab = "2025 MTG FINAL FANTASY 0534 SEIFER ALMASY BORDERLESS SURGE FOIL PSA10"
+    assert match.why_dropped(w, "raw", slab, slab) == "graded"
+    assert match.why_dropped(w, "psa", slab, slab) is None
+    loose = "Seifer Almasy (Borderless) (Surge Foil) [FIN - 534]"
+    assert match.why_dropped(w, "raw", loose, loose) is None

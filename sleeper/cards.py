@@ -58,7 +58,8 @@ def want_order(w: dict, by: str = "number") -> tuple:
         return (not w.get("_enabled"), name)
     cards = str(w.get("cards") or "")
     # the number the name states ("FIN #0364", "276/217"), else the first one listed or named
-    m = MTG_NUMBER.search(who) or re.search(r"(\d+)\s*/", who)
+    fraction = re.compile(r"(\d+)\s*/\s*\d")
+    m = MTG_NUMBER.search(who) or fraction.search(who) or fraction.search(cards)
     listed = [] if m else sorted(card_numbers(cards) or card_numbers(who))
     m = m or re.search(r"(\d+)", cards) or re.search(r"-(\d+)", who)  # "58", "BT7-115"
     number = listed[0] if listed else m.group(1) if m else "~"

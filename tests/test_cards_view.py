@@ -200,3 +200,5 @@ def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():
         {"who": "Ixion #100"},
     ]
     assert numbers(loose) == ["000058", "000100", "007004"]  # any length, not only three digits
+    typed = [{"set": "PKM", "who": "Eevee", "cards": c} for c in ("277/217", "58/217")]
+    assert numbers(typed) == ["000058", "000277"]  # the numerator, not the set's size

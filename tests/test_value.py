@@ -175,6 +175,15 @@ def test_running_auction_that_usually_sells_within_the_ceiling_is_a_snipe_deal()
     assert not gone.is_deal
 
 
+def test_an_auction_over_the_ceiling_at_its_median_is_a_snipe_when_the_bid_reaches_a_past_sale():
+    cmp = value.comps(sold("psa", "2", 180, 300, 350), TODAY)
+    v = value.assess(auction(17, ship=0, cap=290), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert v.is_deal and v.snipeable and v.snipe == 275.98  # 0.92 x 300 = 276, above the $180 low
+    # a ceiling under every recent sale still holds it
+    low = value.assess(auction(17, ship=0, cap=150), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert not low.is_deal
+
+
 def test_a_raw_auction_worth_grading_keeps_the_grading_limit():
     cmp = value.comps(sold("raw", "2", 80) + sold("psa", "2", 1000), TODAY)
     v = value.assess(

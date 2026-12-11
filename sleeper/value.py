@@ -409,6 +409,10 @@ def assess(
 
     # A running auction is a deal when its likely finish is within the ceiling and a max bid is
     # still possible: a snipe at that bid wins it under the market or loses it for nothing.
+    # Over the ceiling at the likely finish, but the max bid reaches the lowest recent sale: it
+    # has sold that low before, so the snipe is worth placing.
+    if held and same and limit is not None and limit >= same.low:
+        held = False
     snipeable = running and same is not None and snipe is not None and not held
 
     star_txt = f"{star}★ " if star != "-" else ""

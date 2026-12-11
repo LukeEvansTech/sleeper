@@ -381,7 +381,9 @@ def assess(
         anchors = [x for x in anchors if math.isfinite(x[0])]
         if anchors:
             low, why = min(anchors)
-            capped = cap is not None and low == cap
+            capped = bool(cap) and all(
+                cap < x for x, y in anchors if not y.startswith("your ceiling")
+            )
             limit = low - (ship or 0)
             max_bid = float(max(0, math.floor(limit)))  # never round up
             snipe = snipe_bid(limit, usd, _bid_count(listing))

@@ -182,6 +182,9 @@ def test_an_auction_over_the_ceiling_at_its_median_is_a_snipe_when_the_bid_reach
     # a ceiling that lowers the bid still reaches the $180 sale
     mid = value.assess(auction(17, ship=0, cap=250), W, cmp, [], {}, 39.99, 6, now=NOW)
     assert mid.is_deal and mid.snipe == 249.98
+    # a ceiling equal to the market limit does not lower the bid
+    tie = value.comps(sold("psa", "2", 240, 250, 260), TODAY)
+    assert value.assess(auction(17, ship=0, cap=230), W, tie, [], {}, 39.99, 6, now=NOW).is_deal
     # a ceiling under every recent sale holds it
     low = value.assess(auction(17, ship=0, cap=150), W, cmp, [], {}, 39.99, 6, now=NOW)
     assert not low.is_deal

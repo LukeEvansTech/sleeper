@@ -382,7 +382,10 @@ def assess(
         if anchors:
             low, why = min(anchors)
             # a ceiling tied with the market's limit does not lower the bid
-            capped = why.startswith("your ceiling") and sum(x == low for x, _ in anchors) == 1
+            capped = (
+                why.startswith("your ceiling")
+                and sum(round(x, 2) == round(low, 2) for x, _ in anchors) == 1
+            )
             limit = low - (ship or 0)
             max_bid = float(max(0, math.floor(limit)))  # never round up
             snipe = snipe_bid(limit, usd, _bid_count(listing))
@@ -415,7 +418,7 @@ def assess(
     # Over the ceiling at the likely finish is still worth a snipe when the ceiling does not lower
     # the max bid, or that bid reaches the lowest recent sale: losing costs nothing.
     if held and same and snipe is not None and limit is not None:
-        held = capped and limit < same.low
+        held = capped and snipe < same.low
     snipeable = running and same is not None and snipe is not None and not held
 
     star_txt = f"{star}★ " if star != "-" else ""

@@ -353,6 +353,7 @@ def assess(
 
     max_bid = snipe = limit = None
     limit_why = ""
+    capped = True  # the ceiling, not the market, sets the max bid
     if listing.get("auction"):
         # Keep the bid inside what still counts as a deal (Verdict.is_deal): "good" or better against
         # the same kind's sold median, or for a raw copy, grading under 85% of the PSA 10 median.
@@ -380,6 +381,7 @@ def assess(
         anchors = [x for x in anchors if math.isfinite(x[0])]
         if anchors:
             low, why = min(anchors)
+            capped = cap is not None and low == cap
             limit = low - (ship or 0)
             max_bid = float(max(0, math.floor(limit)))  # never round up
             snipe = snipe_bid(limit, usd, _bid_count(listing))
@@ -409,10 +411,10 @@ def assess(
 
     # A running auction is a deal when its likely finish is within the ceiling and a max bid is
     # still possible: a snipe at that bid wins it under the market or loses it for nothing.
-    # Over the ceiling at the likely finish, but the max bid reaches the lowest recent sale: it
-    # has sold that low before, so the snipe is worth placing.
-    if held and same and limit is not None and limit >= same.low:
-        held = False
+    # Over the ceiling at the likely finish is still worth a snipe when the ceiling does not lower
+    # the max bid, or that bid reaches the lowest recent sale: losing costs nothing.
+    if held and same and snipe is not None and limit is not None:
+        held = capped and limit < same.low
     snipeable = running and same is not None and snipe is not None and not held
 
     star_txt = f"{star}★ " if star != "-" else ""

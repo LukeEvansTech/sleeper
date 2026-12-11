@@ -202,3 +202,17 @@ def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():
     assert numbers(loose) == ["000058", "000100", "007004"]  # any length, not only three digits
     typed = [{"set": "PKM", "who": "Eevee", "cards": c} for c in ("277/217", "58/217")]
     assert numbers(typed) == ["000058", "000277"]  # the numerator, not the set's size
+
+
+def test_todays_deals_lead_the_deals_list_once(env):
+    db, client = env
+    head = "Today&#39;s deals"
+    for view in ("", "&view=cards"):  # the deal seen today comes under the heading, drawn once
+        page = client.get("/?show=deals" + view).text
+        every = client.get("/?show=all" + view).text
+        assert page.index(head) < page.index("/deal/111/psa") and head not in every
+        assert page.count("/deal/111/psa") == every.count("/deal/111/psa")
+    with db.tx() as c:
+        c.execute("UPDATE listings SET first_seen = '2026-11-08T12:00:00'")
+    page = client.get("/").text
+    assert head not in page and "/deal/111/psa" in page

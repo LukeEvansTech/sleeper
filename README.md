@@ -32,7 +32,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   median. Anything else under the ceiling is listed but not alerted.
 - **Running auctions** are rated on their likely finish, not the bid so far: the larger of the
   landed bid and the sold median plus this listing's delivery. One with comps is a deal (and alerts) while it runs only when
-  that likely finish is within the ceiling and a max bid is still possible, or for a raw copy that
+  a max bid is still possible and that likely finish is within the ceiling, or is over it but the ceiling
+  does not lower the max bid or that bid still reaches the lowest sale in 90 days; or for a raw copy that
   is cheap to grade at that price. With no comps it is `unknown` and not a deal until it is within six hours
   of its end, the default sweep interval. Each shows a **max bid**: the lower of the
   ceiling and 92% of the PSA 10 sold median (for a raw copy: what still beats grading, else 92% of the raw median), less delivery, then nudged to an amount other bidders

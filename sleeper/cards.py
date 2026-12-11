@@ -99,6 +99,11 @@ def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:
     return pages.grouped(tiles, lambda t: t["franchise"], [OTHER])
 
 
+def listing_groups(lead: list[tuple[str, list[dict]]], rows: Iterable[dict], img) -> list:
+    """Listing tiles by franchise, after any leading groups of listings (today's deals)."""
+    return [(t, listing_tiles(g, img)) for t, g in lead] + grouped(listing_tiles(rows, img))
+
+
 def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
     """Tiles for listings (Deals, Ended): each opens its deal page."""
     return [

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from typing import Any, Callable, Iterable
 
@@ -95,3 +96,11 @@ def grouped(
         rank = {GROUPS["set"][1]({"want": {"set": x}}): i for i, x in enumerate(names)}
         return sorted(out.items(), key=lambda g: rank.get(g[0], len(rank)))
     return sorted(out.items(), key=lambda g: sort_key(g[1][0]))
+
+
+def todays(rows: list[dict]) -> tuple[list[tuple[str, list[dict]]], list[dict]]:
+    """Deals first seen since midnight as a leading group, newest first, and the other rows."""
+    day = dt.date.today().isoformat()  # first_seen is the sweep's naive local time
+    new = sorted((r for r in rows if r["first_seen"] >= day), key=lambda r: r["first_seen"])
+    rest = [r for r in rows if r["first_seen"] < day]
+    return ([("Today's deals", new[::-1])] if new else []), rest

@@ -37,14 +37,21 @@ STATUSES = (
     "Returned",
 )
 IN_GRADING, GRADED, MOVED, RETURNED = "in grading", "graded", "moved", "returned"
+TO_SUBMIT = "to submit"  # a copy Luke has and means to send; in grading once in a submission
 STATE_WORDS = {
+    TO_SUBMIT: "To submit",
     IN_GRADING: "In grading",
     GRADED: "Graded",
     MOVED: "Moved to Owned",
     RETURNED: "Returned ungraded",
 }
 # The page's filters: which states each choice shows.
-STATE_FILTER = {"grading": (IN_GRADING,), "graded": (GRADED,), "done": (MOVED, RETURNED)}
+STATE_FILTER = {
+    "submit": (TO_SUBMIT,),
+    "grading": (IN_GRADING,),
+    "graded": (GRADED,),
+    "done": (MOVED, RETURNED),
+}
 
 GAMES = ("Magic the Gathering", "Pokemon", "One Piece")
 # Trailing treatment words on PSA's lines; the longest that fits wins.
@@ -65,6 +72,7 @@ SET_CODES = {
 }
 EMPTY = {"year": "", "game": "", "set_name": "", "number": "", "name": "", "variant": ""}
 # PSA's Magic set name to the set code its printings are found by, for a card's own picture.
+# An English Pokemon card needs no table: PSA writes its set code first ("Mep EN-...").
 PRINT_SETS = {
     "final fantasy": "fin",
     "final fantasy commander": "fic",
@@ -134,19 +142,29 @@ def want_for(db: DB, card: dict) -> int | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def pokemon(card) -> bool:
+    return str(card["game"]).lower() == "pokemon"
+
+
 def printing(card) -> tuple[str, str] | None:
-    """(set code, collector number) of a Magic card's printing, or None when not one we can find."""
-    code = PRINT_SETS.get(str(card["set_name"]).lower())
+    """(set code, collector number) of a card's printing, or None when not one we can find: a Magic
+    card of a set we know, or an English Pokemon card, whose set PSA writes code first."""
     number = str(card["number"] or "")
-    if str(card["game"]).lower() != "magic the gathering" or not code or not number.isdigit():
-        return None
-    return code, str(int(number))
+    if pokemon(card):
+        m = re.match(r"(\w{2,4}) EN-", str(card["set_name"]))
+        code = m.group(1).upper() if m else ""
+    elif str(card["game"]).lower() == "magic the gathering":
+        code = PRINT_SETS.get(str(card["set_name"]).lower(), "")
+    else:
+        code = ""
+    return (code, str(int(number))) if code and number.isdigit() else None
 
 
 def picture(card, refs_dir: Path) -> str:
     """The card's own picture in refs_dir, from its printing, or "": never fetched here."""
     found = printing(card)
-    name = photos.printing_file(*found) if found else ""
+    named = photos.pokemon_file if pokemon(card) else photos.printing_file
+    name = named(*found) if found else ""
     return name if name and (refs_dir / name).is_file() else ""
 
 
@@ -165,7 +183,8 @@ def fetch_pictures(
         got = ""
         if found:
             try:
-                got = photos.fetch_printing(*found, card["name"], refs_dir)
+                fetch = photos.fetch_pokemon if pokemon(card) else photos.fetch_printing
+                got = fetch(*found, card["name"], refs_dir)
             except Exception as e:  # pylint: disable=broad-exception-caught
                 log.warning("picture of grading card %s not fetched: %s", card["id"], e)
             time.sleep(pause)  # the printing service asks for a gap between calls
@@ -192,6 +211,19 @@ def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple
         )
         added += 1
     return added, unread
+
+
+def to_submit(db: DB, want: dict) -> int:
+    """Add a copy Luke has of the card a want names, to send for grading; the new card's id."""
+    return db.run(
+        "INSERT INTO grading_cards (owner, line, game, name, want_id, state) VALUES (?, ?, ?, ?, ?, ?)",
+        ME,
+        str(want["who"])[:300],
+        str(want.get("set") or ""),
+        str(want["who"])[:300],
+        want["_id"],
+        TO_SUBMIT,
+    )
 
 
 def money(raw: str, label: str) -> float | None:
@@ -248,7 +280,8 @@ STALE = "This changed since the page was loaded, so nothing was saved. Look agai
 
 
 def save_card(db: DB, card_id: int, version: int, form: dict) -> None:
-    """Change one card; its state follows its grade unless it has moved to Owned."""
+    """Change one card; its state follows its grade unless it has moved to Owned. A card to
+    submit stays so until it is put in a submission."""
     sub = str(form.get("submission_id") or "")
     want = str(form.get("want_id") or "")
     sub_id = int(sub) if sub.isdigit() else None
@@ -262,7 +295,8 @@ def save_card(db: DB, card_id: int, version: int, form: dict) -> None:
     with db.tx() as c:
         cur = c.execute(
             "UPDATE grading_cards SET owner = ?, submission_id = ?, declared = ?, grade = ?, "
-            "cert = ?, want_id = ?, state = CASE state WHEN ? THEN state ELSE ? END, "
+            "cert = ?, want_id = ?, "
+            "state = CASE WHEN state = ? OR (state = ? AND ?) THEN state ELSE ? END, "
             "version = version + 1, updated = datetime('now') WHERE id = ? AND version = ?",
             (
                 owner_of(str(form.get("owner") or "")),
@@ -272,6 +306,8 @@ def save_card(db: DB, card_id: int, version: int, form: dict) -> None:
                 str(form.get("cert") or "").strip()[:20],
                 want_id,
                 MOVED,
+                TO_SUBMIT,
+                state == IN_GRADING and sub_id is None,
                 state,
                 card_id,
                 version,

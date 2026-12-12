@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import math
 import re
@@ -40,7 +41,7 @@ from . import (
 )
 from .config import Settings
 from .db import DB
-from .groups import GROUPS, grouped, moved, ordered_sets
+from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .health import ops_panel
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
@@ -511,14 +512,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             pop_note = value.pop_line(cur_want, value.pop_for(pop, cur_want), db.gem_rates())
         # A ?max= off the scale (an old link) stays a choice, so the form shows it.
         prices = sorted({*PRICE_SCALE, cap} - {0})
+        lead, rest = todays(rows) if show == "deals" else ([], rows)
         return page(
             request,
             "home.html",
             want_art=(kept or art)[0].name if art else "",
             pop_note=pop_note,
-            rows=rows[:400],
-            groups=grouped(rows[:400], group, SORTS[sort], set_order),
-            tiles=cards.grouped(cards.listing_tiles(rows[:400], ebay_img)),
+            groups=[*lead, *grouped(rest[:400], group, SORTS[sort], set_order)],
+            tiles=cards.listing_groups(lead, rest[:400], ebay_img),
             group=group,
             group_options=[(k, v[0]) for k, v in GROUPS.items()],
             total=len(rows),
@@ -692,7 +693,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)
-    def wants_page(request: Request, set: str = ""):
+    def wants_page(request: Request, set: str = "", sort: str = ""):
         wants = owned.unowned(db)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
@@ -708,9 +709,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         for w in wants:
             by_set.setdefault(w.get("set", ""), []).append(w)
         # each set's wants that are on come first, then its paused ones
-        groups = [
-            (x, sorted(by_set[x], key=lambda w: not w.get("_enabled"))) for x in sets if x in by_set
-        ]
+        key = functools.partial(cards.want_order, by=sort)
+        groups = [(x, sorted(by_set[x], key=key)) for x in sets if x in by_set]
         thumbs = {}
         for w in wants:
             refs = photos.refs_for(w, s.refs_dir)
@@ -728,7 +728,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "name": w["who"],
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
-                "franchise": cards.franchise(name),
+                "franchise": cards.of(w),
                 "q": find.want(w),
             }
             for name, items in groups

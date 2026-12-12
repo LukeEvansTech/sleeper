@@ -175,6 +175,21 @@ def test_running_auction_that_usually_sells_within_the_ceiling_is_a_snipe_deal()
     assert not gone.is_deal
 
 
+def test_an_auction_over_the_ceiling_at_its_median_is_a_snipe_when_the_bid_reaches_a_past_sale():
+    cmp = value.comps(sold("psa", "2", 180, 300, 350), TODAY)
+    v = value.assess(auction(17, ship=0, cap=290), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert v.is_deal and v.snipeable and v.snipe == 275.98  # 0.92 x 300 = 276: the ceiling is spare
+    # a ceiling that lowers the bid still reaches the $180 sale
+    mid = value.assess(auction(17, ship=0, cap=250), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert mid.is_deal and mid.snipe == 249.98
+    # a ceiling equal to the market limit does not lower the bid
+    tie = value.comps(sold("psa", "2", 240, 250, 260), TODAY)
+    assert value.assess(auction(17, ship=0, cap=230), W, tie, [], {}, 39.99, 6, now=NOW).is_deal
+    # a ceiling under every recent sale holds it
+    low = value.assess(auction(17, ship=0, cap=150), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert not low.is_deal
+
+
 def test_a_raw_auction_worth_grading_keeps_the_grading_limit():
     cmp = value.comps(sold("raw", "2", 80) + sold("psa", "2", 1000), TODAY)
     v = value.assess(
@@ -194,7 +209,10 @@ def test_a_raw_auction_keeps_the_raw_market_limit_when_grading_does_not_pay():
 def test_the_likely_finish_includes_delivery():
     cmp = value.comps(sold("psa", "2", 100), TODAY)
     v = value.assess(auction(10, ship=30, cap=110), W, cmp, [], {}, 39.99, 6, now=NOW)
-    assert v.expected == 130 and not v.is_deal
+    assert v.expected == 130 and v.snipe == 61.98  # 0.92 x 100, less the $30 delivery
+    assert (
+        v.is_deal
+    )  # the finish is over the ceiling, but the max bid is the market's, not the ceiling's
 
 
 def test_typed_psa_pop_sets_the_gem_rate_and_band():

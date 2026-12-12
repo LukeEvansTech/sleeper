@@ -32,7 +32,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   median. Anything else under the ceiling is listed but not alerted.
 - **Running auctions** are rated on their likely finish, not the bid so far: the larger of the
   landed bid and the sold median plus this listing's delivery. One with comps is a deal (and alerts) while it runs only when
-  that likely finish is within the ceiling and a max bid is still possible, or for a raw copy that
+  a max bid is still possible and that likely finish is within the ceiling, or is over it but the ceiling
+  does not lower the max bid or that bid still reaches the lowest sale in 90 days; or for a raw copy that
   is cheap to grade at that price. With no comps it is `unknown` and not a deal until it is within six hours
   of its end, the default sweep interval. Each shows a **max bid**: the lower of the
   ceiling and 92% of the PSA 10 sold median (for a raw copy: what still beats grading, else 92% of the raw median), less delivery, then nudged to an amount other bidders
@@ -48,7 +49,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   Wants to the Owned page, which shows what each card is worth: for a PSA 10, the median of the
   last five recorded PSA 10 sales in the print's star bucket; otherwise, or with no sales, the
   market price a price guide gave (`POST /api/owned/<id>/market` with `{"usd", "as_of"}`). The
-  total counts each copy ("PSA 10 x2"). **Want again** undoes it. In `/api/v1/wants`, `owned` holds the grade of an owned card, or null.
+  total counts each copy ("PSA 10 x2"). **Want again** undoes it. `/api/v1/wants` leaves owned cards out; `/api/v1/owned` lists them.
 - **Verdict**: `great` / `good` / `fair` / `high` against the 90-day sold median for the same
   card, kind (PSA 10 or raw) and star bucket, plus the cost of one PSA 10 by grading a raw copy:
   `(raw price + grading fee + shipping) / gem rate`. The gem rate is the card's own PSA pop when 10
@@ -114,7 +115,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `GET /api/v1/deals/<item>/<kind>`        | One listing with its reasons, photos, sold prices and the card's other listings.                                                |
 | `POST /api/v1/deals/<item>/<kind>/block` | Take a listing off the live lists. Optional body `{reason}`.                                                                    |
 | `GET /api/v1/ended`                      | Deals whose listing has ended, with how each finished.                                                                          |
-| `GET /api/v1/wants`                      | Every want by set, with its live listing and deal counts, the IDs in `neverMatches`, and `duplicateCards`.                      |
+| `GET /api/v1/wants`                      | Every want not owned, by set and card number, with its live listing and deal counts, `neverMatches` and `duplicateCards`.       |
 | `GET /api/v1/wants/<id>/explain`         | Runs the searches of one want now and gives, row by row, whether it was kept and if not which rule dropped it.                  |
 | `GET /health`                            | Process is up.                                                                                                                  |
 | `GET /metrics`                           | `sleeper_last_success_timestamp_seconds` and friends, for alerting.                                                             |

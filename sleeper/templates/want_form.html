@@ -11,6 +11,7 @@
   {{ fkp.text("grade", own.grade_label, own.grade, list="grades", placeholder=own.grade_placeholder, maxlength=grade_max, label_hidden=true) }}
   <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
   <button class="btn primary">{{ own.submit_label }}</button>
+  <button class="btn" formaction="/wants/{{ w._id }}/to-submit" title="You have a copy to send for grading: lists it on Grading">To submit</button>
 </form>{% endcall %}
 {% else %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}

@@ -223,6 +223,28 @@ def test_move_to_owned_is_refused_with_a_sentence(env, owner, grade, want, said)
     assert r.status_code == 409 and said in r.text and not db.owned()
 
 
+def test_a_want_marked_to_submit_is_on_grading_until_it_joins_a_submission(env):
+    db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Sky Captain FIN #545", "q": "x"})
+    r = client.post(f"/wants/{wid}/to-submit", data={"grade": ""}, follow_redirects=False)
+    assert r.status_code == 303
+    c = db.one("SELECT * FROM grading_cards")
+    assert (c["state"], c["want_id"], c["owner"]) == ("to submit", wid, "me")
+    assert "To submit" in client.get(r.headers["location"]).text
+    assert "Sky Captain" in client.get("/grading?state=submit").text
+    assert "Sky Captain" not in client.get("/grading?state=grading").text
+    assert db.want(wid)["_owned"] is None  # still wanted
+    form = {"version": "1", "owner": "me", "want_id": str(wid)}
+    client.post(f"/grading/cards/{c['id']}", data=form)
+    assert db.one("SELECT state FROM grading_cards")["state"] == "to submit"
+    sub = grading.save_submission(db, {"ref": "90000009"}, None, None)
+    client.post(
+        f"/grading/cards/{c['id']}", data=form | {"version": "2", "submission_id": str(sub)}
+    )
+    assert db.one("SELECT state FROM grading_cards")["state"] == "in grading"
+    assert client.post("/wants/999/to-submit").status_code == 404
+
+
 def test_a_cross_site_post_is_refused(env):
     db, client = env
     c = card_of(db)

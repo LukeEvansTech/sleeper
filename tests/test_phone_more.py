@@ -104,9 +104,8 @@ def test_wants_carry_franchise_and_own_and_match_fixture(env):
     assert got == fixture("wants.json")
     moth = got["sets"][0]["wants"][0]
     assert moth["own"] == owned.OWN and moth["franchise"] == "Final Fantasy"
-    heron = got["sets"][1]["wants"][0]
-    assert heron["own"] is None and heron["franchise"] == cards.OTHER  # owned: Want again instead
-    assert got["franchises"] == ["Final Fantasy", "Other"]
+    assert [x["name"] for x in got["sets"]] == ["FIN"]  # the owned heron is on Owned, not here
+    assert got["franchises"] == ["Final Fantasy"]
 
 
 def test_listings_carry_franchise_and_the_list_order(env):
@@ -173,7 +172,9 @@ def test_a_deal_carries_the_owned_button_of_its_want(env):
         c.execute("UPDATE listings SET first_seen = ?, last_seen = ?", (SEEN, SEEN))
     db.mark_owned(2, "PSA 9")
     deals = client.get("/api/v1/deals?show=all").json()["deals"]
-    assert {d["want"]["id"]: d["want"]["own"] for d in deals} == {1: owned.OWN, 2: None}
+    # the listing of the owned want left the live list; its page offers no Owned button
+    assert {d["want"]["id"]: d["want"]["own"] for d in deals} == {1: owned.OWN}
+    assert client.get("/api/v1/deals/l2/psa").json()["want"]["own"] is None
     one = client.get("/api/v1/deals/l1/psa").json()
     assert one["want"]["own"] == owned.OWN
     assert {o["want"]["id"]: o["want"]["own"] for o in one["others"]} in ({}, {1: owned.OWN})

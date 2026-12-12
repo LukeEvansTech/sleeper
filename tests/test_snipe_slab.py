@@ -10,6 +10,8 @@ from sleeper.db import DB
 from sleeper.web import create_app
 from test_web import ROW, FakeBrowser
 
+FIXED = {**ROW, "id": "333", "text": "PSA 10 Vegito BT7-118 SPR $700.00 +$5.64 delivery"}
+
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
@@ -22,8 +24,7 @@ def env(tmp_path, monkeypatch):
         "/api/import",
         json={"wants": [{"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 1150}}]},
     )
-    fixed = {**ROW, "id": "333", "text": "PSA 10 Vegito BT7-118 SPR $700.00 +$5.64 delivery"}
-    sweep.run(db, s, browser=lambda: FakeBrowser([ROW, fixed]))
+    sweep.run(db, s, browser=lambda: FakeBrowser([ROW, FIXED]))
     return s, db, client
 
 
@@ -36,6 +37,15 @@ def test_tiles_say_auction_or_buy_it_now_and_auctions_link_to_gixen(env):
     assert "maxbid" not in html  # its currency is unknown (browser search), so no bid is filled in
     assert "itemid=333" not in html
     assert "autosnipe.php?itemid=111" in client.get("/deal/111/psa").text
+
+
+def test_dismiss_blocks_a_listing_for_good_and_goes_back_to_the_list(env):
+    s, db, client = env
+    assert 'target="_blank" rel="noopener">Open on eBay' in client.get("/deal/333/psa").text
+    gone = client.post("/deal/333/psa/block", data={"reason": "dismissed"}, follow_redirects=False)
+    assert gone.headers["location"] == "/" and "333" in db.blocked()
+    sweep.run(db, s, browser=lambda: FakeBrowser([ROW, FIXED]))  # still on eBay, still gone here
+    assert "/deal/333/" not in client.get("/?show=all").text
 
 
 def test_the_gixen_bid_is_the_max_bid_and_never_zero_or_infinite():

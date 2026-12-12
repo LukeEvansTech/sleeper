@@ -907,7 +907,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     say = progress or (lambda m: log.info("%s", m))
     try:
         run_id = runs.start(db, trigger)
-        wants = db.wants(enabled_only=True)
+        wants = db.watched()
         if only:
             subs = [o.strip().lower() for o in only.split(",") if o.strip()]
             wants = [w for w in wants if any(o in w["who"].lower() for o in subs)]

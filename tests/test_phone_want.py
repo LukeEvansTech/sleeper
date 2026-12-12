@@ -16,7 +16,8 @@ from sleeper.db import DB
 from sleeper.web import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
-LEFT_OUT = {"refs", "extra"}  # art files and the Advanced JSON stay on the website
+# art files, the Advanced JSON and a pause for some days stay on the website
+LEFT_OUT = {"refs", "extra", "pause_days"}
 GOOD = {"who": "Quillfern Lantern Moth", "set": "ZZX", "q": "quillfern lantern moth psa 10"}
 
 

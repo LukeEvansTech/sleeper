@@ -218,6 +218,8 @@ class DB(fkdb.DB):
         clean = {k: v for k, v in spec.items() if not k.startswith("_")}
         if want_id is not None and self.one("SELECT 1 FROM owned WHERE want_id = ?", want_id):
             enabled = False  # an owned card stays off, whatever an import or the form says
+        if spec.get("resume"):
+            enabled = False  # paused for some days: watched() switches it on when the date comes
         body = json.dumps(clean, ensure_ascii=False)
         if want_id is None:
             return self.run("INSERT INTO wants (spec, enabled) VALUES (?, ?)", body, int(enabled))
@@ -268,10 +270,24 @@ class DB(fkdb.DB):
         )
         return True
 
+    def watched(self) -> list[dict]:
+        """The wants a sweep searches. A want whose pause for some days has run out is switched on
+        first; owned cards stay off."""
+        self.run(
+            "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume'), "
+            "updated = datetime('now') WHERE enabled = 0 "
+            "AND json_extract(spec, '$.resume') <= date('now') "
+            "AND id NOT IN (SELECT want_id FROM owned)"
+        )
+        return self.wants(enabled_only=True)
+
     def want_again(self, want_id: int) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
-            c.execute("UPDATE wants SET enabled = 1 WHERE id = ?", (want_id,))
+            c.execute(  # an older pause for some days ends here too
+                "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume') WHERE id = ?",
+                (want_id,),
+            )
 
     def blocked(self) -> set[str]:
         return {r["item_id"] for r in self.all("SELECT item_id FROM blocked")}

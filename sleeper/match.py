@@ -20,6 +20,7 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     lang      "japanese" or "chinese": a print in that language, so titles and sellers naming it
               count, and titles naming another language (English included) don't
     raw_caution  a warning shown on every raw listing of the want (e.g. fakes of it are sold)
+    resume    a date ("2027-01-11"): the want is paused, and a sweep on or after it switches it on
     psa_pop   {"gems": n, "total": n} typed in from elsewhere, used when the pop rows have fewer
 """
 

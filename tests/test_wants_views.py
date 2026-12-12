@@ -83,3 +83,25 @@ def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client)
     assert '<a href="/wants?set=DBS&amp;view=cards#want-1">DBS</a>' in cards
     odd = client.get("/?want=1&show=all&view=x").text
     assert '<a href="/wants#want-1">Wants</a>' in odd
+
+
+def test_a_want_paused_for_days_comes_back_on_its_own(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    s = config.load()
+    db = DB(s.common.db_path)
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    form = {"who": "Magikarp", "set": "PKM", "q": "magikarp psa 10", "extra": "{}", "enabled": "on"}
+    r = client.post("/wants", data=form | {"pause_days": "x"})
+    assert "whole number of days" in r.text
+    r = client.post("/wants", data=form | {"pause_days": "30"}, follow_redirects=False)
+    want_id = int(r.headers["location"].rsplit("/", 1)[1])
+    w = db.want(want_id)
+    assert not w["_enabled"] and w["resume"] > "2026"
+    assert f"Paused until {w['resume']}" in client.get("/wants?view=table").text
+    db.watched()
+    assert not db.want(want_id)["_enabled"]  # not due yet
+    db.run("UPDATE wants SET spec = json_set(spec, '$.resume', '2026-01-01') WHERE id = ?", want_id)
+    db.watched()
+    w = db.want(want_id)
+    assert w["_enabled"] and "resume" not in w

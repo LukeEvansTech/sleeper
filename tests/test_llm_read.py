@@ -14,7 +14,7 @@ from PIL import Image
 from sleeper import slab
 from sleeper.db import DB
 
-SLAB = {"grader": "PSA", "grade": "10", "lang": "", "sure": True}
+SLAB = {"grader": "PSA", "grade": "10", "lang": "", "foil": None, "sure": True}
 
 
 class Endpoint:

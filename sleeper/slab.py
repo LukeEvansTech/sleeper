@@ -22,6 +22,7 @@ GRADERS = {"PSA", "CGC", "BGS", "SGC", "TAG", "ACE", "ARS", "OTHER", "NONE"}
 # (17 Final Fantasy slabs dropped on 2026-11-13). A label naming none of them is inconclusive.
 LANGS = {"JAPANESE", "CHINESE", "KOREAN"}
 NO_SLAB = "no slab in the photo"
+NOT_FOIL = "slab does not say foil"
 PROMPT_V = 2  # 2: sure may be true for NONE when the photo shows a bare card
 
 PROMPT = """This is a photo from an eBay listing of a graded trading card. Read the grading label on
@@ -30,6 +31,7 @@ the slab (the plastic case) and answer in JSON only:
 {"grader": "PSA" | "CGC" | "BGS" | "SGC" | "TAG" | "ACE" | "ARS" | "OTHER" | "NONE",
  "grade": "the numeric grade on the label, e.g. 10 or 9.5, or empty",
  "lang": "JAPANESE" | "CHINESE" | "KOREAN" | "",
+ "foil": true | false | null,
  "sure": true | false}
 
 PSA labels have a red border and the PSA logo; CGC labels say CGC / CERTIFIED GUARANTY COMPANY;
@@ -37,6 +39,9 @@ BGS / Beckett labels are silver or gold with subgrades. NONE: no slab or no labe
 lang is the card's language as the label names it: JP or JAPANESE is JAPANESE; CHINESE, S-CHINESE,
 SIMPLIFIED CHINESE, T-CHINESE or CN is CHINESE; KOREAN or KR is KOREAN; "" for anything else,
 including a label that names no language.
+foil is read off the label's description of the card: true when it has the word FOIL (FOIL, RAINBOW
+FOIL, SURGE FOIL), false when the description is clearly legible and has no such word, null when
+it cannot be read.
 sure is true only when the label's company is clearly legible, or, for NONE, when the photo
 clearly shows a bare card with no slab around it."""
 
@@ -103,6 +108,7 @@ def parse(v: dict | None) -> dict | None:
         "grader": _grader(v),
         "grade": str(v.get("grade") or "").strip(),
         "lang": _lang(v) if _lang(v) in LANGS else "",
+        "foil": v.get("foil") if isinstance(v.get("foil"), bool) else None,
         "sure": v.get("sure") is True,
     }
 
@@ -116,8 +122,24 @@ def grade_of(v: dict) -> float | None:
     return grade if 1 <= grade <= 10 else None
 
 
-def wrong(v: dict | None, lang: str | None = None) -> str:
-    """Why a slab read rules out a PSA 10 listing of a want in lang (None: English), or ''."""
+def stale(v: dict, want: dict | None = None) -> bool:
+    """Was this read stored before labels were checked for what the want asks (language, foil)?"""
+    asked = "lang" not in v or (bool((want or {}).get("foil")) and "foil" not in v)
+    return "failed" not in v and asked  # a failed read is retried on its own terms
+
+
+def unsure(v: dict, want: dict | None = None) -> bool:
+    """Is a read worth repeating on a new photo: unsure, no slab, no grade, or, for a foil want,
+    a finish that could not be read?"""
+    no_finish = bool((want or {}).get("foil")) and v.get("foil") is None
+    return not v.get("sure") or v.get("grader") == "NONE" or not grade_of(v) or no_finish
+
+
+def wrong(v: dict | None, want: dict | str | None = None) -> str:
+    """Why a slab read rules out a PSA 10 listing of a want, or ''. The want may be given as its
+    language alone (None: English); a want with ``foil`` set takes only a label that says foil."""
+    ask = want if isinstance(want, dict) else {"lang": want}
+    lang = ask.get("lang")
     if not v or not v["sure"]:
         return ""
     if v["grader"] == "NONE":
@@ -129,6 +151,7 @@ def wrong(v: dict | None, lang: str | None = None) -> str:
     if said in LANGS and said.lower() != (lang or "english"):
         return f"slab says {said.title()}"
     grade = grade_of(v)
-    if grade is None:
-        return ""  # no number read off the label: inconclusive
-    return f"slab is PSA {v['grade']}" if grade < 10 else ""
+    if grade is not None and grade < 10:
+        return f"slab is PSA {v['grade']}"
+    # Titles leave the finish out; the label does not (a null read is inconclusive).
+    return NOT_FOIL if ask.get("foil") and v.get("foil") is False else ""

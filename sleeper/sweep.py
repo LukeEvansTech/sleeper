@@ -326,7 +326,7 @@ MAX_SLAB_READS = 60  # vision calls per sweep; the rest wait for the next one
 MAX_LANG_READS = 30  # raw-card language reads per sweep
 
 
-def _slab_due(r: Any, photo_name: str) -> str:
+def _slab_due(r: Any, photo_name: str, want: dict | None = None) -> str:
     """Sort key for a listing whose slab is still to read ('' first), or '~' when it is done.
     Unread first, then failed tries oldest first; an unsure read is read again once its photo changed.
     """
@@ -337,13 +337,12 @@ def _slab_due(r: Any, photo_name: str) -> str:
         return v["failed"]
     if v.get("grader") == "NONE" and v.get("prompt") != slab.PROMPT_V:
         return "0"  # read before the prompt could say "bare card": read once more
-    unsure = not v.get("sure") or v.get("grader") == "NONE" or not slab.grade_of(v)
-    if unsure and v.get("photo") != photo_name:
+    if slab.unsure(v, want) and v.get("photo") != photo_name:
         return "0"
-    return "1" if "lang" not in v else "~"  # read before labels were checked for a language
+    return "1" if slab.stale(v, want) else "~"  # read before labels were checked for this
 
 
-def _bare(read: dict, lang: str | None) -> bool:
+def _bare(read: dict, lang: dict | str | None) -> bool:
     """Has this listing been seen as a bare card, with no PSA slab read since?"""
     return bool(read.get("hold")) or (
         "failed" not in read and slab.wrong(read, lang) == slab.NO_SLAB
@@ -453,12 +452,12 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         "AND last_run = ?",
         run_id,
     )
-    langs = {w["_id"]: w.get("lang") for w in db.wants()}
+    langs = {w["_id"]: w for w in db.wants()}  # each want: its language and foil rule
     due = []
     dropped = 0
     for r in rows:
         art = json.loads(r["art"]) if r["art"] else {}
-        key = _slab_due(r, art.get("photo") or "")
+        key = _slab_due(r, art.get("photo") or "", langs.get(r["want_id"]))
         if key != "~":
             prev = json.loads(r["slab"]) if r["slab"] else {}
             if _bare(prev, langs.get(r["want_id"])):
@@ -485,9 +484,10 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     due.sort(key=lambda x: (x[0], x[1]))
     calls = 0  # model calls this sweep: a main-photo fallback counts as one too
     for _, _, r, art in due:
+        lang = langs.get(r["want_id"])
         if calls >= MAX_SLAB_READS:
             prev = json.loads(r["slab"]) if r["slab"] else {}
-            unfinished = prev.get("pending") or _bare(prev, langs.get(r["want_id"]))
+            unfinished = prev.get("pending") or _bare(prev, lang) or slab.stale(prev, lang)
             if r["deal"] and (not r["slab"] or unfinished):  # unread or unfinished: no alert yet
                 db.run(
                     "UPDATE listings SET deal = 0 WHERE item_id = ? AND kind = ?",
@@ -495,7 +495,6 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
                     r["kind"],
                 )
             continue
-        lang = langs.get(r["want_id"])
         prev = json.loads(r["slab"]) if r["slab"] else {}
         pending = bool(prev.get("pending"))  # owes a read of the main photo: go straight to it
         bare = _bare(prev, lang)  # seen as a bare card, with no PSA slab read since

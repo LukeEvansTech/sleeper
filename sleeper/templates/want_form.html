@@ -66,6 +66,7 @@
   {{ fkp.text("refs", "Official art files", (w.refs or []) | join(', '), placeholder="filenames in /api/refs") }}
   {{ fkp.text("notes", f.notes.label, w.notes) }}
   {{ fkp.check("enabled", f.enabled.label, w._enabled is not defined or w._enabled, value=f.enabled.value) }}
+  {{ fkp.text("pause_days", "Pause for (days)", w.pause_days, inputmode="numeric", placeholder="optional", help=("Paused until " ~ w.resume ~ ". " if w.resume else "") ~ "Stops watching now and starts again by itself after this many days.") }}
   </div>
   {{ fkp.panel_head("Advanced (JSON)") }}
   <div class="pad">

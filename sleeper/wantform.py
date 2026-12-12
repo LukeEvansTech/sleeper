@@ -6,6 +6,7 @@ this, so the two never word a field or refuse a want differently.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 import re
@@ -23,6 +24,7 @@ EBAY = "eBay search"
 PSA_CEILING = "PSA 10 ceiling (USD, landed)"
 RAW_CEILING = "Raw ceiling (USD, landed)"
 ADDED = "Want added."
+PAUSE_MAX = 3650  # days
 
 FIELDS: dict[str, dict] = {
     "who": {"label": "Card name", "placeholder": "Vegito SPR signature", "required": True},
@@ -133,6 +135,14 @@ def spec_from_form(form: dict) -> dict:
         spec.pop("skip", None)
     if spec.get("set") not in match.UA_SETS and not spec.get("q"):
         raise FormError("Cards outside Union Arena need an eBay search (PSA 10 query)", "q")
+    days = str(form.get("pause_days", "")).strip()
+    if days:
+        if not days.isdigit() or not 0 < int(days) <= PAUSE_MAX:
+            raise FormError(f"Pause for a whole number of days, 1 to {PAUSE_MAX}", "pause_days")
+        today = dt.datetime.now(dt.timezone.utc).date()  # the sweep compares in UTC too
+        spec["resume"] = (today + dt.timedelta(days=int(days))).isoformat()
+    elif form.get("enabled") == "on":
+        spec.pop("resume", None)  # ticked Watching: the pause is over now
     return spec
 
 

@@ -40,7 +40,7 @@
     <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
     <td class="r num" data-label="Live"><a href="/?want={{ w._id }}&amp;show=all">{{ c[0] }}</a></td>
     <td class="r num" data-label="Deals"><a href="/?want={{ w._id }}&amp;show=deals">{{ c[1] or 0 }}</a></td>
-    <td data-label="State">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused') }}{% endif %}</td>
+    <td data-label="State">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused until ' ~ w.resume if w.resume else 'Paused') }}{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

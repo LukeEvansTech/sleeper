@@ -105,6 +105,22 @@ def test_slab_labels_naming_another_language_rule_out_the_listing():
     assert slab.wrong(unsure) == ""
 
 
+def test_a_foil_want_takes_only_a_label_that_says_foil():
+    foil, plain, unread = (
+        _parse('{"grader": "PSA", "grade": "10", "foil": %s, "sure": true}' % f)
+        for f in ("true", "false", "null")
+    )
+    want = {"foil": True}
+    assert slab.wrong(plain, want) == slab.NOT_FOIL
+    assert slab.wrong(foil, want) == "" and slab.wrong(unread, want) == ""  # null: inconclusive
+    assert slab.wrong(plain) == "" and slab.wrong(plain, {"lang": "japanese"}) == ""
+    old = {"grader": "PSA", "grade": "10", "lang": "", "sure": True}  # read before foil was asked
+    assert slab.wrong(old, want) == "" and slab.stale(old, want) and not slab.stale(old, {})
+    assert not slab.stale(plain, want) and not slab.stale({"failed": "2026-12-12"}, want)
+    # an unread finish is tried again on a new photo, for a foil want only
+    assert slab.unsure(unread, want) and not slab.unsure(unread) and not slab.unsure(plain, want)
+
+
 def test_a_cgc_slab_titled_psa_10_is_dropped(env, monkeypatch):
     s, db, _ = env
     s = replace(s, common=replace(s.common, llm_url="http://llm.invalid"))

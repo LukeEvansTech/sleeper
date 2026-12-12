@@ -28,5 +28,8 @@ holds what the code does not say.
   2026-12-10): its listings feed answers 403 to any other client. `tcgplayer.py` sends that one
   header; no cookies, proxies, stealth patches or captcha solving. Like an eBay search,
   `listings` returns `None` when every try failed and `[]` only for a product with nothing listed.
+- **A want with `"foil": true` in its spec takes a PSA listing only when the slab label says foil.**
+  Titles leave the finish out, so the label read decides; a label whose finish could not be read is
+  inconclusive and the listing stays. The key is set in the spec, not on the want form.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.

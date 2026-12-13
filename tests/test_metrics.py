@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):  # pylint: disable=missing-function-docstring
     return s, db, TestClient(create_app(s, db), base_url="https://sleeper.example")
 
 
-# What /metrics rendered before it moved to the shared module, byte for byte.
+# The app's own part of /metrics, byte for byte; the shared fieldkit_* series follow it.
 OLD_METRICS = (
     "# HELP sleeper_last_success_timestamp_seconds End of the last sweep that searched "
     "and alerted without a failure.\n# TYPE sleeper_last_success_timestamp_seconds gauge\n"
@@ -33,13 +33,20 @@ OLD_METRICS = (
 )
 
 
+def _own(text: str) -> str:
+    """The app's own series: everything before the first shared one."""
+    return text[: text.index("# HELP fieldkit_")]
+
+
 def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined-outer-name
     """Same text, same series and same last-success condition as the hand-built version."""
     s, db, client = env
     assert client.get("/health").json() == {"ok": True, "version": s.common.version}
     empty = client.get("/metrics")
     assert empty.headers["content-type"].startswith("text/plain")
-    assert empty.text == OLD_METRICS.format(last=0, running=0, live=0, wants=0)
+    assert _own(empty.text) == OLD_METRICS.format(last=0, running=0, live=0, wants=0)
+    for name in ("build_info", "last_success_timestamp_seconds", "schedule_interval_seconds"):
+        assert f"\nfieldkit_{name}" in empty.text
 
     client.post(
         "/api/import",
@@ -68,10 +75,10 @@ def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined
             )
     last = int(dt.datetime(2026, 11, 8, 11, tzinfo=dt.timezone.utc).timestamp())
     want = OLD_METRICS.format(last=last, running=0, live=1, wants=1)
-    assert client.get("/metrics").text == want
+    assert _own(client.get("/metrics").text) == want
     with runs.only(db) as mine:  # a sweep holds this lock while it runs
         assert mine
-        assert client.get("/metrics").text == OLD_METRICS.format(
+        assert _own(client.get("/metrics").text) == OLD_METRICS.format(
             last=last, running=1, live=1, wants=1
         )
 

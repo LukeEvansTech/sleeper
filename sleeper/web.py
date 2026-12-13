@@ -423,6 +423,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         lambda: ledger.last_success(db, DELIVERED),
         gauges,
         what="End of the last sweep that searched and alerted without a failure.",
+        db=db,
+        schedule=s.schedule,
+        tz=s.common.timezone,
     )
 
     def listed(  # pylint: disable=too-many-arguments,too-many-positional-arguments

@@ -935,7 +935,6 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             say(f"price check: {demoted} under the ceiling but not below recent sales")
             say("photo check")
             photo_check(db, s, b, by_id, run_id)
-            say(f"photos kept: {pictures.keep(db, s.img_dir)}")
             # a deal can move to a sibling print outside a filtered sweep: rate and alert it too
             by_id = {x["_id"]: x for x in db.wants(enabled_only=True)} | by_id
             rate(db, s, run_id, by_id)  # a listing moved to a sibling print is rated as that print
@@ -986,6 +985,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
         runs.finish(db, run_id, status="failed" if all_failed else "success", alerts=status)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
+        say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
     except Exception as e:
         log.exception("sweep failed")
         # Says why at once, before the ledger is touched: a full disk must not silence it. The

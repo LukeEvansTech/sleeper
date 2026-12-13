@@ -411,6 +411,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "run_in_progress": int(ledger.busy(db)),
             "live_deals": live["n"] if live else 0,
             "wants": wants["n"] if wants else 0,
+            "photos_bytes": pictures.size(s.img_dir),
         }
 
     metrics.mount(

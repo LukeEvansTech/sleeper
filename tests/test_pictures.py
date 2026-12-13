@@ -1,6 +1,8 @@
 """A sweep keeps each live listing's photo on the volume, and pages and the phone load that copy."""
 
 # pylint: disable=missing-function-docstring  # the test names say it
+import os
+
 from sleeper import config, pictures, sweep
 from test_enlarge import (  # noqa: F401  pylint: disable=unused-import
     IMG,
@@ -52,3 +54,22 @@ def test_a_listing_with_no_kept_photo_loads_ebays():
         pictures.url({"img": IMG, "pic": ""}, 300) == "https://i.ebayimg.com/images/g/x/s-l300.jpg"
     )
     assert pictures.url({"img": "", "pic": ""}) == ""
+
+
+def test_a_listing_long_gone_loses_its_photo_and_one_still_shown_keeps_it(env):
+    db, _client, _run = env
+    img_dir = config.load().img_dir
+    for name in ("live.jpg", "ended.jpg", "old.jpg", "orphan.jpg", "fresh.jpg"):
+        (img_dir / name).write_bytes(b"jpeg")
+        if name != "fresh.jpg":  # a file just written is left for its row to arrive
+            os.utime(img_dir / name, (0, 0))
+    db.run("UPDATE listings SET pic = 'live.jpg' WHERE item_id = '111'")
+    db.run("UPDATE listings SET pic = 'ended.jpg', active = 0 WHERE item_id = '222'")
+    db.run(
+        "UPDATE listings SET pic = 'old.jpg', active = 0, last_seen = '2026-01-01T00:00:00' "
+        "WHERE item_id = '333'"
+    )
+    assert pictures.size(img_dir) == 20
+    assert pictures.prune(db, img_dir) == 2
+    assert sorted(f.name for f in img_dir.iterdir()) == ["ended.jpg", "fresh.jpg", "live.jpg"]
+    assert db.one("SELECT pic FROM listings WHERE item_id = '333'")["pic"] == ""

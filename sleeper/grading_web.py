@@ -1,4 +1,4 @@
-"""The Grading pages: cards away being graded, grouped by submission, and the forms that change them."""
+"""The Grading pages: cards away being graded, a table for each state, and the forms that change them."""
 
 from __future__ import annotations
 
@@ -29,6 +29,12 @@ STATES = (
     ("graded", "Graded"),
     ("done", "Done"),
 )
+# The Sort choices of the page: each orders the cards inside every table. Added is the default.
+SORTS = {
+    "name": lambda r: find.fold(r["name"] or r["line"]),
+    "set": lambda r: (find.fold(r["set_name"] or r["game"]), r["number"]),
+    "grade": lambda r: (not r["grade"], r["grade"]),  # graded first; grades are text
+}
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
 GONE = ("Card not found", "Open Grading", "/grading")
 
@@ -98,10 +104,17 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         return [("ok", DONE[q["done"]])] if q.get("done") in DONE else []
 
     @app.get("/grading", response_class=HTMLResponse)
-    def grading_page(request: Request, owner: str = "", state: str = ""):
+    def grading_page(request: Request, owner: str = "", state: str = "", sort: str = ""):
         groups = grouped(db, refs_dir, owner, state)
         subs = [s for s, _ in groups[1:]]
         rows = sorted(((r, s) for s, items in groups for r in items), key=lambda x: x[0]["id"])
+        if sort in SORTS:
+            rows.sort(key=lambda x: SORTS[sort](x[0]))
+        # one table a state, in the order a card moves through them; a table with no card is left out
+        tables = [
+            (word, [x for x in rows if x[0]["state"] == st])
+            for st, word in grading.STATE_WORDS.items()
+        ]
         tiles = [
             {
                 "id": f"card-{r['id']}",
@@ -122,7 +135,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             request,
             "grading.html",
             rows=[r for r, _ in rows],
-            groups=[(s, items) for s, items in groups if items],
+            tables=[(word, got, any(s for _, s in got)) for word, got in tables if got],
             tiles=cardview.grouped(tiles),
             subs=subs,
             counts=counts,
@@ -131,9 +144,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             cur_state=state,
             owners=OWNERS,
             states=STATES,
-            words=grading.STATE_WORDS,
+            sort=sort if sort in SORTS else "",
             me=grading.ME,
-            no_sub=NO_SUBMISSION,
             notices=notices(request),
         )
 

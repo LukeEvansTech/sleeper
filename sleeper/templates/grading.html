@@ -4,40 +4,43 @@
 {% block title %}Grading{% endblock %}
 {% block main %}
 {% call fkp.page_head("Grading", rows | length, "card", level=1) %}<a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
-{{ fkp.filter_links("/grading", request.query_params, "owner", owners, cur_owner, "All", label="Owner") }}
-{{ fkp.filter_links("/grading", request.query_params, "state", states, cur_state, "All", label="State") }}
 {% set grid = request.query_params.get("view") == "cards" %}
-<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
+<form class="panel filters" method="get" action="/grading" aria-label="Filter cards">
+  {{ fkp.select("owner", "Owner", owners, cur_owner, "Everyone") }}
+  {{ fkp.select("state", "State", states, cur_state, "Every state") }}
+  {{ fkp.select("sort", "Sort", [("name", "Name"), ("set", "Set"), ("grade", "Grade")], sort, "Added") }}
+  {% if grid %}<input type="hidden" name="view" value="cards">{% endif %}
+  {{ filter_box.box(request.query_params.get("q", "")) }}
+  {{ fkp.buttons("/grading") }}
+</form>
 {{ fkp.view_switch("/grading", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
-{% if not groups %}
+{% if not tables %}
 <div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
 {% elif grid %}
 {{ fkp.picture_grid(tiles, "card") }}
 {% else %}
-<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Cards in grading"><table class="wide-table">
-  <thead><tr><th>Card</th><th>Grade</th><th>State</th><th class="r">Actions</th></tr></thead>
-  {% for sub, items in groups %}
+{% for title, items, has_sub in tables %}
+<section class="panel" data-find-group>
+  {{ fkp.panel_head(title, items | length, "card") }}
+  <div class="scroll" tabindex="0" role="region" aria-label="{{ title }}"><table class="wide-table">
+  <thead><tr><th>Card</th>{% if has_sub %}<th>Submission</th>{% endif %}<th>Grade</th><th class="r">Actions</th></tr></thead>
   <tbody>
-  {% if sub %}
-  {% call fkp.group_row(sub.grader ~ " " ~ (sub.ref or "#" ~ sub.id) ~ " · " ~ sub.status, items | length, "card", colspan=4, id="submission-" ~ sub.id) %}<a class="btn" href="/grading/submissions/{{ sub.id }}">Edit</a>{% endcall %}
-  {% else %}
-  {{ fkp.group_row(no_sub, items | length, "card", colspan=4, id="submission-none") }}
-  {% endif %}
-  {% for c in items %}
+  {% for c, sub in items %}
   <tr id="card-{{ c.id }}" data-q="{{ find.grading(c, sub) }}">
     <td><div class="item">
       {% if c.art %}{{ fkp.picture('/refs/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
       <div><b><a href="/grading/cards/{{ c.id }}">{{ c.name or c.line }}</a></b>
       <small>{% if c.name %}{{ c.set_name or c.game }}{% if c.number %} · {{ c.number }}{% endif %}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}</small></div>
     </div></td>
+    {% if has_sub %}<td data-label="Submission">{% if sub %}<a href="/grading/submissions/{{ sub.id }}">{{ sub.grader }} {{ sub.ref or "#" ~ sub.id }}</a> <small>{{ sub.status }}</small>{% else %}<span class="muted">None</span>{% endif %}</td>{% endif %}
     <td data-label="Grade">{% if c.grade %}{{ c.grade }}{% else %}<span class="muted">Not yet</span>{% endif %}</td>
-    <td data-label="State">{{ fkp.badge(words[c.state], "ok" if c.state == "moved" else "") }}</td>
     <td class="r"><a class="btn" href="/grading/cards/{{ c.id }}">Edit</a></td>
   </tr>
   {% endfor %}
   </tbody>
-  {% endfor %}
-</table></div></div>
+  </table></div>
+</section>
+{% endfor %}
 {% endif %}
 {{ filter_box.script(tiles) }}
 <section class="panel">

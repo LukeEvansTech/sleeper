@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -30,7 +31,7 @@ STATES = (
     ("done", "Done"),
 )
 # The Sort choices of the page: each orders the cards inside every table. Added is the default.
-SORTS = {
+SORTS: dict[str, Callable[[dict], Any]] = {
     "name": lambda r: find.fold(r["name"] or r["line"]),
     "set": lambda r: (find.fold(r["set_name"] or r["game"]), r["number"]),
     "grade": lambda r: (not r["grade"], r["grade"]),  # graded first; grades are text

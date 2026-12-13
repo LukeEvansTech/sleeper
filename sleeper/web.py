@@ -14,13 +14,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import (
-    FileResponse,
     HTMLResponse,
     PlainTextResponse,
     RedirectResponse,
 )
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, guard, metrics, notify, pages
+from fieldkit import design, guard, images, metrics, notify, pages
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -951,21 +950,22 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def api_refs() -> list[str]:
         return sorted(p.name for p in s.refs_dir.iterdir())
 
+    def picture(request: Request, base: Path, name: str):
+        """A name here is a card's or an item's, reused for new content: kept a day, then checked."""
+        if not SAFE_NAME.match(name):
+            raise HTTPException(404, "no such image")
+        kind = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+        return images.response(request, base / name, max_age=86400, media_type=kind)
+
     @app.get("/refs/{name}")
-    def ref_file(name: str):
-        return _file(s.refs_dir, name)
+    def ref_file(request: Request, name: str):
+        return picture(request, s.refs_dir, name)
 
     @app.get("/photos/{name}")
-    def photo_file(name: str):
-        return _file(s.photos_dir, name)
+    def photo_file(request: Request, name: str):
+        return picture(request, s.photos_dir, name)
 
     return app
-
-
-def _file(base: Path, name: str) -> FileResponse:
-    if not SAFE_NAME.match(name) or not (base / name).is_file():
-        raise HTTPException(404, "no such image")
-    return FileResponse(base / name, headers={"Cache-Control": "max-age=86400"})
 
 
 def rating_tone(

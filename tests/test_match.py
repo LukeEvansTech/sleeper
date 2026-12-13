@@ -1,3 +1,4 @@
+import pytest
 from sleeper import match
 
 EDWARD = {"set": "FMA", "who": "Edward Elric", "max": {"2": 1000}, "rawmax": {"2": 300}}
@@ -320,3 +321,54 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
     assert match.says_foil("Surge Foil, not foiled twice") and match.says_foil("NONFOIL and Foil")
     for no in ("Non-Foil", "Nonfoil", "Non Foil", "Not Foil", "Non - Foil", "No foil"):
         assert match.why_dropped(w, "raw", f"Meteorfall {no} NM", "") == "foil"
+
+
+def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
+    w = {"_id": 1, "who": "Duncan Idaho", "q": "duncan idaho dune secret lair psa", "nostar": True}
+    anyg = {**w, "grades": "any"}
+    assert match.why_dropped(w, "psa", "Duncan Idaho Secret Lair PSA 9", "") == "grade"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA 9", "") is None
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair CGC 9", "") is not None
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA ready", "") == "grade"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho potential PSA 9", "") == "prospect"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho PSA 9?", "") == "prospect"
+    for title, want in (
+        ("Duncan Idaho PSA 9 MINT", "g9"),
+        ("Duncan Idaho PSA9", "g9"),
+        ("Duncan Idaho PSA NM-MT 8.5", "g8.5"),
+        ("Duncan Idaho PSA 10 GEM MINT", "-"),
+        ("Duncan Idaho SLD #808 PSA GEM MT 10", "-"),
+        ("Duncan Idaho PSA POP 1 MINT 9", "-"),  # a pop count is not a grade
+    ):
+        assert match.bucket(anyg, "psa", title) == want, title
+    assert match.bucket(w, "psa", "Duncan Idaho PSA 9") == "-"  # a PSA 10 want has no grade bucket
+    assert match.bucket(anyg, "raw", "Duncan Idaho like a PSA 9") == "-"
+    assert match.label("psa", "g9") == "PSA 9" and match.label("psa", "2") == "PSA 10"
+    assert match.label("raw") == "raw"
+    assert match.star_label("g9") == "" and match.star_label("2") == "2★"
+    assert match.star_label("-") == "" and match.star_label("") == ""
+    # stars stay apart within a grade
+    assert match.bucket(anyg, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
+    assert match.label("psa", "g9s2") == "PSA 9" and match.star_label("g9s2") == "2★"
+    caps = {**anyg, "max": {"g9": 50, "any": 300}}
+    assert (
+        match.ceiling(caps, "psa", "g9s2", {}) == 50 and match.ceiling(caps, "psa", "g9", {}) == 50
+    )
+    assert (
+        match.ceiling(caps, "psa", "g8", {}) == 300 and match.ceiling(caps, "psa", "-", {}) == 300
+    )
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho PSA POP 1 MINT 9", "") == "grade"
+    ua = {"_id": 2, "who": "Edward Elric", "set": "FMA", "grades": "any"}
+    assert " psa 10 " not in match.searches(ua)[0][1] and " psa " in match.searches(ua)[0][1]
+    assert " psa 10 " in match.searches({**ua, "grades": None})[0][1]
+
+
+def test_the_want_form_keeps_a_grade_buckets_ceiling():
+    from sleeper import wantform
+
+    form = {"who": "Duncan Idaho", "set": "DUNE", "q": "duncan idaho psa", "max_any": "150"}
+    form["extra"] = '{"grades": "any", "max": {"g9": 50, "any": 300}}'
+    assert wantform.spec_from_form(form)["max"] == {"g9": 50, "any": 150.0}
+    form["extra"] = '{"grades": "any", "max": {"g9": "oops"}}'
+    with pytest.raises(ValueError, match="grade's ceiling"):
+        wantform.spec_from_form(form)

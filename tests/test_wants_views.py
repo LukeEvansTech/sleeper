@@ -105,3 +105,11 @@ def test_a_want_paused_for_days_comes_back_on_its_own(tmp_path, monkeypatch):
     db.watched()
     w = db.want(want_id)
     assert w["_enabled"] and "resume" not in w
+
+
+def test_the_edit_form_carries_a_grade_buckets_ceiling_in_the_advanced_box(client):
+    spec = {"set": "DUNE", "who": "Duncan Idaho", "q": "d psa", "grades": "any"}
+    client.post("/api/import", json={"wants": [spec | {"max": {"g9": 50, "any": 300}}]})
+    page = client.get("/wants/4").text
+    assert "g9" in page and "Duncan Idaho" in page  # saved back through the box, not dropped
+    assert "g9" not in client.get("/wants/1").text

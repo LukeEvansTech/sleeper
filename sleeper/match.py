@@ -55,8 +55,8 @@ LANG_PLACES = {"japanese": ("Japan",), "chinese": ("China", "Hong Kong", "Taiwan
 # ("TAG 9", "TAG GEM MINT 10"), never before a card number ("Ace 10-131S").
 # A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?".
 PSA_HOPE = re.compile(
-    r"psa ?10\s*(?:(?:contender|candidate|potential|worthy)\b|\?)"
-    r"|(?:potential|possible|future|could be|should be)\s+(?:a\s+)?psa ?10",
+    r"psa ?(?:10|[1-9](?:\.5)?)\s*(?:(?:contender|candidate|potential|worthy)\b|\?)"
+    r"|(?:potential|possible|future|could be|should be)\s+(?:a\s+)?psa ?(?:10|[1-9])",
     re.I,
 )
 
@@ -158,6 +158,40 @@ def stars(title: str) -> str:
     return "-"
 
 
+# A PSA grade in a title: "PSA 9", "PSA9", "PSA MINT 9", "PSA NM-MT 8.5"; never a card number or
+# a pop count ("PSA POP 1"), so only a grade's own words may sit between.
+PSA_GRADE = re.compile(
+    r"\bpsa[\s:]*(?:(?:gem|mint|mt|nm|ex|vg|graded?)[\s-]*)*(10|[1-9](?:\.5)?)\b(?![-/.]\w)"
+)
+
+
+def bucket(w: dict, kind: str, title: str) -> str:
+    """The price bucket of a listing or sale: its stars, and for a slab below PSA 10 its grade
+    first ("g9", "g9s2" with two stars). Only a want with ``"grades": "any"`` takes such a slab,
+    and the bucket keeps its ceiling, sold comps and trend apart from the PSA 10s."""
+    star = stars(title)
+    m = PSA_GRADE.search(title.lower()) if kind == "psa" and w.get("grades") == "any" else None
+    if not m or m.group(1) == "10":
+        return star
+    return f"g{m.group(1)}" + (f"s{star}" if star != "-" else "")
+
+
+def grade_of(star: str) -> str:
+    """The PSA grade a bucket stands for: "9" for "g9s2", "10" for a plain star bucket."""
+    return star[1:].partition("s")[0] if star.startswith("g") else "10"
+
+
+def label(kind: str, star: str = "-") -> str:
+    """What a listing or sale is, in words: "PSA 10", "PSA 9" or "raw"."""
+    return f"PSA {grade_of(star)}" if kind == "psa" else "raw"
+
+
+def star_label(star: str) -> str:
+    """ "2★" for a bucket with stars ("2", "g9s2"); nothing for one without."""
+    n = star.partition("s")[2] if star.startswith("g") else star.strip("-")
+    return f"{n}★" if n else ""
+
+
 def stated_stars(title: str) -> str:
     """The star count a title states outright ("2 star", "★★", "SR**"), else "-". Unlike stars(),
     words like "parallel" or "alt art" say nothing about the tier, so they don't count here."""
@@ -186,7 +220,7 @@ def searches(w: dict) -> list[tuple[str, str]]:
     words = ua["words"]
     if w.get("lang") == "japanese":  # Japanese listings carry UAPR, not the English set codes
         words = re.sub(r",[u]ex?\d\dbt", "", words)[:-1] + ",uapr,japanese)"
-    out = [("psa", f"{name} psa 10 {words}")]
+    out = [("psa", f"{name} psa{'' if w.get('grades') == 'any' else ' 10'} {words}")]
     if w.get("raw", True):
         out.append(("raw", f"union arena {ua['raw']} {name} -psa -bgs -cgc -tag"))
     return out
@@ -293,6 +327,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
             return "grader"  # PSA only: a CGC, BGS or "TAG 10, PSA 10 equivalent" slab
         if PSA_HOPE.search(t):
             return "prospect"  # a raw card titled as a PSA 10 prospect, not a slab
+        if w.get("grades") == "any" and PSA_GRADE.search(t):
+            return None  # this want takes a PSA slab of any grade
         return None if re.search(r"psa ?10|psa gem", t) else "grade"
     if GRADED.search(t):
         return "graded"
@@ -327,6 +363,8 @@ def ceiling(w: dict, kind: str, star: str, defaults: dict) -> float | None:
         return float(defaults["raw_1star_max"]) if star == "1" else None
     if star in mx:
         return float(mx[star])
+    if "g" + grade_of(star) in mx:  # a grade's ceiling covers its starred copies too
+        return float(mx["g" + grade_of(star)])
     if "any" in mx:
         return float(mx["any"])
     return float(defaults["psa_1star_max"]) if star == "1" else None

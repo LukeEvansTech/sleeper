@@ -75,10 +75,6 @@ def bid(v) -> str:
     return f"${f:,.2f}" if math.isfinite(f) else ""
 
 
-def star_label(star: str) -> str:
-    return f"{star}★" if star and star != "-" else ""
-
-
 def ebay_img(src: str, size: int = 500) -> str:
     return re.sub(r"s-l\d+\.", f"s-l{size}.", src or "")
 
@@ -168,7 +164,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl = Jinja2Templates(directory=HERE / "templates")
     tpl.env.filters["money"] = money
     tpl.env.filters["bid"] = bid
-    tpl.env.filters["star"] = star_label
+    tpl.env.filters["star"] = match.star_label
     tpl.env.filters["ebay_img"] = ebay_img
     tpl.env.filters["pct"] = pct
     tpl.env.filters["finish"] = cards.finish
@@ -181,7 +177,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["new_hours"] = NEW_HOURS
     tpl.env.globals["want_form"] = wantform
     tpl.env.globals["find"] = find
-    tpl.env.globals.update(view_labels=cards.VIEW_LABELS, own=owned.OWN, grade_max=owned.GRADE_MAX)
+    tpl.env.globals.update(
+        view_labels=cards.VIEW_LABELS,
+        own=owned.OWN,
+        grade_max=owned.GRADE_MAX,
+        kind_label=match.label,
+    )
     pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
@@ -787,6 +788,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
         extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
+        held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
+        extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
         return page(
             request,
             "want_form.html",

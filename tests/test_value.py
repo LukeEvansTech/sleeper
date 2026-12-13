@@ -253,3 +253,12 @@ def test_a_running_auction_is_never_a_steal_on_its_opening_bid():
     assert value.Verdict("great", "", "", total=30, median=100).steal
     assert not value.Verdict("great", "", "", total=30, median=100, expected=100).steal
     assert not value.Verdict("great", "", "", total=50, median=100).steal
+
+
+def test_a_lower_grade_slab_is_named_and_judged_on_its_own_grades_sales():
+    cmp = value.comps(sold("psa", "2", 400, 420) + sold("psa", "g9", 100, 110, 120), TODAY)
+    v = value.assess({**listing(usd=90), "star": "g9"}, W, cmp, [], {}, 39.99, 6)
+    assert "PSA 9 $90" in v.headline and "PSA 10" not in v.headline and "★" not in v.headline
+    assert v.median == 110 and any("PSA 9 sold median $110" in r for r in v.reasons)
+    none = value.assess({**listing(usd=90), "star": "g8"}, W, cmp, [], {}, 39.99, 6)
+    assert none.median is None and any("No PSA 8 sales" in r for r in none.reasons)

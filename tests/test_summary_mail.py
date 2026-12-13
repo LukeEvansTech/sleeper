@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from fieldkit import design
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader
+from sleeper import match
 
 TEMPLATES = Path(__file__).parent.parent / "sleeper" / "templates"
 RATINGS = ("great", "good", "fair", "high", "unknown")
@@ -34,6 +35,7 @@ def render(cap: int = 2) -> str:
     env = Environment(loader=loader, autoescape=True)
     for name in ("money", "bid", "star", "when", "day"):
         env.filters[name] = str
+    env.globals["kind_label"] = match.label
     rows = [card(i, r, i % 2 == 0) for i, r in enumerate(RATINGS)]
     g = {
         "now": dt.datetime(2026, 1, 1),

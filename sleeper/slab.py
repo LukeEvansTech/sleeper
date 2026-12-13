@@ -15,6 +15,8 @@ from fieldkit import images, llm_cache
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 
+from . import match
+
 log = logging.getLogger(__name__)
 
 GRADERS = {"PSA", "CGC", "BGS", "SGC", "TAG", "ACE", "ARS", "OTHER", "NONE"}
@@ -135,9 +137,10 @@ def unsure(v: dict, want: dict | None = None) -> bool:
     return not v.get("sure") or v.get("grader") == "NONE" or not grade_of(v) or no_finish
 
 
-def wrong(v: dict | None, want: dict | str | None = None) -> str:
-    """Why a slab read rules out a PSA 10 listing of a want, or ''. The want may be given as its
-    language alone (None: English); a want with ``foil`` set takes only a label that says foil."""
+def wrong(v: dict | None, want: dict | str | None = None, star: str = "-") -> str:
+    """Why a slab read rules out a PSA listing of a want, or ''. The want may be given as its
+    language alone (None: English); a want with ``foil`` set takes only a label that says foil.
+    ``star`` is the listing's bucket: one titled a lower grade ("g9") needs only that grade."""
     ask = want if isinstance(want, dict) else {"lang": want}
     lang = ask.get("lang")
     if not v or not v["sure"]:
@@ -151,7 +154,7 @@ def wrong(v: dict | None, want: dict | str | None = None) -> str:
     if said in LANGS and said.lower() != (lang or "english"):
         return f"slab says {said.title()}"
     grade = grade_of(v)
-    if grade is not None and grade < 10:
+    if grade is not None and grade < float(match.grade_of(star)):
         return f"slab is PSA {v['grade']}"
     # Titles leave the finish out; the label does not (a null read is inconclusive).
     return NOT_FOIL if ask.get("foil") and v.get("foil") is False else ""

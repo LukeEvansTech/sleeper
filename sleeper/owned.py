@@ -84,6 +84,7 @@ def value(db: DB, w: dict) -> dict | None:
     bucket = "" if stars is None else str(stars) if stars else "-"
     rows = db.all(
         "SELECT usd, date FROM sold WHERE want_id = ? AND kind = 'psa' AND (? = '' OR star = ?) "
+        "AND star NOT LIKE 'g%' "  # a lower grade's sales say nothing of a PSA 10's worth
         "ORDER BY date DESC LIMIT ?",
         match.comp_id(w),
         bucket,

@@ -110,6 +110,12 @@ def test_an_owned_print_is_valued_on_its_own_star_bucket_and_stays_off_after_an_
         }
     )
     assert owned.value(db, db.want(mixed))["n"] == 5  # two rarities: every sale counts
+    db.run(
+        "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
+        "VALUES ('low', ?, 'psa', 'g9', 1, '2099-01-01', 'PSA 9')",
+        fam,
+    )
+    assert owned.value(db, db.want(mixed))["n"] == 5  # a PSA 9 sale is not a PSA 10's worth
     db.save_want(db.want(two), two, enabled=True)
     assert db.want(two)["_enabled"] is False
 

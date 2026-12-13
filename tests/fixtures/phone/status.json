@@ -1,6 +1,6 @@
 {
   "name": "sleeper",
-  "version": "VERSION",
+  "version": "0.28.1",
   "api": 1,
   "running": false,
   "last_run": {
@@ -18,7 +18,7 @@
     "summary": "0 listings read."
   },
   "last_success_at": "2026-12-05T08:04:00Z",
-  "next_run_at": "NEXT",
+  "next_run_at": "2026-12-05T12:00:00Z",
   "title": "Last run failed",
   "tone": "bad",
   "note": null,
@@ -38,7 +38,7 @@
     {
       "label": "Next run",
       "value": null,
-      "at": "NEXT",
+      "at": "2026-12-05T12:00:00Z",
       "tone": "plain"
     }
   ]

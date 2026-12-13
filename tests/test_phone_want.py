@@ -139,3 +139,14 @@ def test_cross_site_browser_post_refused(env):
     r = client.post("/api/v1/wants", json=GOOD, headers={"sec-fetch-site": "cross-site"})
     assert r.status_code == 403
     assert not db.wants()
+
+
+def test_the_phone_removes_a_want_and_says_which(env):
+    db, client = env
+    added = client.post("/api/v1/wants", json=GOOD)
+    assert added.status_code == 201
+    want_id = db.wants()[0]["_id"]
+    gone = client.delete(f"/api/v1/wants/{want_id}")
+    assert gone.status_code == 200 and gone.json() == {"message": "Removed Quillfern Lantern Moth."}
+    assert not db.wants()
+    assert client.delete(f"/api/v1/wants/{want_id}").status_code == 404

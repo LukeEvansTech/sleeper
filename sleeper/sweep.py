@@ -986,6 +986,11 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
     except Exception as e:
         log.exception("sweep failed")
+        # Says why at once, before the ledger is touched: a full disk must not silence it. The
+        # cluster's alert on the last success is the net under it.
+        if notify_on:
+            words = ("Problem: the sweep crashed", type(e).__name__, "Open the runs")
+            _tell(db, s, words, "/runs", "runs", collapse="sweep-crashed")
         if not run_id:
             raise
         runs.finish(db, run_id, status="failed", error=f"{type(e).__name__}: {e}"[:500])

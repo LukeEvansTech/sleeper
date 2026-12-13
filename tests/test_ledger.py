@@ -102,10 +102,17 @@ def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("disk on fire")
 
+    told = []
     monkeypatch.setattr(sweep, "rate", boom)
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: told.append((a[1:5], k["collapse"])))
     run_id = sweep_with(db, s, lambda _n: [ROW])
     row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
     assert row["status"] == "failed" and row["error"] == "RuntimeError: disk on fire"
+    # it says so at once: the error's name only, never its message
+    words = ("Problem: the sweep crashed", "RuntimeError", "https://sleeper.example/runs")
+    assert told == [((*words, "Open the runs"), "sweep-crashed")]
+    sweep_with(db, s, lambda _n: [ROW], notify_on=False)  # a quiet sweep crashes quietly
+    assert len(told) == 1
 
 
 def test_two_sweeps_cannot_overlap_and_a_cut_off_one_is_marked_interrupted(

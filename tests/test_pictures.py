@@ -36,6 +36,17 @@ def test_a_sweep_keeps_a_photo_once_and_pages_load_the_kept_copy(env, monkeypatc
     assert asked[-1] == "https://i.ebayimg.com/images/g/x/s-l500.jpg" and len(asked) == 2
 
 
+def test_an_outage_stops_the_downloads_so_the_alerts_are_not_held(env, monkeypatch):
+    db, _client, _run = env
+    db.run("UPDATE listings SET img = ?", IMG)  # three live listings, all with a photo to fetch
+    asked = []
+    monkeypatch.setattr(pictures, "MISSES", 2)
+    monkeypatch.setattr(pictures.images, "download", lambda url, _dir: asked.append(url) or "")
+    assert pictures.keep(db, config.load().img_dir) == 0 and len(asked) == 2
+    monkeypatch.setattr(pictures, "SECONDS", -1.0)  # out of time before the first
+    assert pictures.keep(db, config.load().img_dir) == 0 and len(asked) == 2
+
+
 def test_a_listing_with_no_kept_photo_loads_ebays():
     assert (
         pictures.url({"img": IMG, "pic": ""}, 300) == "https://i.ebayimg.com/images/g/x/s-l300.jpg"

@@ -43,7 +43,7 @@ holds what the code does not say.
   ceiling (`max.g9`, else `max.any`), sold comps and trend never mix with the PSA 10s. The label
   read drops one whose label is below the grade its title claims. Name it with `match.label`.
 - **A listing's photo is kept once** (owner's decision, 2026-12-13): each sweep downloads the photos
-  of live listings that have none, at most 300 a sweep, into `img/`, and pages and the phone load
+  of live listings that have none, for at most a minute a sweep, into `img/`, and pages and the phone load
   `/img/<name>`. A listing with none kept yet loads eBay's; the enlarged view always does.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.

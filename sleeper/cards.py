@@ -17,6 +17,8 @@ FRANCHISES = (
     ("Avatar: The Last Airbender", ("TLA", "TLE"), ("avatar",)),
     ("The Lord of the Rings", ("LTR", "LTC", "HOB", "HOC"), ("lord of the rings", "hobbit")),
     ("Spider-Man", ("SPM",), ("spider-man",)),
+    ("Dune", ("DUNE",), ("secret lair x dune",)),
+    ("Hatsune Miku", ("MIKU",), ("hatsune miku",)),
     ("Pokémon", ("PKM",), ("pokemon", "pokémon")),
     ("Dragon Ball Super", ("DBS",), ("dragon ball",)),
     ("Evangelion", ("EVA",), ("evangelion",)),
@@ -26,7 +28,21 @@ FRANCHISES = (
 )
 OTHER = "Other"
 # Magic set tags: their listings say which finish the copy is.
-MTG_SETS = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC", "SPM", "SLD"}
+MTG_SETS = {
+    "FIN",
+    "FIC",
+    "FCA",
+    "TLA",
+    "TLE",
+    "LTR",
+    "LTC",
+    "HOB",
+    "HOC",
+    "SPM",
+    "SLD",
+    "DUNE",
+    "MIKU",
+}
 VIEW_LABELS = {
     "list": "Table",
     "cards": "Cards",

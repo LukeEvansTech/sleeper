@@ -41,7 +41,7 @@ def test_each_alert_passes_exact_arguments(env):
                 f"https://sleeper.example/run/{run1}",
                 "Open deals",
             ),
-            {"db": db, "common": s.common},
+            {"db": db, "common": s.common, "open": "deals"},
         ),
         (
             (
@@ -61,7 +61,7 @@ def test_each_alert_passes_exact_arguments(env):
                 f"https://sleeper.example/run/{run2}",
                 "Open all deals",
             ),
-            {"db": db, "common": s.common},
+            {"db": db, "common": s.common, "open": "deals"},
         ),
         (
             (
@@ -71,6 +71,6 @@ def test_each_alert_passes_exact_arguments(env):
                 "https://sleeper.example/",
                 "Open sleeper",
             ),
-            {"db": db, "common": s.common},
+            {"db": db, "common": s.common, "open": "deals"},
         ),
     ]

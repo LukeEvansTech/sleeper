@@ -1,4 +1,4 @@
-"""Alerts on the phone app: the device routes, the sweep's pushes, push-test and the phone fixture."""
+"""Alerts on the phone app: the device routes, the alerts' pushes, push-test and the phone fixture."""
 
 # pylint: disable=redefined-outer-name  # pytest fixtures are injected by name
 import functools
@@ -84,9 +84,10 @@ def apple_answers(monkeypatch, status=200):
     return apple
 
 
-def pushover(monkeypatch):
+def pushover(monkeypatch, answer="sent"):
+    """The channels answer ``answer``; each call's (urls, title, body, link, button, priority)."""
     sent = []
-    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append((a, k)) or "sent")
+    monkeypatch.setattr(sweep.notify, "_apprise", lambda *a: sent.append(a) or answer)
     return sent
 
 
@@ -144,7 +145,7 @@ def test_another_site_cannot_register_a_device(tmp_path, monkeypatch):
     assert not devices(db)
 
 
-# 3. The sweep's alerts on the phones.
+# 3. Each alert on the phones, from the one send that also reaches the channels.
 
 
 def test_each_pushover_alert_goes_to_the_phones_with_the_same_words(tmp_path, monkeypatch):
@@ -155,7 +156,7 @@ def test_each_pushover_alert_goes_to_the_phones_with_the_same_words(tmp_path, mo
     run1, run2 = sweeps(s, db, client)
     phones = apple.sent()
     assert [(p["aps"]["alert"]["title"], p["aps"]["alert"]["body"]) for p, _, _ in phones] == [
-        a[1:3] for a, _ in sent
+        a[1:3] for a in sent
     ]
     baseline, deal, rest = phones
     assert "open" not in baseline[0] and baseline[1] is None
@@ -169,6 +170,36 @@ def test_each_pushover_alert_goes_to_the_phones_with_the_same_words(tmp_path, mo
     assert apple.requests[1].url.path == f"/3/device/{TOKEN}"
     for run in (run1, run2):
         assert db.one("SELECT status FROM runs WHERE id = ?", run)["status"] == "success"
+    # Each alert is in the history once, with the path the phone opens.
+    kept = client.get("/api/v1/notifications").json()
+    assert kept["total"] == 3
+    assert [(i["title"], i["open"]) for i in kept["items"]] == [
+        (a[1], "deals/222/psa" if a is sent[1] else None) for a in reversed(sent)
+    ]
+
+
+def test_the_test_alert_reaches_the_phones_once(tmp_path, monkeypatch):
+    _, _, client = build(tmp_path, monkeypatch)
+    pushover(monkeypatch)
+    apple = apple_answers(monkeypatch)
+    client.put(f"/api/v1/devices/{TOKEN}", json={"environment": "production"})
+    assert client.post("/ops/test-alert").text == "sent"
+    assert [p["aps"]["alert"]["title"] for p, _, _ in apple.sent()] == ["sleeper test alert"]
+    assert client.get("/api/v1/notifications").json()["total"] == 1
+
+
+def test_an_alert_the_channels_refused_is_not_marked_sent_though_the_phone_took_it(
+    tmp_path, monkeypatch
+):
+    s, db, client = build(tmp_path, monkeypatch)
+    sent = pushover(monkeypatch, "failed: a channel refused the message")
+    apple = apple_answers(monkeypatch)
+    client.put(f"/api/v1/devices/{TOKEN}", json={"environment": "production"})
+    db.put("baseline_done", True)  # so the sweeps send a deal's own alert and the rest
+    run1, _ = sweeps(s, db, client)
+    assert len(apple.requests) == len(sent) == 3
+    assert db.one("SELECT count(*) AS n FROM alerts")["n"] == 0
+    assert "failed" in db.one("SELECT alerts FROM runs WHERE id = ?", run1)["alerts"]
 
 
 def test_with_apns_unset_nothing_reaches_apple_and_pushover_is_unchanged(tmp_path, monkeypatch):
@@ -178,20 +209,22 @@ def test_with_apns_unset_nothing_reaches_apple_and_pushover_is_unchanged(tmp_pat
     client.put(f"/api/v1/devices/{TOKEN}", json={"environment": "production"})
     run1, run2 = sweeps(s, db, client)
     assert not apple.requests
-    assert [a for a, _ in sent] == [
+    assert sent == [
         (
             URLS,
             "sleeper is watching: 1 deals live now",
             "From now on each new deal gets its own alert.",
             f"{OURS}/run/{run1}",
             "Open deals",
+            0,
         ),
         (
             URLS,
             "GOOD: Mossling PSA 10 $656",
-            sent[1][0][2],  # wording pinned in test_alert_wording
+            sent[1][2],  # wording pinned in test_alert_wording
             f"{OURS}/deal/222/psa",
             "Open deal",
+            0,
         ),
         (
             URLS,
@@ -199,9 +232,9 @@ def test_with_apns_unset_nothing_reaches_apple_and_pushover_is_unchanged(tmp_pat
             "good: Mossling PSA 10 $666",
             f"{OURS}/run/{run2}",
             "Open all deals",
+            0,
         ),
     ]
-    assert all(k == {} for _, k in sent)
 
 
 @pytest.mark.parametrize("how", ["raises", "refused", "unreachable"])

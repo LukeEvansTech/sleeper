@@ -18,6 +18,7 @@ from sleeper.web import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures" / "phone"
 NOW = dt.date(2026, 12, 5)
+NEXT = "2026-12-05T12:00:00Z"  # stands for the next run in status.json, so the phone can decode it
 SEEN = "2026-12-05 10:00:00"  # a sweep time the deal page can read  # the trend sentence counts days back from here
 WANTS = [
     {"set": "FIN", "who": "Quillfern Lantern Moth", "q": "quillfern lantern moth"},
@@ -207,11 +208,11 @@ def _run_rows(db):
 def _steady(status: dict) -> dict:
     """Status without what changes by the clock or the build: the next run and the version."""
     lines = [
-        {**x, "at": "NEXT" if x["at"] == status["next_run_at"] else x["at"]}
+        {**x, "at": NEXT if x["at"] == status["next_run_at"] else x["at"]}
         for x in status["lines"]
         if x["label"] != "Version"
     ]
-    return {**status, "version": "VERSION", "next_run_at": "NEXT", "lines": lines}
+    return {**status, "version": "0.28.1", "next_run_at": NEXT, "lines": lines}
 
 
 def test_the_phone_reads_status_and_runs(env):

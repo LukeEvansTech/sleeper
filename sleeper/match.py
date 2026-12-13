@@ -158,8 +158,11 @@ def stars(title: str) -> str:
     return "-"
 
 
-# A PSA grade in a title: "PSA 9", "PSA9", "PSA MINT 9", "PSA NM-MT 8.5"; never a card number.
-PSA_GRADE = re.compile(r"\bpsa\D{0,12}?(10|[1-9](?:\.5)?)\b(?![-/.]\w)")
+# A PSA grade in a title: "PSA 9", "PSA9", "PSA MINT 9", "PSA NM-MT 8.5"; never a card number or
+# a pop count ("PSA POP 1"), so only a grade's own words may sit between.
+PSA_GRADE = re.compile(
+    r"\bpsa[\s:]*(?:(?:gem|mint|mt|nm|ex|vg|graded?)[\s-]*)*(10|[1-9](?:\.5)?)\b(?![-/.]\w)"
+)
 
 
 def bucket(w: dict, kind: str, title: str) -> str:
@@ -360,6 +363,8 @@ def ceiling(w: dict, kind: str, star: str, defaults: dict) -> float | None:
         return float(defaults["raw_1star_max"]) if star == "1" else None
     if star in mx:
         return float(mx[star])
+    if "g" + grade_of(star) in mx:  # a grade's ceiling covers its starred copies too
+        return float(mx["g" + grade_of(star)])
     if "any" in mx:
         return float(mx["any"])
     return float(defaults["psa_1star_max"]) if star == "1" else None

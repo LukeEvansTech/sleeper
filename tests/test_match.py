@@ -338,6 +338,7 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
         ("Duncan Idaho PSA NM-MT 8.5", "g8.5"),
         ("Duncan Idaho PSA 10 GEM MINT", "-"),
         ("Duncan Idaho SLD #808 PSA GEM MT 10", "-"),
+        ("Duncan Idaho PSA POP 1 MINT 9", "-"),  # a pop count is not a grade
     ):
         assert match.bucket(anyg, "psa", title) == want, title
     assert match.bucket(w, "psa", "Duncan Idaho PSA 9") == "-"  # a PSA 10 want has no grade bucket
@@ -349,6 +350,14 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
     # stars stay apart within a grade
     assert match.bucket(anyg, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
     assert match.label("psa", "g9s2") == "PSA 9" and match.star_label("g9s2") == "2★"
+    caps = {**anyg, "max": {"g9": 50, "any": 300}}
+    assert (
+        match.ceiling(caps, "psa", "g9s2", {}) == 50 and match.ceiling(caps, "psa", "g9", {}) == 50
+    )
+    assert (
+        match.ceiling(caps, "psa", "g8", {}) == 300 and match.ceiling(caps, "psa", "-", {}) == 300
+    )
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho PSA POP 1 MINT 9", "") == "grade"
     ua = {"_id": 2, "who": "Edward Elric", "set": "FMA", "grades": "any"}
     assert " psa 10 " not in match.searches(ua)[0][1] and " psa " in match.searches(ua)[0][1]
     assert " psa 10 " in match.searches({**ua, "grades": None})[0][1]

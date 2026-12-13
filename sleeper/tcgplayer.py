@@ -61,7 +61,7 @@ def _post(product: int) -> Any:
 def listings(
     product: int, tries: int = 3, wait: float = 20, post: Callable[[int], Any] = _post
 ) -> list[dict] | None:
-    """[{id, usd, ship, title}] for one product; None when every try failed, [] only when the feed
+    """[{id, usd, ship, foil, title}] for one product; None when every try failed, [] only when the feed
     itself says nothing is listed (the same contract as an eBay search)."""
     for attempt in range(tries):
         try:
@@ -71,6 +71,7 @@ def listings(
                     "id": f"{PREFIX}{int(x['listingId'])}",  # the feed sends 679589853.0
                     "usd": float(x["price"]),
                     "ship": float(x.get("shippingPrice") or 0),
+                    "foil": x["printing"] != "Normal",
                     "title": f"{x['condition']}, "
                     f"{'non-foil' if x['printing'] == 'Normal' else x['printing']}, "
                     f"sold by {x['sellerName']} on TCGplayer",
@@ -128,6 +129,7 @@ def collect(
         }
         for r in cache[key]
         if r["id"] not in blocked and r["usd"] > 0
+        if r["foil"] or not w.get("foil")  # a foil want: no non-foil printing
     ]
 
 

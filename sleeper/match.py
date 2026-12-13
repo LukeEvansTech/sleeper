@@ -211,6 +211,11 @@ def search_url(q: str, sold: bool = False) -> str:
     return "https://www.ebay.com/sch/i.html?" + urllib.parse.urlencode(p)
 
 
+def says_foil(title: str) -> bool:
+    """Does a title name a foil finish? "Non-foil", "nonfoil", "not foil" and "no foil" do not."""
+    return "foil" in re.sub(r"\b(non|not|no)\W*foil", " ", title.lower())
+
+
 def keep(w: dict, kind: str, title: str, text: str) -> bool:
     """Does this listing (title plus the search card's full text) belong to the want?"""
     return why_dropped(w, kind, title, text) is None
@@ -234,6 +239,7 @@ REASONS = {
     "prospect": "a raw card sold as a PSA 10 prospect",
     "grade": "not a PSA 10",
     "graded": "a graded card on the raw search",
+    "foil": "a raw copy that does not say foil",
     "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
@@ -290,6 +296,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
         return None if re.search(r"psa ?10|psa gem", t) else "grade"
     if GRADED.search(t):
         return "graded"
+    if w.get("foil") and not says_foil(t):
+        return "foil"  # a slab's label says its finish; a raw copy has only its title
     return None if (bool(w.get("nostar")) or stars(title) != "-") else "unstarred"
 
 

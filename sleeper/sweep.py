@@ -86,7 +86,7 @@ def collect(
                     "item_id": r["id"],
                     "want_id": match.comp_id(w),
                     "kind": kind,
-                    "star": match.stars(r["title"]),
+                    "star": match.bucket(w, kind, r["title"]),
                     "usd": match.money(r["price"]),
                     "date": _sold_date(r["text"], today),
                     "title": r["title"][:200],
@@ -95,7 +95,8 @@ def collect(
         for r in rows:
             if r["id"] in blocked or not match.keep(w, kind, r["title"], r["text"]):
                 continue
-            star = match.stars(r["title"])  # never the print's own: 1★ and 2★ share their art
+            # never the print's own: 1★ and 2★ share their art
+            star = match.bucket(w, kind, r["title"])
             usd = match.money(r["price"])
             if usd <= 0:  # price element missing or unparsed: never a $0 deal
                 continue
@@ -447,7 +448,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         return 0
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
-        "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings "
+        "SELECT item_id, kind, want_id, img, art, slab, deal, star FROM listings "
         "WHERE kind = 'psa' AND active = 1 "
         "AND last_run = ?",
         run_id,
@@ -467,7 +468,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
             continue
         # A read kept from an earlier sweep still faces today's rules (a cached NONE, say).
         cached = json.loads(r["slab"])
-        why = slab.wrong(cached, langs.get(r["want_id"]))
+        why = slab.wrong(cached, langs.get(r["want_id"]), r["star"])
         if not why and cached.get("hold"):
             why = slab.NO_SLAB  # seen bare before, and no PSA slab read since
         on_main = cached.get("main") or _primary(r["item_id"], cached.get("photo") or "")
@@ -525,7 +526,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
             if pending or need_main:
                 v["pending"] = True
         confirmed = v.get("grader") == "PSA" and bool(v.get("sure"))
-        why = slab.wrong(v, lang) if "failed" not in v else ""
+        why = slab.wrong(v, lang, r["star"]) if "failed" not in v else ""
         if bare and not confirmed:
             v["hold"] = True  # only a confident PSA read clears a card seen bare
             why = why or slab.NO_SLAB

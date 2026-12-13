@@ -12,6 +12,8 @@ import re
 import statistics
 from dataclasses import dataclass, field
 
+from . import match
+
 UA_POP_TAG = {"FMA": "fma", "EVA": "eva", "CSM": "csm", "AOT": "aot"}
 
 
@@ -260,7 +262,7 @@ def assess(
             reasons.append(f"Over your ceiling of ${cap:,.0f} by ${total - cap:,.0f}")
 
     same = ten if kind == "psa" else raw
-    label = "PSA 10" if kind == "psa" else "raw"
+    label = match.label(kind, star)
     ratio = None
     expected = total
     if running and same:
@@ -322,13 +324,13 @@ def assess(
                 "but takes weeks and the gem rate is a gamble."
             )
         elif rating in ("great", "good") and ten:
-            advice = "Buy the slab: the price is below what PSA 10s have been selling for."
+            advice = f"Buy the slab: the price is below what {label}s have been selling for."
         elif rating == "good":
-            advice = "Under your ceiling, but there are no PSA 10 sales to compare it with."
+            advice = f"Under your ceiling, but there are no {label} sales to compare it with."
         elif rating == "fair":
             advice = "Fair market price. Buy if you want it now; otherwise offer below the median."
         elif rating == "high":
-            advice = "Pass or offer: priced above recent PSA 10 sales."
+            advice = f"Pass or offer: priced above recent {label} sales."
         else:
             advice = "No sales history yet: judge it on your ceiling alone."
     else:
@@ -362,7 +364,9 @@ def assess(
             anchors.append((cap, f"your ceiling of ${cap:,.0f}"))
         # Value limits: a slab's own median; a raw copy's grading value, else its raw median.
         if kind == "psa" and ten:
-            anchors.append((ten.median * 0.92, f"92% of the PSA 10 sold median ${ten.median:,.0f}"))
+            anchors.append(
+                (ten.median * 0.92, f"92% of the {label} sold median ${ten.median:,.0f}")
+            )
         if kind == "raw":
             # Either route keeps a raw copy a deal, so the more generous one sets the limit.
             routes: list[tuple[float, str]] = []
@@ -421,8 +425,8 @@ def assess(
         held = capped and snipe < same.low
     snipeable = running and same is not None and snipe is not None and not held
 
-    star_txt = f"{star}★ " if star != "-" else ""
-    headline = f"{w['who']} {star_txt}{'PSA 10' if kind == 'psa' else 'raw'} ${total:,.0f}"
+    star_txt = f"{match.star_label(star)} ".lstrip()
+    headline = f"{w['who']} {star_txt}{label} ${total:,.0f}"
     return Verdict(
         rating,
         headline,

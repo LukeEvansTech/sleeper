@@ -420,3 +420,15 @@ def test_an_unsure_reread_keeps_a_bare_card_held(env, monkeypatch):
     monkeypatch.setattr(sweep.slab, "read", lambda *a: pytest.fail("cached read re-read"))
     sweep.slab_check(db, s, run_id)
     assert db.one("SELECT deal FROM listings WHERE item_id = '111'")["deal"] == 0
+
+
+def test_a_slab_titled_a_lower_grade_needs_only_that_grade():
+    nine = _parse('{"grader": "PSA", "grade": "9", "sure": true}')
+    assert slab.wrong(nine, {}, "g9") == "" and slab.wrong(nine, {}, "g8.5") == ""
+    assert slab.wrong(nine, {}, "-") == "slab is PSA 9"  # titled PSA 10
+    assert slab.wrong(_parse('{"grader": "PSA", "grade": "8", "sure": true}'), {}, "g9") == (
+        "slab is PSA 8"
+    )
+    assert slab.wrong(_parse('{"grader": "CGC", "grade": "9", "sure": true}'), {}, "g9") == (
+        "slab is CGC 9"
+    )

@@ -20,8 +20,8 @@ FIGURES = "Show the figures"  # the fold under each chart holding its sales as a
 
 
 def _name(kind: str, star: str) -> str:
-    grade = "PSA 10" if kind == "psa" else "Raw"
-    return f"{star}★ {grade}" if star and star != "-" else grade
+    grade = match.label(kind, star).replace("raw", "Raw")
+    return f"{match.star_label(star)} {grade}".lstrip()
 
 
 def ref_label(low: float) -> str:

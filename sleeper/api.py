@@ -283,7 +283,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             {
                 "name": r["want"]["who"],
                 "set": r["want"].get("set", ""),
-                "kind": "psa 10" if r["kind"] == "psa" else "raw",
+                "kind": match.label(r["kind"], r["star"]).lower(),
                 "href": f"/deal/{r['item_id']}/{r['kind']}",
                 "img": image(r["img"], 140),
                 "side": f"${r['v'].total:,.2f} {r['v'].rating}",

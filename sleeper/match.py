@@ -158,6 +158,30 @@ def stars(title: str) -> str:
     return "-"
 
 
+# A PSA grade in a title: "PSA 9", "PSA9", "PSA MINT 9", "PSA NM-MT 8.5"; never a card number.
+PSA_GRADE = re.compile(r"\bpsa\D{0,12}?(10|[1-9](?:\.5)?)\b(?![-/.]\w)")
+
+
+def bucket(w: dict, kind: str, title: str) -> str:
+    """The price bucket of a listing or sale: its stars, or for a slab below PSA 10 its grade
+    ("g9"). Only a want with ``"grades": "any"`` takes such a slab, and the bucket keeps its
+    ceiling, sold comps and trend apart from the PSA 10s."""
+    m = PSA_GRADE.search(title.lower()) if kind == "psa" and w.get("grades") == "any" else None
+    return f"g{m.group(1)}" if m and m.group(1) != "10" else stars(title)
+
+
+def label(kind: str, star: str = "-") -> str:
+    """What a listing or sale is, in words: "PSA 10", "PSA 9" or "raw"."""
+    if kind != "psa":
+        return "raw"
+    return f"PSA {star[1:]}" if star.startswith("g") else "PSA 10"
+
+
+def star_label(star: str) -> str:
+    """ "2★" for a star bucket; nothing for no stars or a grade bucket."""
+    return f"{star}★" if star and star[0] not in "-g" else ""
+
+
 def stated_stars(title: str) -> str:
     """The star count a title states outright ("2 star", "★★", "SR**"), else "-". Unlike stars(),
     words like "parallel" or "alt art" say nothing about the tier, so they don't count here."""
@@ -293,6 +317,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
             return "grader"  # PSA only: a CGC, BGS or "TAG 10, PSA 10 equivalent" slab
         if PSA_HOPE.search(t):
             return "prospect"  # a raw card titled as a PSA 10 prospect, not a slab
+        if w.get("grades") == "any" and PSA_GRADE.search(t):
+            return None  # this want takes a PSA slab of any grade
         return None if re.search(r"psa ?10|psa gem", t) else "grade"
     if GRADED.search(t):
         return "graded"

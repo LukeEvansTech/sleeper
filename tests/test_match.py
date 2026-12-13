@@ -320,3 +320,25 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
     assert match.says_foil("Surge Foil, not foiled twice") and match.says_foil("NONFOIL and Foil")
     for no in ("Non-Foil", "Nonfoil", "Non Foil", "Not Foil", "Non - Foil", "No foil"):
         assert match.why_dropped(w, "raw", f"Meteorfall {no} NM", "") == "foil"
+
+
+def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
+    w = {"_id": 1, "who": "Duncan Idaho", "q": "duncan idaho dune secret lair psa", "nostar": True}
+    anyg = {**w, "grades": "any"}
+    assert match.why_dropped(w, "psa", "Duncan Idaho Secret Lair PSA 9", "") == "grade"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA 9", "") is None
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair CGC 9", "") is not None
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA ready", "") == "grade"
+    for title, want in (
+        ("Duncan Idaho PSA 9 MINT", "g9"),
+        ("Duncan Idaho PSA9", "g9"),
+        ("Duncan Idaho PSA NM-MT 8.5", "g8.5"),
+        ("Duncan Idaho PSA 10 GEM MINT", "-"),
+        ("Duncan Idaho SLD #808 PSA GEM MT 10", "-"),
+    ):
+        assert match.bucket(anyg, "psa", title) == want, title
+    assert match.bucket(w, "psa", "Duncan Idaho PSA 9") == "-"  # a PSA 10 want has no grade bucket
+    assert match.bucket(anyg, "raw", "Duncan Idaho like a PSA 9") == "-"
+    assert match.label("psa", "g9") == "PSA 9" and match.label("psa", "2") == "PSA 10"
+    assert match.label("raw") == "raw"
+    assert match.star_label("g9") == "" and match.star_label("2") == "2★"

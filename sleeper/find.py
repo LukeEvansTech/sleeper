@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import unicodedata
 
+from . import match
 from .grading import STATE_WORDS
 
 
@@ -35,7 +36,7 @@ def _join(*parts) -> str:
 def listing(r: dict) -> str:
     """A listing on Deals or Ended: its card, set, print code, eBay title and grade."""
     w = r.get("want") or {}
-    grade = "PSA 10" if r.get("kind") == "psa" else "raw"
+    grade = match.label(r.get("kind") or "", r.get("star") or "-")
     return _join(w.get("who"), w.get("set"), w.get("cards"), r.get("title"), grade)
 
 

@@ -7,7 +7,7 @@
   <dt>1★ ceilings</dt><dd>PSA 10 <span class="num">{{ defaults.psa_1star_max | money }}</span>, raw <span class="num">{{ defaults.raw_1star_max | money }}</span> <a href="/wants">Change</a></dd>
   <dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} <span class="num">{{ v | pct }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None</span>{% endfor %}</dd>
 </dl></div></div>
-<form method="post" action="/ops/test-alert"><button class="btn">Send a test alert</button></form>
+<form method="post" action="/ops/test-alert">{{ fkp.button("Send a test alert") }}</form>
 {% if never or raw_off %}
 <section class="panel">
 {{ fkp.panel_head("Wants that cannot match", never | length + raw_off | length, "want") }}

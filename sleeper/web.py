@@ -736,7 +736,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             request,
             "wants.html",
             wants=wants,
-            groups=groups,
+            groups=grading_web.sections(groups, have),
             tiles=cards.grouped(tiles),
             counts=counts,
             sets=sets,

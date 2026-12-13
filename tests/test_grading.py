@@ -243,6 +243,11 @@ def test_the_wants_page_marks_and_filters_by_my_copies(env):
     assert grading_web.held(db, [])[0] == {sky: "In grading"}
     page = client.get("/wants").text
     assert "In grading</span>" in page and "Owl Keeper" in page
+    # two parts, the wants with nothing held first; no card to submit, so no such part
+    assert page.index("<h2>Nothing held") < page.index("Owl Keeper") < page.index("<h2>In grading")
+    assert (
+        page.index("<h2>In grading") < page.index("Sky Captain FIN") and "<h2>To submit" not in page
+    )
     none = client.get("/wants?held=none").text
     assert "Owl Keeper" in none and "Sky Captain FIN" not in none
     away = client.get("/wants?held=grading").text

@@ -995,5 +995,5 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         log.exception("sweep failed")
         if not run_id:
             raise
-        runs.finish(db, run_id, status="error", error=f"{type(e).__name__}: {e}"[:500])
+        runs.finish(db, run_id, status="failed", error=f"{type(e).__name__}: {e}"[:500])
     return run_id

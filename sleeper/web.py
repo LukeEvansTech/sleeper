@@ -42,7 +42,7 @@ from . import (
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
-from .health import ops_panel
+from .health import DELIVERED, ops_panel
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
 from .wantform import set_of, spec_from_form
@@ -404,13 +404,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             out["result"] = "lost"
         return out
 
-    def last_success() -> int:
-        last = db.one(
-            "SELECT strftime('%s', finished) AS t FROM runs WHERE status = 'success' AND searches > 0 "
-            "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%' ORDER BY id DESC LIMIT 1"
-        )
-        return int(last["t"]) if last and last["t"] else 0
-
     def gauges() -> dict:
         live = db.one(
             f"SELECT count(*) AS n FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
@@ -426,7 +419,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         app,
         "sleeper",
         s.common.version,
-        last_success,
+        lambda: ledger.last_success(db, DELIVERED),
         gauges,
         what="End of the last sweep that searched and alerted without a failure.",
     )

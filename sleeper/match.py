@@ -163,23 +163,30 @@ PSA_GRADE = re.compile(r"\bpsa\D{0,12}?(10|[1-9](?:\.5)?)\b(?![-/.]\w)")
 
 
 def bucket(w: dict, kind: str, title: str) -> str:
-    """The price bucket of a listing or sale: its stars, or for a slab below PSA 10 its grade
-    ("g9"). Only a want with ``"grades": "any"`` takes such a slab, and the bucket keeps its
-    ceiling, sold comps and trend apart from the PSA 10s."""
+    """The price bucket of a listing or sale: its stars, and for a slab below PSA 10 its grade
+    first ("g9", "g9s2" with two stars). Only a want with ``"grades": "any"`` takes such a slab,
+    and the bucket keeps its ceiling, sold comps and trend apart from the PSA 10s."""
+    star = stars(title)
     m = PSA_GRADE.search(title.lower()) if kind == "psa" and w.get("grades") == "any" else None
-    return f"g{m.group(1)}" if m and m.group(1) != "10" else stars(title)
+    if not m or m.group(1) == "10":
+        return star
+    return f"g{m.group(1)}" + (f"s{star}" if star != "-" else "")
+
+
+def grade_of(star: str) -> str:
+    """The PSA grade a bucket stands for: "9" for "g9s2", "10" for a plain star bucket."""
+    return star[1:].partition("s")[0] if star.startswith("g") else "10"
 
 
 def label(kind: str, star: str = "-") -> str:
     """What a listing or sale is, in words: "PSA 10", "PSA 9" or "raw"."""
-    if kind != "psa":
-        return "raw"
-    return f"PSA {star[1:]}" if star.startswith("g") else "PSA 10"
+    return f"PSA {grade_of(star)}" if kind == "psa" else "raw"
 
 
 def star_label(star: str) -> str:
-    """ "2★" for a star bucket; nothing for no stars or a grade bucket."""
-    return f"{star}★" if star and star[0] not in "-g" else ""
+    """ "2★" for a bucket with stars ("2", "g9s2"); nothing for one without."""
+    n = star.partition("s")[2] if star.startswith("g") else star.strip("-")
+    return f"{n}★" if n else ""
 
 
 def stated_stars(title: str) -> str:
@@ -210,7 +217,7 @@ def searches(w: dict) -> list[tuple[str, str]]:
     words = ua["words"]
     if w.get("lang") == "japanese":  # Japanese listings carry UAPR, not the English set codes
         words = re.sub(r",[u]ex?\d\dbt", "", words)[:-1] + ",uapr,japanese)"
-    out = [("psa", f"{name} psa 10 {words}")]
+    out = [("psa", f"{name} psa{'' if w.get('grades') == 'any' else ' 10'} {words}")]
     if w.get("raw", True):
         out.append(("raw", f"union arena {ua['raw']} {name} -psa -bgs -cgc -tag"))
     return out

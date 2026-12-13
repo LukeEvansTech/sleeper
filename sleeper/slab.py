@@ -15,6 +15,8 @@ from fieldkit import images, llm_cache
 from fieldkit.db import DB
 from fieldkit.llm import LLM
 
+from . import match
+
 log = logging.getLogger(__name__)
 
 GRADERS = {"PSA", "CGC", "BGS", "SGC", "TAG", "ACE", "ARS", "OTHER", "NONE"}
@@ -152,7 +154,7 @@ def wrong(v: dict | None, want: dict | str | None = None, star: str = "-") -> st
     if said in LANGS and said.lower() != (lang or "english"):
         return f"slab says {said.title()}"
     grade = grade_of(v)
-    if grade is not None and grade < (float(star[1:]) if star.startswith("g") else 10):
+    if grade is not None and grade < float(match.grade_of(star)):
         return f"slab is PSA {v['grade']}"
     # Titles leave the finish out; the label does not (a null read is inconclusive).
     return NOT_FOIL if ask.get("foil") and v.get("foil") is False else ""

@@ -342,3 +342,18 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
     assert match.label("psa", "g9") == "PSA 9" and match.label("psa", "2") == "PSA 10"
     assert match.label("raw") == "raw"
     assert match.star_label("g9") == "" and match.star_label("2") == "2★"
+    assert match.star_label("-") == "" and match.star_label("") == ""
+    # stars stay apart within a grade
+    assert match.bucket(anyg, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
+    assert match.label("psa", "g9s2") == "PSA 9" and match.star_label("g9s2") == "2★"
+    ua = {"_id": 2, "who": "Edward Elric", "set": "FMA", "grades": "any"}
+    assert " psa 10 " not in match.searches(ua)[0][1] and " psa " in match.searches(ua)[0][1]
+    assert " psa 10 " in match.searches({**ua, "grades": None})[0][1]
+
+
+def test_the_want_form_keeps_a_grade_buckets_ceiling():
+    from sleeper import wantform
+
+    form = {"who": "Duncan Idaho", "set": "DUNE", "q": "duncan idaho psa", "max_any": "150"}
+    form["extra"] = '{"grades": "any", "max": {"g9": 50, "any": 300}}'
+    assert wantform.spec_from_form(form)["max"] == {"g9": 50, "any": 150.0}

@@ -105,7 +105,8 @@ def spec_from_form(form: dict) -> dict:
         except re.error as e:
             raise ValueError(f"pop.row is not a valid regular expression: {e}") from e
     for key, prefix in (("max", "max_"), ("rawmax", "rawmax_")):
-        vals = {}
+        # a grade bucket's ceiling ("g9") has no box on the form: it is kept as the spec has it
+        vals = {k: v for k, v in (spec.get(key) or {}).items() if k.startswith("g")}
         for b in BUCKETS:
             raw = str(form.get(prefix + b, "")).strip().lstrip("$").replace(",", "")
             if raw:

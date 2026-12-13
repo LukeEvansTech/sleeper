@@ -788,6 +788,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
         extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
+        held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
+        extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
         return page(
             request,
             "want_form.html",

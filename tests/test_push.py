@@ -3,6 +3,7 @@
 # pylint: disable=redefined-outer-name  # pytest fixtures are injected by name
 import functools
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -189,7 +190,12 @@ def test_the_test_alert_reaches_the_phones_once(tmp_path, monkeypatch):
     assert [p["aps"]["alert"]["title"] for p, _, _ in apple.sent()] == ["sleeper test alert"]
     kept = client.get("/api/v1/notifications").json()
     assert kept["total"] == 1 and kept["items"][0]["open"] == "deals"
-    assert "sleeper test alert" in client.get("/notifications").text  # the shared page, last tab
+    page = client.get("/notifications").text  # the shared page, the last tab and marked as current
+    assert "sleeper test alert" in page
+    assert re.search(
+        r'href="/notifications"[^>]*aria-current="page"|aria-current="page"[^>]*href="/notifications"',
+        page,
+    )
 
 
 def test_an_alert_the_channels_refused_is_not_marked_sent_though_the_phone_took_it(

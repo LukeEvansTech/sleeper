@@ -867,7 +867,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         context=runs_context,
     )
     pages.run_now(app, start=start)
-    pages.notifications_page(app, tpl, db=db)
+    pages.notifications_page(app, tpl, db=db, context=lambda _r: {"nav": "notifications"})
 
     @app.get("/ops")
     def old_runs(request: Request):

@@ -10,7 +10,7 @@
 {%- endmacro %}
 
 {% macro script(tiles=[]) -%}
-<p class="muted" id="find-none" style="display: none">Nothing on this page matches the filter.</p>
+<p class="muted" id="find-none" hidden>Nothing on this page matches the filter.</p>
 {%- set index = {} %}{% for _, items in tiles %}{% for t in items %}{% set _ = index.update({t.id: t.q}) %}{% endfor %}{% endfor %}
 <script type="application/json" id="find-tiles">{{ index | tojson }}</script>
 <script>
@@ -36,7 +36,7 @@
       const head = g.previousElementSibling;
       if (head && head.classList.contains("page-head")) show(head, on);
     });
-    show(none, words.length > 0 && shown === 0);
+    none.hidden = !(words.length > 0 && shown === 0);
     const keep = (href) => {
       const url = new URL(href, location.href);
       if (box.value.trim()) url.searchParams.set("q", box.value.trim()); else url.searchParams.delete("q");

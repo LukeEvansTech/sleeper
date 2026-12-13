@@ -37,3 +37,23 @@ holds what the code does not say.
   is set in the spec, not on the want form.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
+
+## Different from fieldkit's APP.md, on purpose
+
+- **Its own listings ledger, not `seen`.** A listing is told again when its price drops and is
+  retired by the search that found it, which `seen`'s one row per item does not hold.
+- **A second schedule.** The summary mail has its own time (`SLEEPER_SUMMARY_SCHEDULE`) and
+  recipient (`SLEEPER_SUMMARY_TO`), apart from the sweeps.
+- **The run's last success is `health.DELIVERED`**, not fieldkit's default: a sweep counts when it
+  searched and no alert failed, whether or not it read a listing. `/metrics` and the phone's
+  status share it.
+- **An alert about several deals opens the phone's Deals list** (`open="deals"`): it has no one
+  item to open. The "N more" alert keeps one deal a line as its body.
+- **The summary mail's auction end is a clock time** (the `when` filter, "14:05 today"): a mail is
+  read hours later, so the shared relative time would be wrong by then.
+- **`export_file.html` carries its own styles.** It is a file to download and open offline, so it
+  cannot link the shared style sheet.
+- **Deleting a want asks first**, with an inline `confirm`: fieldkit has no shared confirmation yet.
+- **Routes outside `/api/v1`** are not the phone's: `/api/search` feeds the site's own Cmd-K
+  search, and `/api/import`, `/api/sold` and `/api/refs/…` are loaded by hand or by a signed-in
+  browser (`README.md` lists them).

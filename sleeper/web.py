@@ -52,6 +52,7 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 RATING_ORDER = api.RATING_ORDER
 SET_ORDER = "set_order"  # kv: set names in the order the pages list them
 # A deal whose photo shows another card stays off the deals list, as it stays out of alerts.
+MAIL_LOOK = design.mail("sleeper")
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 
 
@@ -231,7 +232,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         """The summary email as (html, plain text)."""
         title = summary.subject(g)
         html = tpl.get_template("summary_email.html").render(
-            g=g, img=img, link=s.common.link, cap=summary.MAX_CARDS, title=title
+            g=g, img=img, link=s.common.link, cap=summary.MAX_CARDS, title=title, d=MAIL_LOOK
         )
         lines = [title, ""]
         for head, rows in (
@@ -875,20 +876,20 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/summary", response_class=HTMLResponse)
     def summary_page(request: Request):
-        g = summary.gather(db, s)
         return page(
             request,
             "summary.html",
-            g=g,
-            img=lambda r: ebay_img(r["img"], 225),
-            link=s.common.link,
-            cap=summary.MAX_CARDS,
             mail_on=s.common.mail_on,
             to=s.common.mail_to,
             summary_schedule=s.summary_schedule,
             next_at=scheduler.next_time(s.summary_schedule, s.common.timezone),
             last_result=db.get("summary_last_result", ""),
         )
+
+    @app.get("/summary/next", response_class=HTMLResponse)
+    def summary_next():
+        """The next summary as the mail would be, photos from eBay; the Summary page frames it."""
+        return HTMLResponse(render_summary(summary.gather(db, s), summary.web_img)[0])
 
     @app.get("/summary/last", response_class=HTMLResponse)
     def summary_last():

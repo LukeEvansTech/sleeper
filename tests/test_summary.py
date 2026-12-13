@@ -103,9 +103,12 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
     baseline(db, s, [row("1", 700)])
     sweep_with(db, s, [row("1", 700), row("2", 650, "3 bids 45m left")])
     page = client.get("/summary")
-    assert page.status_code == 200 and "1 new deal" in page.text
-    assert "luke@example.com daily at 08:30, next in" in page.text
-    assert "Auctions ending in the next 24 hours" in page.text
+    assert page.status_code == 200 and "luke@example.com daily at 08:30, next in" in page.text
+    assert '<iframe src="/summary/next"' in page.text  # the page frames the next mail itself
+    nxt = client.get("/summary/next")
+    assert nxt.status_code == 200 and "1 new deal" in nxt.text
+    assert "Auctions ending in the next 24 hours" in nxt.text
+    assert "i.ebayimg.com" in nxt.text and "cid:" not in nxt.text and 'src="icon"' not in nxt.text
 
     assert client.post("/summary/send").status_code == 200  # follows the redirect
     msg = FakeSMTP.sent[-1]

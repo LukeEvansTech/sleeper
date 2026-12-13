@@ -12,7 +12,7 @@ import logging
 import re
 import threading
 
-from fieldkit import images, mail, notify
+from fieldkit import design, images, mail, notify
 from fieldkit import runs as ledger
 
 from . import sweep
@@ -153,7 +153,8 @@ def _thumb(url: str) -> bytes | None:
 
 def send(s: Settings, g: dict, render) -> str:
     """Send the email; 'sent' or 'failed: <reason>'. ``render(g, img)`` returns (html, text)."""
-    photos = mail.Photos(domain="sleeper", limit=MAX_PHOTOS)
+    photos = mail.Photos(domain="sleeper", limit=MAX_PHOTOS + 1)
+    photos.add("icon", design.icon_jpeg("sleeper"))  # the header's, beside the cards' photos
     shown = g["ending"][:MAX_CARDS] + g["new_graded"][:MAX_CARDS] + g["new_raw"][:MAX_CARDS]
     shown += g.get("new_other", [])[:MAX_CARDS]
     tried: set[str] = set()
@@ -179,7 +180,8 @@ def send(s: Settings, g: dict, render) -> str:
 
 def web_img(r: dict) -> str:
     """The listing photo from eBay's CDN, for the web copy of an email."""
-    return re.sub(r"s-l\d+\.", "s-l225.", r["img"] or "")
+    src = r["img"] or ""  # the mail's icon is an inline part only, so the web copy has none
+    return re.sub(r"s-l\d+\.", "s-l225.", src) if src.startswith("http") else ""
 
 
 def _settled(db: DB, s: Settings, wait: float = 3600) -> dict | None:

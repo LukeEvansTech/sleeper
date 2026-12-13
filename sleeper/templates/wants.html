@@ -24,11 +24,16 @@
 {% elif cards %}
 {{ fkp.picture_grid(tiles, "want") }}
 {% else %}
-<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Wants"><table class="wide-table">
+{% set seen = namespace(sets=[]) %}
+{% for title, n, part in groups %}
+<section class="panel" data-find-group>
+  {{ fkp.panel_head(title, n, "want") }}
+  <div class="scroll" tabindex="0" role="region" aria-label="{{ title }}"><table class="wide-table">
   <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>
-  {% for name, items in groups %}
+  {% for name, items in part %}
   <tbody>
-  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{{ move(name) }}{% endcall %}
+  {# a set's arrows sit where it first appears, so its id is on the page once #}
+  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{% if name not in seen.sets %}{{ move(name) }}{% set seen.sets = seen.sets + [name] %}{% endif %}{% endcall %}
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
@@ -46,7 +51,9 @@
   {% endfor %}
   </tbody>
   {% endfor %}
-</table></div></div>
+  </table></div>
+</section>
+{% endfor %}
 {% endif %}
 {{ filter_box.script(tiles) }}
 <section class="panel">

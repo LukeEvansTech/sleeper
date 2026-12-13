@@ -22,12 +22,15 @@ holds what the code does not say.
 - **eBay pages fail at random.** `Browser.search` returns `None` after every try failed and `[]`
   only for a genuine no-results page; code must not treat `None` as "no listings", or live
   listings get marked inactive.
-- **Do not add evasion of eBay's bot checks** (stealth patches, captcha solving). A blocked load is
-  retried as is; sold prices come from a signed-in browser through `/api/sold`.
-- **TCGplayer is read with a browser's User-Agent, and nothing more** (owner's decision,
-  2026-12-10): its listings feed answers 403 to any other client. `tcgplayer.py` sends that one
-  header; no cookies, proxies, stealth patches or captcha solving. Like an eBay search,
-  `listings` returns `None` when every try failed and `[]` only for a product with nothing listed.
+- **A refused source may be worked around** (owner's decision, 2026-12-13):
+  a browser's handshake or User-Agent, a rendered browser, proxy rotation and captcha solving
+  are all allowed for a source that refuses a plain fetch. Use the lightest one that works. As
+  built: a blocked eBay load is retried as is, and sold prices come from a signed-in browser
+  through `/api/sold`.
+- **TCGplayer is read with a browser's User-Agent** (owner's decision, 2026-12-10): its listings
+  feed answers 403 to any other client, and `tcgplayer.py` sends that one header. Like an eBay
+  search, `listings` returns `None` when every try failed and `[]` only for a product with
+  nothing listed.
 - **A want with `"foil": true` in its spec takes a PSA listing only when the slab label says foil.**
   Titles leave the finish out, so the label read decides; a label whose finish could not be read is
   inconclusive and the listing stays. The key is set in the spec, not on the want form.

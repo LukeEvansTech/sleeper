@@ -105,7 +105,7 @@ def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):
     monkeypatch.setattr(sweep, "rate", boom)
     run_id = sweep_with(db, s, lambda _n: [ROW])
     row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
-    assert row["status"] == "error" and row["error"] == "RuntimeError: disk on fire"
+    assert row["status"] == "failed" and row["error"] == "RuntimeError: disk on fire"
 
 
 def test_two_sweeps_cannot_overlap_and_a_cut_off_one_is_marked_interrupted(

@@ -120,7 +120,7 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
     assert "https://sleeper.example/deal/2/psa" in msg.get_body(("plain",)).get_content()
     kept = client.get("/api/v1/notifications").json()["items"]  # the mail is in the history
     assert [(i["title"], i["link"]) for i in kept if i["title"] == msg["Subject"]] == [
-        (msg["Subject"], "https://sleeper.example/summary")
+        (msg["Subject"], "https://sleeper.example/summary/last")
     ]
 
     # nothing new since: the next summary says so

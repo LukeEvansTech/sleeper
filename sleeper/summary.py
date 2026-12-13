@@ -196,7 +196,9 @@ def run(db: DB, s: Settings, render) -> str:
             res = "failed: a sweep ran for over an hour"
         else:
             res = send(s, g, render)
-            notify.keep(db, subject(g), "", res, link=s.common.link("/summary"))
+            # a sent mail links to its saved copy; /summary has moved on to the next one by then
+            page = "/summary/last" if res == "sent" else "/summary"
+            notify.keep(db, subject(g), "", res, link=s.common.link(page))
             if res == "sent":
                 db.put(LAST_RUN, g["last_run"])
                 db.put(LAST_HTML, render(g, web_img)[0])  # the copy "This email on the web" opens

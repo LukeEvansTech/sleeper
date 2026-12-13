@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import health, match, outcomes, photos, slab, tcgplayer, value
+from . import health, match, outcomes, photos, pictures, slab, tcgplayer, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -210,6 +210,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
                        ends = excluded.ends, cur = excluded.cur,
                        img = excluded.img, cap = excluded.cap,
+                       pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
                                   AND o.status IN ('sold', 'unsold'))
                                   -- an auction already over keeps its rated flag: no rating follows
@@ -934,6 +935,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             say(f"price check: {demoted} under the ceiling but not below recent sales")
             say("photo check")
             photo_check(db, s, b, by_id, run_id)
+            say(f"photos kept: {pictures.keep(db, s.img_dir)}")
             # a deal can move to a sibling print outside a filtered sweep: rate and alert it too
             by_id = {x["_id"]: x for x in db.wants(enabled_only=True)} | by_id
             rate(db, s, run_id, by_id)  # a listing moved to a sibling print is rated as that print

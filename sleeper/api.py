@@ -14,7 +14,19 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException, Request
 from fieldkit import api, chart, scheduler
 
-from . import cards, find, grading, grading_web, health, match, owned, photos, tcgplayer, trend
+from . import (
+    cards,
+    find,
+    grading,
+    grading_web,
+    health,
+    match,
+    owned,
+    photos,
+    pictures,
+    tcgplayer,
+    trend,
+)
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -99,7 +111,7 @@ def listing_json(
         "franchise": cards.of(w),
         "section": section(r),
         "star": r.get("star") or "",
-        "image": image(r.get("img", ""), 500),
+        "image": pictures.url(r),
         "price": r["usd"],
         "delivery": r.get("ship"),
         "total": v.total,

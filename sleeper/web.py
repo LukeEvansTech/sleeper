@@ -32,6 +32,7 @@ from . import (
     match,
     owned,
     photos,
+    pictures,
     summary,
     sweep,
     tcgplayer,
@@ -72,10 +73,6 @@ def bid(v) -> str:
     except (TypeError, ValueError):
         return ""
     return f"${f:,.2f}" if math.isfinite(f) else ""
-
-
-def ebay_img(src: str, size: int = 500) -> str:
-    return re.sub(r"s-l\d+\.", f"s-l{size}.", src or "")
 
 
 def buy_links(w: dict) -> list[tuple[str, str]]:
@@ -164,7 +161,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.filters["money"] = money
     tpl.env.filters["bid"] = bid
     tpl.env.filters["star"] = match.star_label
-    tpl.env.filters["ebay_img"] = ebay_img
+    tpl.env.filters["ebay_img"], tpl.env.filters["pic"] = pictures.sized, pictures.url
     tpl.env.filters["pct"] = pct
     tpl.env.filters["finish"] = cards.finish
     tpl.env.filters["rating_tone"] = rating_tone
@@ -516,7 +513,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             want_art=(kept or art)[0].name if art else "",
             pop_note=pop_note,
             groups=[*lead, *grouped(rest[:400], group, SORTS[sort], set_order)],
-            tiles=cards.listing_groups(lead, rest[:400], ebay_img),
+            tiles=cards.listing_groups(lead, rest[:400], pictures.url),
             group=group,
             group_options=[(k, v[0]) for k, v in GROUPS.items()],
             total=len(rows),
@@ -566,7 +563,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return page(
             request,
             "ended.html",
-            tiles=cards.grouped(cards.listing_tiles(got["rows"], ebay_img)),
+            tiles=cards.grouped(cards.listing_tiles(got["rows"], pictures.url)),
             **got,
         )
 
@@ -949,6 +946,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.get("/api/refs")
     def api_refs() -> list[str]:
         return sorted(p.name for p in s.refs_dir.iterdir())
+
+    images.mount(app, s.img_dir)  # kept listing photos: named by content, so kept for good
 
     def picture(request: Request, base: Path, name: str):
         """A name here is a card's or an item's, reused for new content: kept a day, then checked."""

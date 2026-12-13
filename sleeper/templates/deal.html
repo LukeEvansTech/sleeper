@@ -30,7 +30,7 @@
     <div class="row">
       <figure>
         {% if r.artd.photo %}{{ fkp.picture("/photos/" ~ r.artd.photo, "Listing photo", full="/photos/" ~ r.artd.photo, id="photo", cls="medium") }}
-        {%- elif r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r.img | ebay_img(500), "Listing photo", full=r.img | ebay_img(1600), id="photo", cls="medium") }}
+        {%- elif r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r | pic, "Listing photo", full=r.img | ebay_img(1600), id="photo", cls="medium") }}
         {%- else %}<img class="medium" src="{{ r.img }}" alt="Listing photo">{% endif %}
         <figcaption class="muted">Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}. Photo check: {{ fkp.badge(r.artd.verdict, 'ok' if r.artd.verdict == 'match' else 'warn') }} score <span class="num">{{ r.artd.score }}</span>{% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
       </figure>

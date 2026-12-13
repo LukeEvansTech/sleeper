@@ -59,10 +59,15 @@ class Settings:
     def photos_dir(self) -> Path:
         return self.common.data_dir / "photos"
 
+    @property
+    def img_dir(self) -> Path:
+        """Listing photos kept by a sweep, named by their content."""
+        return self.common.data_dir / "img"
+
 
 def load() -> Settings:
     s = Settings()
-    for d in (s.common.data_dir, s.refs_dir, s.photos_dir):
+    for d in (s.common.data_dir, s.refs_dir, s.photos_dir, s.img_dir):
         d.mkdir(parents=True, exist_ok=True)
     old = s.common.data_dir / "cardhound.db"  # the app was called cardhound until 2026-11-05
     if old.exists() and not s.common.db_path.exists():

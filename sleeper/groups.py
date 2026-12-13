@@ -58,7 +58,7 @@ GROUPS: dict[str, tuple[str, Callable[[dict], str]]] = {
     "set": ("Series", lambda r: r["want"].get("set") or "No set"),
     "rarity": ("Rarity", lambda r: rarity(r["want"], r.get("star", ""))),
     "card": ("Card", lambda r: r["want"].get("who") or "Unnamed card"),
-    "kind": ("Slab or raw", lambda r: section(r)),
+    "kind": ("Slab or raw", section),
     "none": ("None", lambda r: ""),
 }
 

@@ -51,7 +51,7 @@
       {{ fkp.text("owner", "Owner", me, help="me for your own cards, else whose card it is. Only yours move to Owned.") }}
       {{ fkp.select("submission_id", "Submission", sub_choices, blank="Not in a submission") }}
     </div>
-    <div class="row"><button class="btn primary">Add cards</button></div>
+    <div class="row">{{ fkp.button("Add cards", "primary") }}</div>
   </form>
 </section>
 {% if subs %}

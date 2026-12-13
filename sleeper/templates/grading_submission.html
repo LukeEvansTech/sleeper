@@ -18,7 +18,7 @@
       {{ fkp.text("cost", "Cost", sub.cost if sub.cost is not none else "", inputmode="decimal") }}
     </div>
     {{ fkp.textarea("notes", "Notes", sub.notes, rows=3) }}
-    <div class="row"><button class="btn primary">Save submission</button></div>
+    <div class="row">{{ fkp.button("Save submission", "primary") }}</div>
   </form>
 </section>
 {% endblock %}

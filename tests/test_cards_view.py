@@ -129,7 +129,7 @@ def test_the_edit_page_offers_owned_at_the_top_at_psa_10(env):
     )
     assert form < page.index('<form class="panel" method="post" action="/wants">')
     assert 'name="grade"\n    value="PSA 10"' in page or 'name="grade" value="PSA 10"' in page
-    assert '<button class="btn primary">Owned</button>' in page
+    assert '<button class="btn primary" type="submit">Owned</button>' in page
     r = client.post("/wants/2/owned", data={"grade": "PSA 10"}, follow_redirects=False)
     assert r.status_code == 303 and db.owned()[2]["grade"] == "PSA 10"
     page = client.get("/wants/2").text

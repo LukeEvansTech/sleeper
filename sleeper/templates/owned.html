@@ -25,7 +25,7 @@
     <td data-label="Grade">{{ c.grade }}</td>
     <td data-label="Since">{{ fkp.day(c.owned_on) }}</td>
     <td data-label="Worth">{% if not c.value %}<span class="muted">{{ no_price }}</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</td>
-    <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a><button class="btn">Want again</button></form></td>
+    <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a>{{ fkp.button("Want again") }}</form></td>
   </tr>
   {% endfor %}
   </tbody>

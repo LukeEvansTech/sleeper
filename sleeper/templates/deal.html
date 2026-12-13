@@ -12,7 +12,7 @@
 <div class="row">
   <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
-  <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block"><button class="btn" name="reason" value="dismissed">Dismiss</button></form>
+  <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">{{ fkp.button("Dismiss", name="reason", value="dismissed") }}</form>
   {% if r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
 </div>
 {% if not r.active and not r.outcome %}{{ fkp.status_line([("warn", "This listing was not in the latest search: it may have sold or ended.")]) }}{% endif %}
@@ -104,7 +104,7 @@
   {{ fkp.panel_head("Not interested?") }}
   <form class="pad" method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">
     {{ fkp.text("reason", "Reason", placeholder="fake, wrong card, seller", required=true) }}
-    <div class="row"><button class="btn">Block this listing</button></div>
+    <div class="row">{{ fkp.button("Block this listing") }}</div>
   </form>
 </section>
 {% endblock %}

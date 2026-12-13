@@ -27,7 +27,7 @@
       {{ fkp.text("cert", "Cert number", c.cert, maxlength=20, inputmode="numeric") }}
     </div>
     {{ fkp.check("returned", "Returned ungraded", c.state == "returned") }}
-    <div class="row"><button class="btn primary">Save changes</button></div>
+    <div class="row">{{ fkp.button("Save changes", "primary") }}</div>
   </form>
 </section>
 {% if c.owner == me and c.state != "moved" %}
@@ -35,7 +35,7 @@
   {{ fkp.panel_head("Move to Owned", lead="Puts this card on Owned at its grade, through its want. Only when you say so.") }}
   <form class="pad" method="post" action="/grading/cards/{{ c.id }}/owned">
     <input type="hidden" name="version" value="{{ c.version }}">
-    <div class="row"><button class="btn primary">Move {{ c.name or "this card" }} to Owned</button></div>
+    <div class="row">{{ fkp.button("Move " ~ (c.name or "this card") ~ " to Owned", "primary") }}</div>
   </form>
 </section>
 {% endif %}
@@ -43,7 +43,7 @@
   {{ fkp.panel_head("Delete") }}
   <form class="pad" method="post" action="/grading/cards/{{ c.id }}/delete">
     <input type="hidden" name="version" value="{{ c.version }}">
-    <div class="row"><button class="btn danger">Delete {{ c.name or "this card" }}</button></div>
+    <div class="row">{{ fkp.button("Delete " ~ (c.name or "this card"), "danger") }}</div>
   </form>
 </section>
 {% endblock %}

@@ -55,7 +55,7 @@
       {{ fkp.text("psa_1star_max", "1★ PSA 10", defaults.psa_1star_max, inputmode="decimal") }}
       {{ fkp.text("raw_1star_max", "1★ raw", defaults.raw_1star_max, inputmode="decimal") }}
     </div>
-    <div class="row"><button class="btn">Save defaults</button></div>
+    <div class="row">{{ fkp.button("Save defaults") }}</div>
   </form>
 </section>
 {% endblock %}

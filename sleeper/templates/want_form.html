@@ -10,7 +10,7 @@
 {% call fkp.page_head(w.who, level=1, crumbs=crumbs) %}<form class="row" method="post" action="/wants/{{ w._id }}/owned" aria-label="{{ own.title }}">
   {{ fkp.text("grade", own.grade_label, own.grade, list="grades", placeholder=own.grade_placeholder, maxlength=grade_max, label_hidden=true) }}
   <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
-  <button class="btn primary">{{ own.submit_label }}</button>
+  {{ fkp.button(own.submit_label, "primary") }}
   <button class="btn" formaction="/wants/{{ w._id }}/to-submit" title="You have a copy to send for grading: lists it on Grading">To submit</button>
 </form>{% endcall %}
 {% else %}
@@ -25,7 +25,7 @@
 {% elif w._owned %}
 <form class="panel" method="post" action="/wants/{{ w._id }}/want-again"><div class="pad">
   <p><b>Owned</b>, {{ w._owned.grade }} since {{ fkp.day(w._owned.owned_on) }}. <a href="/owned">All owned cards</a></p>
-  <div class="row"><button class="btn">Want again</button></div>
+  <div class="row">{{ fkp.button("Want again") }}</div>
 </div></form>
 {% endif %}
 <form class="panel" method="post" action="/wants">
@@ -73,10 +73,10 @@
     {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, raw (false skips raw), nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
   </div>
   <div class="pad"><div class="row">
-    <button class="btn primary">{{ want_form.SUBMIT }}</button>
+    {{ fkp.button(want_form.SUBMIT, "primary") }}
     {% if w._id %}
     <button class="btn" formaction="/wants/{{ w._id }}/sweep" formnovalidate>Search this card now</button>
-    <button class="btn" formaction="/wants/{{ w._id }}/delete" formnovalidate onclick="return confirm('Delete this want and its listings?')">Delete want</button>
+    <button class="btn" formaction="/wants/{{ w._id }}/delete" formnovalidate data-confirm="Delete this want and its listings?">Delete want</button>
     {% endif %}
   </div></div>
 </form>

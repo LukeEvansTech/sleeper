@@ -129,9 +129,7 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             "name": r["want"].get("who", ""),
             # a stored address that is not http(s) is never drawn through the picture macro
             "pic": (
-                img(r["img"], 500)
-                if str(r.get("img") or "").startswith(("https://", "http://"))
-                else ""
+                img(r, 500) if str(r.get("img") or "").startswith(("https://", "http://")) else ""
             ),
             "closed": False,
             "franchise": of(r["want"]),

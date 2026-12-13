@@ -4,7 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, sweep
 from sleeper.db import DB
-from sleeper.web import create_app, ebay_img
+from sleeper.pictures import sized as ebay_img
+from sleeper.web import create_app
 
 IMG = "https://i.ebayimg.com/images/g/x/s-l140.jpg"
 BIG = "https://i.ebayimg.com/images/g/x/s-l1600.jpg"

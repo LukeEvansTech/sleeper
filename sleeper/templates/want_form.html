@@ -11,7 +11,7 @@
   {{ fkp.text("grade", own.grade_label, own.grade, list="grades", placeholder=own.grade_placeholder, maxlength=grade_max, label_hidden=true) }}
   <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
   {{ fkp.button(own.submit_label, "primary") }}
-  <button class="btn" formaction="/wants/{{ w._id }}/to-submit" title="You have a copy to send for grading: lists it on Grading">To submit</button>
+  {{ fkp.button("To submit", formaction="/wants/" ~ w._id ~ "/to-submit", title="You have a copy to send for grading: lists it on Grading") }}
 </form>{% endcall %}
 {% else %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}
@@ -75,8 +75,8 @@
   <div class="pad"><div class="row">
     {{ fkp.button(want_form.SUBMIT, "primary") }}
     {% if w._id %}
-    <button class="btn" formaction="/wants/{{ w._id }}/sweep" formnovalidate>Search this card now</button>
-    <button class="btn" formaction="/wants/{{ w._id }}/delete" formnovalidate data-confirm="Delete this want and its listings?">Delete want</button>
+    {{ fkp.button("Search this card now", formaction="/wants/" ~ w._id ~ "/sweep", novalidate=true) }}
+    {{ fkp.button("Delete want", formaction="/wants/" ~ w._id ~ "/delete", novalidate=true, confirm="Delete this want and its listings?") }}
     {% endif %}
   </div></div>
 </form>

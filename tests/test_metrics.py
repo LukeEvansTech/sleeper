@@ -60,7 +60,7 @@ def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined
             ("success", 0, "", "2026-11-08 12:00:00"),
             ("success", 3, "failed", "2026-11-08 13:00:00"),
             ("success", 3, "1 sent, failed: x", "2026-11-08 14:00:00"),
-            ("error", 3, "", "2026-11-08 15:00:00"),
+            ("failed", 3, "", "2026-11-08 15:00:00"),
         ):
             c.execute(
                 "INSERT INTO runs (status, searches, alerts, finished) VALUES (?, ?, ?, ?)",

@@ -24,6 +24,13 @@ class Searcher(Protocol):  # pylint: disable=too-few-public-methods
     def search(self, url: str) -> list[dict] | None: ...
 
 
+# A sweep that counts for the last-success gauge: it searched, and no alert failed to send.
+DELIVERED = (
+    "status = 'success' AND searches > 0 "
+    "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%'"
+)
+
+
 def drop_reason(w: dict, kind: str, r: dict) -> str | None:
     """Why the sweep would not keep this row for the want, or None when it would."""
     why = match.why_dropped(w, kind, r["title"], r["text"])

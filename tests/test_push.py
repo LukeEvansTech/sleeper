@@ -159,14 +159,16 @@ def test_each_pushover_alert_goes_to_the_phones_with_the_same_words(tmp_path, mo
         a[1:3] for a in sent
     ]
     baseline, deal, rest = phones
-    assert "open" not in baseline[0] and baseline[1] is None
+    # an alert about several deals opens the phone's Deals list
+    assert baseline[0]["open"] == "deals" and baseline[1] is None
     assert deal[0]["open"] == "deals/222/psa" and deal[1] == "222/psa"
-    assert "open" not in rest[0] and rest[1] is None
+    assert rest[0]["open"] == "deals" and rest[1] is None
     # Pushover's priority is normal for every alert, so the phone's is too.
     assert {p[2] for p in phones} == {"10"}
     assert all("interruption-level" not in p[0]["aps"] for p in phones)
     # The open path is the phone API's deal route.
-    assert client.get(f"/api/v1/{deal[0]['open']}").status_code == 200
+    for p in phones:
+        assert client.get(f"/api/v1/{p[0]['open']}").status_code == 200
     assert apple.requests[1].url.path == f"/3/device/{TOKEN}"
     for run in (run1, run2):
         assert db.one("SELECT status FROM runs WHERE id = ?", run)["status"] == "success"
@@ -174,7 +176,7 @@ def test_each_pushover_alert_goes_to_the_phones_with_the_same_words(tmp_path, mo
     kept = client.get("/api/v1/notifications").json()
     assert kept["total"] == 3
     assert [(i["title"], i["open"]) for i in kept["items"]] == [
-        (a[1], "deals/222/psa" if a is sent[1] else None) for a in reversed(sent)
+        (a[1], "deals/222/psa" if a is sent[1] else "deals") for a in reversed(sent)
     ]
 
 
@@ -185,7 +187,9 @@ def test_the_test_alert_reaches_the_phones_once(tmp_path, monkeypatch):
     client.put(f"/api/v1/devices/{TOKEN}", json={"environment": "production"})
     assert client.post("/ops/test-alert").text == "sent"
     assert [p["aps"]["alert"]["title"] for p, _, _ in apple.sent()] == ["sleeper test alert"]
-    assert client.get("/api/v1/notifications").json()["total"] == 1
+    kept = client.get("/api/v1/notifications").json()
+    assert kept["total"] == 1 and kept["items"][0]["open"] == "deals"
+    assert "sleeper test alert" in client.get("/notifications").text  # the shared page, last tab
 
 
 def test_an_alert_the_channels_refused_is_not_marked_sent_though_the_phone_took_it(
@@ -303,5 +307,5 @@ def test_the_deal_alert_fixture_is_what_a_deal_alert_sends(tmp_path, monkeypatch
     apple = apple_answers(monkeypatch)
     client.put(f"/api/v1/devices/{TOKEN}", json={"environment": "production"})
     sweeps(s, db, client)
-    deal = next(r for r in apple.requests if b'"open"' in r.content)
+    deal = next(r for r in apple.requests if b'"open":"deals/' in r.content)
     assert json.loads(deal.content) == json.loads(FIXTURE.read_text())

@@ -699,48 +699,30 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         art = json.loads(r["art"]) if r["art"] else {}
         tag = {"match": "art ✓", "unclear": "art ?"}.get(art.get("verdict", ""), "")
         drop = " (price drop)" if r["alerted_usd"] else ""
-        title = f"{v.rating.upper()}: {v.headline}{drop}"
         warn = match.caution(wants.get(r["want_id"]) or {}, r["kind"])
-        body = " · ".join(
-            x
-            for x in [
-                warn and f"⚠ Fake risk: {warn}",
-                v.advice,
-                r["time_left"] and f"auction {r['bids']} {r['time_left']}",
-                tag,
-                r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
-            ]
-            if x
+        facts = [
+            warn and f"⚠ Fake risk: {warn}",
+            v.advice,
+            r["time_left"] and f"auction {r['bids']} {r['time_left']}",
+            tag,
+            r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
+        ]
+        title, body, button = notify.compose(
+            v.rating.upper(), f"{v.headline}{drop}", [x for x in facts if x], "deal"
         )
         # A price drop replaces the phone's earlier alert about the same listing.
         key = f"{r['item_id']}/{r['kind']}"
-        res = notify.send(
-            s.common.apprise_urls,
-            title,
-            body,
-            s.common.link(f"/deal/{key}"),
-            "Open deal",
-            db=db,
-            common=s.common,
-            open=f"deals/{key}",
-            collapse=key,
-        )
+        res = _tell(db, s, (title, body, button), f"/deal/{key}", f"deals/{key}", collapse=key)
         results.append(res)
         if res == "sent":
             sent += 1
             _mark(db, r, run_id)
     rest = scored[s.alert_individual :]
     if rest:
+        # one deal a line, not compose's one line of facts: up to 15 of them are read as a list
         lines = "\n".join(f"{v.rating}: {v.headline}" for _, v in rest[:15])
-        res = notify.send(
-            s.common.apprise_urls,
-            f"Card deals: {len(rest)} more",
-            lines,
-            s.common.link(f"/run/{run_id}"),
-            "Open all deals",
-            db=db,
-            common=s.common,
-        )
+        title, _, button = notify.compose("Card deals", f"{len(rest)} more", [], "all deals")
+        res = _tell(db, s, (title, lines, button), f"/run/{run_id}", "deals")
         results.append(res)
         if res == "sent":
             sent += len(rest)
@@ -750,17 +732,27 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     return sent, status
 
 
+def _tell(db: DB, s: Settings, words: tuple[str, str, str], path: str, opens: str, **more) -> str:
+    """One alert (title, body, button) to the channels and the phone, kept in the history."""
+    c = s.common
+    return notify.send(
+        c.apprise_urls,
+        words[0],
+        words[1],
+        c.link(path),
+        words[2],
+        db=db,
+        common=c,
+        open=opens,
+        **more,
+    )
+
+
 def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     """First alerting sweep: one summary alert; today's deals join the ledger only once it is sent."""
-    res = notify.send(
-        s.common.apprise_urls,
-        f"sleeper is watching: {deals} deals live now",
-        "From now on each new deal gets its own alert.",
-        s.common.link(f"/run/{run_id}"),
-        "Open deals",
-        db=db,
-        common=s.common,
-    )
+    fact = "From now on each new deal gets its own alert."
+    words = notify.compose("sleeper is watching", f"{deals} deals live now", [fact], "deals")
+    res = _tell(db, s, words, f"/run/{run_id}", "deals")
     if res == "sent":
         for r in db.all(
             "SELECT item_id, kind, usd, ship, art FROM listings WHERE last_run = ? AND deal = 1",

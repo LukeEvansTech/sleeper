@@ -874,6 +874,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         context=runs_context,
     )
     pages.run_now(app, start=start)
+    pages.notifications_page(app, tpl, db=db)
 
     @app.get("/ops")
     def old_runs(request: Request):
@@ -918,7 +919,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def ops_test():
         c = s.common
         text = ("sleeper test alert", "Tap to open the deal list.", c.link("/"), "Open sleeper")
-        res = notify.send(c.apprise_urls, *text, db=db, common=c)
+        res = notify.send(c.apprise_urls, *text, db=db, common=c, open="deals")
         return PlainTextResponse(res)
 
     # --- import, images ---

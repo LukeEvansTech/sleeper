@@ -12,7 +12,7 @@ import logging
 import re
 import threading
 
-from fieldkit import images, mail
+from fieldkit import images, mail, notify
 from fieldkit import runs as ledger
 
 from . import sweep
@@ -196,6 +196,7 @@ def run(db: DB, s: Settings, render) -> str:
             res = "failed: a sweep ran for over an hour"
         else:
             res = send(s, g, render)
+            notify.keep(db, subject(g), "", res, link=s.common.link("/summary"))
             if res == "sent":
                 db.put(LAST_RUN, g["last_run"])
                 db.put(LAST_HTML, render(g, web_img)[0])  # the copy "This email on the web" opens

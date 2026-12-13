@@ -950,9 +950,20 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def api_refs() -> list[str]:
         return sorted(p.name for p in s.refs_dir.iterdir())
 
-    # a name here is a card's or an item's, reused for new content: checked, never kept for good
-    images.mount(app, s.refs_dir, "/refs", immutable=False)
-    images.mount(app, s.photos_dir, "/photos", immutable=False)
+    def picture(request: Request, base: Path, name: str):
+        """A name here is a card's or an item's, reused for new content: kept a day, then checked."""
+        if not SAFE_NAME.match(name):
+            raise HTTPException(404, "no such image")
+        kind = "image/png" if name.lower().endswith(".png") else "image/jpeg"
+        return images.response(request, base / name, max_age=86400, media_type=kind)
+
+    @app.get("/refs/{name}")
+    def ref_file(request: Request, name: str):
+        return picture(request, s.refs_dir, name)
+
+    @app.get("/photos/{name}")
+    def photo_file(request: Request, name: str):
+        return picture(request, s.photos_dir, name)
 
     return app
 

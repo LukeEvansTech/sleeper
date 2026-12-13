@@ -30,6 +30,8 @@ OLD_METRICS = (
     "sleeper_live_deals {live}\n"
     "# TYPE sleeper_wants gauge\n"
     "sleeper_wants {wants}\n"
+    "# TYPE sleeper_photos_bytes gauge\n"
+    "sleeper_photos_bytes 0\n"
 )
 
 

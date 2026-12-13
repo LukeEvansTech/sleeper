@@ -44,7 +44,9 @@ holds what the code does not say.
   read drops one whose label is below the grade its title claims. Name it with `match.label`.
 - **A listing's photo is kept once** (owner's decision, 2026-12-13): each sweep downloads the photos
   of live listings that have none, for at most a minute a sweep, into `img/`, and pages and the phone load
-  `/img/<name>`. A listing with none kept yet loads eBay's; the enlarged view always does.
+  `/img/<name>`. A listing with none kept yet loads eBay's; the enlarged view always does. One that
+  stopped being live a week ago loses its file (`pictures.prune`); `sleeper_photos_bytes` is the
+  folder's size.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
 

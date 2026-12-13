@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from fieldkit import notify
 from pagetext import plain
 from sleeper import config, sweep
 from sleeper.db import DB
@@ -112,3 +113,15 @@ def test_new_view_and_json_api(env, monkeypatch):
     }
     assert "333" not in {d["item_id"] for d in client.get("/api/v1/deals").json()["deals"]}
     assert db.one("SELECT reason FROM blocked WHERE item_id = '333'")["reason"] == "damaged"
+
+
+def test_a_sent_alert_is_in_the_notification_history(env, monkeypatch):
+    """Once the app is built, an alert sent with no db of its own is kept where the phone reads."""
+    _s, _db, client = env
+    assert client.get("/api/v1/notifications").json()["total"] == 0
+    monkeypatch.setattr(notify, "_apprise", lambda *a, **k: "sent")
+    assert notify.send("stub://", "A deal", "Vegito at $700") == "sent"
+
+    got = client.get("/api/v1/notifications")
+    assert got.status_code == 200 and got.json()["total"] == 1
+    assert got.json()["items"][0]["title"] == "A deal"

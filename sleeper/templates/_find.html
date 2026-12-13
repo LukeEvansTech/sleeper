@@ -1,5 +1,6 @@
 {# The filter box of a list page. As you type it hides each table row (tr[data-q]) and Cards tile
-   (its text in tiles, by id) that lacks a typed word, then any group left empty. The rule is
+   (its text in tiles, by id) that lacks a typed word, then any group left empty (a tbody, and the
+   [data-find-group] around it if there is one). The rule is
    sleeper/find.py's, which the server and the API apply to ?q=: fold case and accents, every word a
    substring. "/" focuses the box, Escape clears it, and the query stays in ?q= and the
    filter links.
@@ -29,7 +30,11 @@
     document.querySelectorAll("ul.grid > li[id]").forEach((el) => { shown += show(el, hit(tiles[el.id] ?? el.textContent)); });
     document.querySelectorAll("tbody").forEach((g) => {
       const rows = [...g.querySelectorAll("tr[data-q]")];
-      if (rows.length) show(g, rows.some((r) => r.style.display !== "none"));
+      if (!rows.length) return;
+      const on = show(g, rows.some((r) => r.style.display !== "none"));
+      // a table marked data-find-group goes with its last row, heading and all
+      const group = g.closest("[data-find-group]");
+      if (group) show(group, on);
     });
     document.querySelectorAll("ul.grid").forEach((g) => {
       const on = show(g, [...g.children].some((li) => li.style.display !== "none"));

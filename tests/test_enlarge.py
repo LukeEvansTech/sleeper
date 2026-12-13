@@ -151,3 +151,13 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
 )
 def test_ebay_img_changes_only_ebays_size_token(src, size, want):
     assert ebay_img(src, size) == want
+
+
+def test_a_picture_is_kept_by_the_browser_and_checked_not_sent_again(env):
+    _db, client, _run = env  # the fixture has put a.jpg in refs
+    first = client.get("/refs/a.jpg")
+    assert first.status_code == 200 and first.headers["cache-control"].startswith("private")
+    again = client.get("/refs/a.jpg", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and not again.content
+    assert client.get("/refs/none.jpg").status_code == 404
+    assert client.get("/photos/none.jpg").status_code == 404

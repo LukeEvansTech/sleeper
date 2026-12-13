@@ -17,6 +17,9 @@ holds what the code does not say.
 
 - **Mark an alert sent only after the send succeeded.** The alerts table is the ledger; writing it
   first loses the alert for good when the send fails.
+- **A crashed sweep says so at once**: `Problem: the sweep crashed`, with the error's name only,
+  unless the sweep ran with `--no-notify`. The cluster's alert on the last success is the net
+  under it.
 - **A sweep that searched nothing is not a success.** `/metrics` reads `searches > 0` and the alert
   status as well as `status`.
 - **eBay pages fail at random.** `Browser.search` returns `None` after every try failed and `[]`

@@ -916,13 +916,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.post("/ops/test-alert")
     def ops_test():
-        res = notify.send(
-            s.common.apprise_urls,
-            "sleeper test alert",
-            "Tap to open the deal list.",
-            s.common.link("/"),
-            "Open sleeper",
-        )
+        c = s.common
+        text = ("sleeper test alert", "Tap to open the deal list.", c.link("/"), "Open sleeper")
+        res = notify.send(c.apprise_urls, *text, db=db, common=c)
         return PlainTextResponse(res)
 
     # --- import, images ---

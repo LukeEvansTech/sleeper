@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
-{% macro move(name) -%}
+{% macro move(name, first=true) -%}
 {% if not cur_set and sets | length > 1 %}
-<form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
+<form class="row"{% if first %} id="set-{{ name | lower }}-row"{% endif %} method="post" action="/wants/sets/move">
   <input type="hidden" name="set" value="{{ name }}">
   {{ fkp.button("↑", name="dir", value="up", aria_label="Move " ~ (name or "No set") ~ " up", disabled=name == sets[0]) }}
   {{ fkp.button("↓", name="dir", value="down", aria_label="Move " ~ (name or "No set") ~ " down", disabled=name == sets[-1]) }}
@@ -32,8 +32,8 @@
   <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>
   {% for name, items in part %}
   <tbody>
-  {# a set's arrows sit where it first appears, so its id is on the page once #}
-  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{% if name not in seen.sets %}{{ move(name) }}{% set seen.sets = seen.sets + [name] %}{% endif %}{% endcall %}
+  {# a set's arrows are in every part; the id a move comes back to is on the first only #}
+  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{{ move(name, name not in seen.sets) }}{% set seen.sets = seen.sets + [name] %}{% endcall %}
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}

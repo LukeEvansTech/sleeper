@@ -35,7 +35,7 @@
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if have.get(w._id) %} <a href="/grading?q={{ w.who | urlencode }}">{{ fkp.badge(have[w._id], "ok") }}</a>{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if have.get(w._id) %} {{ fkp.badge(have[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
     </div></td>
     <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
     <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>

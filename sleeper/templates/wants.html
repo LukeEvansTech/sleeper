@@ -15,11 +15,12 @@
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
+{{ fkp.filter_links("/wants", request.query_params, "held", [("none", "Nothing held"), ("submit", "To submit"), ("grading", "In grading")], request.query_params.get("held", ""), "All", label="My copies") }}
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/wants", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
 {% if not groups %}
-<div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ " yet", "", "Add card", "/wants/new") }}</div>
+<div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
 {{ fkp.picture_grid(tiles, "want") }}
 {% else %}
@@ -34,7 +35,7 @@
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b><small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if have.get(w._id) %} {{ fkp.badge(have[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
     </div></td>
     <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
     <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>

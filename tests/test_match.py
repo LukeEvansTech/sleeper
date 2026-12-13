@@ -1,3 +1,4 @@
+import pytest
 from sleeper import match
 
 EDWARD = {"set": "FMA", "who": "Edward Elric", "max": {"2": 1000}, "rawmax": {"2": 300}}
@@ -329,6 +330,8 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
     assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA 9", "") is None
     assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair CGC 9", "") is not None
     assert match.why_dropped(anyg, "psa", "Duncan Idaho Secret Lair PSA ready", "") == "grade"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho potential PSA 9", "") == "prospect"
+    assert match.why_dropped(anyg, "psa", "Duncan Idaho PSA 9?", "") == "prospect"
     for title, want in (
         ("Duncan Idaho PSA 9 MINT", "g9"),
         ("Duncan Idaho PSA9", "g9"),
@@ -357,3 +360,6 @@ def test_the_want_form_keeps_a_grade_buckets_ceiling():
     form = {"who": "Duncan Idaho", "set": "DUNE", "q": "duncan idaho psa", "max_any": "150"}
     form["extra"] = '{"grades": "any", "max": {"g9": 50, "any": 300}}'
     assert wantform.spec_from_form(form)["max"] == {"g9": 50, "any": 150.0}
+    form["extra"] = '{"grades": "any", "max": {"g9": "oops"}}'
+    with pytest.raises(ValueError, match="grade's ceiling"):
+        wantform.spec_from_form(form)

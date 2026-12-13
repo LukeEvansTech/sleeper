@@ -106,7 +106,10 @@ def spec_from_form(form: dict) -> dict:
             raise ValueError(f"pop.row is not a valid regular expression: {e}") from e
     for key, prefix in (("max", "max_"), ("rawmax", "rawmax_")):
         # a grade bucket's ceiling ("g9") has no box on the form: it is kept as the spec has it
-        vals = {k: v for k, v in (spec.get(key) or {}).items() if k.startswith("g")}
+        held = spec.get(key) if isinstance(spec.get(key), dict) else {}
+        vals = {k: v for k, v in held.items() if k.startswith("g")}
+        if not all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in vals.values()):
+            raise ValueError("A grade's ceiling in Advanced JSON must be a number of zero or more")
         for b in BUCKETS:
             raw = str(form.get(prefix + b, "")).strip().lstrip("$").replace(",", "")
             if raw:

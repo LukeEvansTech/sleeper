@@ -889,7 +889,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     @app.get("/summary/next", response_class=HTMLResponse)
     def summary_next():
         """The next summary as the mail would be, photos from eBay; the Summary page frames it."""
-        return HTMLResponse(render_summary(summary.gather(db, s), summary.web_img)[0])
+        html = render_summary(summary.gather(db, s), summary.web_img)[0]
+        # inside the page's frame a link opens in the whole window, not in the frame
+        return HTMLResponse(html.replace("<head>", '<head><base target="_top" />', 1))
 
     @app.get("/summary/last", response_class=HTMLResponse)
     def summary_last():

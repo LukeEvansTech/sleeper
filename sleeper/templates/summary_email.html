@@ -28,7 +28,7 @@
 {% set live = g.live ~ ' deal' ~ ('s' if g.live != 1 else '') ~ ' live: ' ~ g.live_graded ~ ' graded, ' ~ g.live_raw ~ ' raw.' %}
 {% call m.frame(d, title, heading, live, g.now | day, img({'img': 'icon'})) %}
   {% if g.runs == 0 %}{{ m.note(d, 'No sweeps ran since the last summary.', 'bad') }}
-  {% elif g.bad_runs %}{{ m.note(d, g.bad_runs ~ ' of ' ~ g.runs ~ ' sweeps had a problem: see Runs.', 'bad') }}{% endif %}
+  {% elif g.bad_runs %}{{ m.note(d, g.bad_runs ~ ' of ' ~ g.runs ~ ' sweeps had a problem: see Runs.', 'bad') }}{{ m.row(d, 'Open Runs', link('/runs')) }}{% endif %}
   {{ group('Auctions ending in the next 24 hours', g.ending) }}
   {{ group('New graded deals', g.new_graded) }}
   {{ group('New raw deals', g.new_raw) }}

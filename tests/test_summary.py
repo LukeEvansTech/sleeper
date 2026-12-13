@@ -107,7 +107,7 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
     assert '<iframe src="/summary/next"' in page.text  # the page frames the next mail itself
     nxt = client.get("/summary/next")
     assert nxt.status_code == 200 and "1 new deal" in nxt.text
-    assert "Auctions ending in the next 24 hours" in nxt.text
+    assert "Auctions ending in the next 24 hours" in nxt.text and '<base target="_top"' in nxt.text
     assert "i.ebayimg.com" in nxt.text and "cid:" not in nxt.text and 'src="icon"' not in nxt.text
 
     assert client.post("/summary/send").status_code == 200  # follows the redirect

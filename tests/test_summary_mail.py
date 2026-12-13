@@ -72,6 +72,7 @@ def test_the_mail_is_the_shared_one_in_both_appearances():
     for word in RATINGS:
         assert f">{word} · 50% of market<" in page
     assert "1 of 3 sweeps had a problem: see Runs." in page
+    assert 'href="https://x.example/runs"' in page
     assert "2 of 40 searches failed" in page and page.count(">Open deal</a>") == 15
     assert render().count(">Open deal</a>") == 6  # the cap, then "And 3 more"
 

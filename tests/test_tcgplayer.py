@@ -28,6 +28,7 @@ def test_feed_rows_and_failures():
             "id": "tcg77",
             "usd": 1400.0,
             "ship": 1.99,
+            "foil": False,
             "title": "Near Mint, non-foil, sold by Shop on TCGplayer",
         }
     ]
@@ -71,3 +72,27 @@ def test_listings_alert_and_survive_a_failed_read(env, monkeypatch):  # noqa: F8
     assert [r["item_id"] for r in db.all(live)] == ["111"]
     assert sweep.match.tcg_product({"tcgplayer": 5, "lang": "japanese"}) is None
     assert not sweep.outcomes.candidates(db, sweep.dt.datetime.now())
+
+
+def test_a_foil_want_skips_non_foil_printings():
+    rows = [
+        {
+            "id": "tcg1",
+            "usd": 5.0,
+            "ship": 0.0,
+            "foil": False,
+            "title": "non-foil, sold by Foil Shop",
+        },
+        {
+            "id": "tcg2",
+            "usd": 9.0,
+            "ship": 0.0,
+            "foil": True,
+            "title": "Near Mint, Foil, sold by B",
+        },
+    ]
+    w = {"_id": 1, "who": "Meteorfall", "tcgplayer": 5, "raw_max": 50}
+    cache = {tcgplayer.product_url(5): rows}
+    got = tcgplayer.collect({**w, "foil": True}, set(), {}, cache, [], [])
+    assert [r["item_id"] for r in got] == ["tcg2"]
+    assert len(tcgplayer.collect(w, set(), {}, cache, [], [])) == 2

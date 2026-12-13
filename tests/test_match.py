@@ -308,3 +308,15 @@ def test_a_slab_titled_psa10_is_not_a_raw_copy():
     assert match.why_dropped(w, "psa", slab, slab) is None
     loose = "Seifer Almasy (Borderless) (Surge Foil) [FIN - 534]"
     assert match.why_dropped(w, "raw", loose, loose) is None
+
+
+def test_a_raw_copy_for_a_foil_want_must_say_foil():
+    w = {"set": "SLD", "who": "Meteorfall", "q": "meteorfall", "nostar": True, "foil": True}
+    plain, foil = "Meteorfall Secret Lair NM", "Meteorfall Secret Lair Rainbow Foil NM"
+    assert match.why_dropped(w, "raw", plain, plain) == "foil"
+    assert match.why_dropped(w, "raw", foil, foil) is None
+    assert match.why_dropped(w, "psa", plain + " PSA 10", "") is None  # the slab label decides
+    assert match.why_dropped({**w, "foil": False}, "raw", plain, plain) is None
+    assert match.says_foil("Surge Foil, not foiled twice") and match.says_foil("NONFOIL and Foil")
+    for no in ("Non-Foil", "Nonfoil", "Non Foil", "Not Foil", "Non - Foil", "No foil"):
+        assert match.why_dropped(w, "raw", f"Meteorfall {no} NM", "") == "foil"

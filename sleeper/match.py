@@ -66,7 +66,12 @@ OTHER_GRADER = re.compile(
     re.I,
 )
 # a grade written straight after the grader ("PSA10") still names a slab
-GRADED = re.compile(r"\b(psa|bgs|cgc|tag|ace|beckett|sgc|ars)(?:\b|(?=\d))", re.I)
+# or a slab's grade with no grader named: a CGC "Pristine 10" sat on a raw search (2026-12-13)
+GRADED = re.compile(
+    r"\b(psa|bgs|cgc|tag|ace|beckett|sgc|ars)(?:\b|(?=\d))"
+    r"|\b(?:pristine|gem[- ]?(?:mint|mt))\s*10\b",
+    re.I,
+)
 
 # Union Arena sets the character wants cover: eBay OR-words for the PSA search, the set name for raw
 # searches, and the title hint a listing must carry to count.

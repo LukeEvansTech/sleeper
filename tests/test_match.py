@@ -372,3 +372,11 @@ def test_the_want_form_keeps_a_grade_buckets_ceiling():
     form["extra"] = '{"grades": "any", "max": {"g9": "oops"}}'
     with pytest.raises(ValueError, match="grade's ceiling"):
         wantform.spec_from_form(form)
+
+
+def test_a_slab_titled_with_a_grade_but_no_grader_is_not_a_raw_copy():
+    w = {"_id": 1, "who": "Cloud", "q": "cloud psa 10", "rawq": "cloud", "nostar": True}
+    slab = "MTG Cloud, Midgar Mercenary Chocobo Track Foil - Final Fantasy - Pristine 10"
+    assert match.why_dropped(w, "raw", slab, "") == "graded"
+    assert match.why_dropped(w, "raw", "Cloud Midgar Mercenary GEM MINT 10 slab", "") == "graded"
+    assert match.why_dropped(w, "raw", "Cloud, Midgar Mercenary pristine, pack fresh", "") is None

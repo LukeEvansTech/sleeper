@@ -18,7 +18,7 @@ from . import cards, find, grading, grading_web, health, match, owned, photos, t
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
-from .groups import ordered_sets
+from .groups import SECTIONS, ordered_sets, section
 
 # The same two things web.py names: a deal whose photo shows another card stays off the lists,
 # and the kv key holding the order the pages list sets in.
@@ -97,6 +97,7 @@ def listing_json(
             "own": owned.own_button(w["_id"], owned_now),
         },
         "franchise": cards.of(w),
+        "section": section(r),
         "star": r.get("star") or "",
         "image": image(r.get("img", ""), 500),
         "price": r["usd"],
@@ -332,6 +333,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 else None
             ),
             "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
+            # one card's page files its listings under these, in this order
+            "sections": list(SECTIONS) if got["want"] else [],
         } | views_json(shown)
 
     @app.get("/api/v1/deals/{item_id}/{kind}")

@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": 2,
+      "trigger": "manual",
+      "started_at": "2026-12-05T10:00:00Z",
+      "finished_at": "2026-12-05T10:00:30Z",
+      "status": "failed",
+      "listings": 0,
+      "alerts": "",
+      "error": "RuntimeError: disk on fire",
+      "sources": [],
+      "state_label": "Failed",
+      "tone": "bad",
+      "summary": "0 listings read."
+    },
+    {
+      "id": 1,
+      "trigger": "schedule",
+      "started_at": "2026-12-05T08:00:00Z",
+      "finished_at": "2026-12-05T08:04:00Z",
+      "status": "success",
+      "listings": 12,
+      "alerts": "sent",
+      "error": null,
+      "sources": [],
+      "state_label": "Succeeded",
+      "tone": "ok",
+      "summary": "12 listings read."
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "per_page": 50,
+  "total": 2
+}

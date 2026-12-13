@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
-from fieldkit import api, chart, clients
+from fieldkit import api, chart, scheduler
 
 from . import cards, find, grading, grading_web, health, match, owned, photos, tcgplayer, trend
 from .config import Settings
@@ -234,12 +234,16 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     new_hours: int,
     gixen: Callable[[str, float | None], str],
 ) -> None:
-    clients.watch(app)  # which phone app versions call /api/v1, for /metrics
-    # PUT and DELETE /api/v1/devices/{token}, where phone alerts go; a bad token answers {"error": ...}
-    api.devices(app, db)
-    # GET /api/v1/notifications, and every notify.send in this process keeps its alert in db
-    api.notifications(app, db)
-    app.add_exception_handler(api.Problem, lambda _r, e: api.problem(e.status, e.error, **e.extra))
+    # GET /api/v1/status, runs and notifications, the phones' device routes, {"error": ...} for
+    # every failure under /api/v1, and which phone app versions call it (for /metrics)
+    api.mount(
+        app,
+        name="sleeper",
+        version=s.common.version,
+        db=db,
+        next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
+        delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
+    )
 
     def tile(r: dict, since: str, owned_now: dict[int, dict]) -> dict:
         return listing_json(r, since, gixen, owned_now)

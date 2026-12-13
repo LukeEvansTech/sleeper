@@ -1,0 +1,45 @@
+{
+  "name": "sleeper",
+  "version": "VERSION",
+  "api": 1,
+  "running": false,
+  "last_run": {
+    "id": 2,
+    "trigger": "manual",
+    "started_at": "2026-12-05T10:00:00Z",
+    "finished_at": "2026-12-05T10:00:30Z",
+    "status": "failed",
+    "listings": 0,
+    "alerts": "",
+    "error": "RuntimeError: disk on fire",
+    "sources": [],
+    "state_label": "Failed",
+    "tone": "bad",
+    "summary": "0 listings read."
+  },
+  "last_success_at": "2026-12-05T08:04:00Z",
+  "next_run_at": "NEXT",
+  "title": "Last run failed",
+  "tone": "bad",
+  "note": null,
+  "lines": [
+    {
+      "label": "Last run",
+      "value": "Failed",
+      "at": "2026-12-05T10:00:30Z",
+      "tone": "bad"
+    },
+    {
+      "label": "Last delivered",
+      "value": null,
+      "at": "2026-12-05T08:04:00Z",
+      "tone": "plain"
+    },
+    {
+      "label": "Next run",
+      "value": null,
+      "at": "NEXT",
+      "tone": "plain"
+    }
+  ]
+}

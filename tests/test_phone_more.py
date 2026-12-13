@@ -187,3 +187,40 @@ def test_the_page_shares_the_figures_and_blank_grade_words(env):
     assert trend.FIGURES in client.get("/?want=1&show=all").text
     assert owned.OWN["grade_placeholder"] == f"{owned.DEFAULT_GRADE} if left blank"
     assert f'placeholder="{owned.OWN["grade_placeholder"]}"' in client.get("/wants/1").text
+
+
+def _run_rows(db):
+    """Two finished sweeps at fixed times: one that delivered, then a crash."""
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO runs (started, finished, status, trigger, listings, alerts, searches) "
+            "VALUES ('2026-12-05 08:00:00', '2026-12-05 08:04:00', 'success', "
+            "'schedule', 12, 'sent', 3)"
+        )
+        c.execute(
+            "INSERT INTO runs (started, finished, status, trigger, error) VALUES "
+            "('2026-12-05 10:00:00', '2026-12-05 10:00:30', 'failed', 'manual', "
+            "'RuntimeError: disk on fire')"
+        )
+
+
+def _steady(status: dict) -> dict:
+    """Status without what changes by the clock or the build: the next run and the version."""
+    lines = [
+        {**x, "at": "NEXT" if x["at"] == status["next_run_at"] else x["at"]}
+        for x in status["lines"]
+        if x["label"] != "Version"
+    ]
+    return {**status, "version": "VERSION", "next_run_at": "NEXT", "lines": lines}
+
+
+def test_the_phone_reads_status_and_runs(env):
+    db, client = env
+    _run_rows(db)
+    status = client.get("/api/v1/status").json()
+    assert status["next_run_at"] and status["name"] == "sleeper"
+    # the crash is the last run, the earlier sweep the last success: the gauge's own condition
+    assert status["last_run"]["status"] == "failed"
+    assert status["last_success_at"] == "2026-12-05T08:04:00Z"
+    assert _steady(status) == fixture("status.json")
+    assert client.get("/api/v1/runs").json() == fixture("runs.json")

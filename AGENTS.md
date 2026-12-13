@@ -57,10 +57,6 @@ holds what the code does not say.
   read hours later, so the shared relative time would be wrong by then.
 - **`export_file.html` carries its own styles.** It is a file to download and open offline, so it
   cannot link the shared style sheet.
-- **Five buttons are written by hand**, the ones `button` cannot draw: the two arrows that move a
-  set (an `aria-label`), To submit (a `title`), and Search this card now and Delete want
-  (`formnovalidate`, so a half-filled form does not stop them). Delete want still asks first,
-  through the shared `data-confirm`.
 - **Routes outside `/api/v1`** are not the phone's: `/api/search` feeds the site's own Cmd-K
   search, and `/api/import`, `/api/sold` and `/api/refs/…` are loaded by hand or by a signed-in
   browser (`README.md` lists them).

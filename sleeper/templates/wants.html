@@ -5,8 +5,8 @@
 {% if not cur_set and sets | length > 1 %}
 <form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
   <input type="hidden" name="set" value="{{ name }}">
-  <button class="btn" name="dir" value="up" aria-label="Move {{ name or 'No set' }} up"{{ ' disabled' if name == sets[0] }}>&uarr;</button>
-  <button class="btn" name="dir" value="down" aria-label="Move {{ name or 'No set' }} down"{{ ' disabled' if name == sets[-1] }}>&darr;</button>
+  {{ fkp.button("↑", name="dir", value="up", aria_label="Move " ~ (name or "No set") ~ " up", disabled=name == sets[0]) }}
+  {{ fkp.button("↓", name="dir", value="down", aria_label="Move " ~ (name or "No set") ~ " down", disabled=name == sets[-1]) }}
 </form>
 {% endif %}
 {%- endmacro %}

@@ -691,8 +691,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)
-    def wants_page(request: Request, set: str = "", sort: str = ""):
-        wants = owned.unowned(db)
+    def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
+        in_set = [w for w in owned.unowned(db) if not set or w.get("set") == set]
+        have, wants = grading_web.held(db, in_set, held)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
             for r in db.all(
@@ -700,8 +701,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "GROUP BY want_id"
             )
         }
-        if set:
-            wants = [w for w in wants if w.get("set") == set]
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         by_set: dict[str, list] = {}
         for w in wants:
@@ -728,6 +727,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "closed": not w.get("_enabled"),
                 "franchise": cards.of(w),
                 "q": find.want(w),
+                "caption": have.get(w["_id"], ""),
             }
             for name, items in groups
             for w in items
@@ -743,6 +743,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             cur_set=set,
             thumbs=thumbs,
             defaults=db.defaults(),
+            have=have,
         )
 
     @app.post("/wants/sets/move")

@@ -235,6 +235,24 @@ def test_move_to_owned_is_refused_with_a_sentence(env, owner, grade, want, said)
     assert r.status_code == 409 and said in r.text and not db.owned()
 
 
+def test_the_wants_page_marks_and_filters_by_my_copies(env):
+    db, client = env
+    sky = db.save_want({"set": "FIN", "who": "Sky Captain FIN #545", "q": "sky captain 545 psa 10"})
+    db.save_want({"set": "TLA", "who": "Owl Keeper", "q": "owl keeper 320 psa 10"})
+    grading.add_cards(db, SKY, "me", None)  # in grading, linked to the Sky Captain want
+    assert grading_web.held(db, [])[0] == {sky: "In grading"}
+    page = client.get("/wants").text
+    assert "In grading</span>" in page and "Owl Keeper" in page
+    none = client.get("/wants?held=none").text
+    assert "Owl Keeper" in none and "Sky Captain FIN" not in none
+    away = client.get("/wants?held=grading").text
+    assert "Sky Captain FIN" in away and "Owl Keeper" not in away
+    assert "Sky Captain FIN" not in client.get("/wants?held=submit").text
+    assert ">In grading<" in client.get("/wants?view=cards").text  # the tile's caption
+    db.run("UPDATE grading_cards SET owner = 'Sam'")  # someone else's copy is not mine
+    assert grading_web.held(db, [])[0] == {}
+
+
 def test_a_want_marked_to_submit_is_on_grading_until_it_joins_a_submission(env):
     db, client = env
     wid = db.save_want({"set": "FIN", "who": "Sky Captain FIN #545", "q": "x"})

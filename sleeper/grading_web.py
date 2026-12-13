@@ -87,6 +87,35 @@ def grouped(db: DB, refs_dir: Path, owner: str = "", state: str = "") -> list[tu
     ]
 
 
+# The Wants page's "My copies" filter: which wants each choice keeps, by the word held gives.
+HELD = {
+    "none": lambda word: not word,
+    "submit": lambda word: word == grading.STATE_WORDS[grading.TO_SUBMIT],
+    "grading": lambda word: word
+    in (grading.STATE_WORDS[grading.IN_GRADING], grading.STATE_WORDS[grading.GRADED]),
+}
+
+
+def held(db: DB, wants: list, keep: str = "") -> tuple[dict[int, str], list]:
+    """(want id -> the state, in words, of my copy that is furthest along and not yet in Owned:
+    to submit, in grading or graded; a want with no such copy is not in it), and wants cut
+    down to the ones the keep choice of HELD names, all of them for any other value."""
+    order = (grading.TO_SUBMIT, grading.IN_GRADING, grading.GRADED)
+    best: dict[int, str] = {}
+    for r in db.all(
+        "SELECT want_id, state FROM grading_cards WHERE owner = ? AND want_id IS NOT NULL "
+        "AND state IN (?, ?, ?)",
+        grading.ME,
+        *order,
+    ):
+        if order.index(r["state"]) >= order.index(best.get(r["want_id"], grading.TO_SUBMIT)):
+            best[r["want_id"]] = r["state"]
+    have = {k: grading.STATE_WORDS[v] for k, v in best.items()}
+    if keep in HELD:
+        wants = [w for w in wants if HELD[keep](have.get(w["_id"], ""))]
+    return have, wants
+
+
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
     def want_choices() -> list:
         wants = db.wants()

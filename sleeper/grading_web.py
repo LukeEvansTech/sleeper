@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -30,11 +31,19 @@ STATES = (
     ("graded", "Graded"),
     ("done", "Done"),
 )
+
+
+def _grade(text: str) -> float:
+    """The number in a grade as written ("10", "BGS 9.5"); -1 for none, below every grade."""
+    got = re.search(r"\d+(?:\.\d+)?", text or "")
+    return float(got.group()) if got else -1.0
+
+
 # The Sort choices of the page: each orders the cards inside every table. Added is the default.
 SORTS: dict[str, Callable[[dict], Any]] = {
     "name": lambda r: find.fold(r["name"] or r["line"]),
     "set": lambda r: (find.fold(r["set_name"] or r["game"]), r["number"]),
-    "grade": lambda r: (not r["grade"], r["grade"]),  # graded first; grades are text
+    "grade": lambda r: -_grade(r["grade"]),  # the best grade first, the ungraded last
 }
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
 GONE = ("Card not found", "Open Grading", "/grading")

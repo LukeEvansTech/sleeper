@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import __main__ as cli
-from sleeper import config, grading
+from sleeper import config, grading, grading_web
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -78,6 +78,12 @@ def test_the_page_has_a_table_a_state_filters_sorts_and_marks_other_owners(env):
     assert by_name.index("Cloud Walker") < by_name.index("Sky Captain")
     # a table for each state, in the order a card moves through them, and no State column
     db.run("UPDATE grading_cards SET state = 'graded', grade = '10' WHERE owner = 'Sam'")
+    assert [grading_web.SORTS["grade"]({"grade": g}) for g in ("10", "9.5", "8", "")] == [
+        -10,
+        -9.5,
+        -8,
+        1,
+    ]
     page = client.get("/grading").text
     assert page.index("<h2>In grading") < page.index("<h2>Graded") and "<th>State</th>" not in page
     assert '<a href="/grading/submissions/1">PSA 90000001</a> <small>Grading</small>' in page

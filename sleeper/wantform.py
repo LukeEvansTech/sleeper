@@ -13,6 +13,7 @@ import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fieldkit import api
 
 from . import match, sweep
 from .db import DB
@@ -165,6 +166,27 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
     return new_id
 
 
+def remove_want(db: DB, want_id: int) -> None:
+    """Delete a want with its listings and their alerts. The website's Delete and the phone's."""
+    gone = db.want(want_id)
+    rest = [x for x in db.wants() if x["_id"] != want_id]
+    # sold comps live under the card's family id; drop them once no remaining print uses them
+    orphans = {
+        cid
+        for cid in (want_id, match.comp_id(gone) if gone else want_id)
+        if not any(match.comp_id(x) == cid for x in rest)
+    }
+    with db.tx() as c:
+        c.execute(
+            "DELETE FROM alerts WHERE item_id IN (SELECT item_id FROM listings WHERE want_id = ?)",
+            (want_id,),
+        )
+        c.execute("DELETE FROM listings WHERE want_id = ?", (want_id,))
+        c.execute("DELETE FROM wants WHERE id = ?", (want_id,))
+        for cid in orphans:
+            c.execute("DELETE FROM sold WHERE want_id = ?", (cid,))
+
+
 def phone_form() -> dict:
     """The new-want form as the phone draws it: the page's fields, words and defaults."""
 
@@ -197,6 +219,15 @@ def add_routes(app: FastAPI, db: DB) -> None:
     @app.get("/api/v1/wants/form")
     def want_form() -> dict:
         return phone_form()
+
+    @app.delete("/api/v1/wants/{want_id}")
+    def delete(want_id: int):
+        """Stop watching a card: the want, its listings and their alerts go."""
+        gone = db.want(want_id)
+        if gone is None:
+            raise api.Problem(404, "no such want")
+        remove_want(db, want_id)
+        return {"message": f"Removed {gone.get('who') or 'the want'}."}
 
     @app.post("/api/v1/wants", status_code=201)
     async def want_add(request: Request):

@@ -45,7 +45,7 @@ from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .health import DELIVERED, ops_panel
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
-from .wantform import set_of, spec_from_form
+from .wantform import remove_want, set_of, spec_from_form
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -823,23 +823,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.post("/wants/{want_id}/delete")
     def want_delete(want_id: int):
-        gone = db.want(want_id)
-        rest = [x for x in db.wants() if x["_id"] != want_id]
-        # sold comps live under the card's family id; drop them once no remaining print uses them
-        orphans = {
-            cid
-            for cid in (want_id, match.comp_id(gone) if gone else want_id)
-            if not any(match.comp_id(x) == cid for x in rest)
-        }
-        with db.tx() as c:
-            c.execute(
-                "DELETE FROM alerts WHERE item_id IN (SELECT item_id FROM listings WHERE want_id = ?)",
-                (want_id,),
-            )
-            c.execute("DELETE FROM listings WHERE want_id = ?", (want_id,))
-            c.execute("DELETE FROM wants WHERE id = ?", (want_id,))
-            for cid in orphans:
-                c.execute("DELETE FROM sold WHERE want_id = ?", (cid,))
+        remove_want(db, want_id)
         return RedirectResponse("/wants", status_code=303)
 
     @app.post("/wants/{want_id}/sweep")

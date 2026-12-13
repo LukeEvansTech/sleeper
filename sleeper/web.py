@@ -456,7 +456,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             rows = [r for r in rows if r["v"].total <= cap]
         kind = kind if kind in ("psa", "raw") else ""
         buy = buy if buy in BUY_FILTERS else ""
-        sort = sort if sort in SORTS else "deal"
+        sort = sort if sort in SORTS else "price" if cur_want and show == "all" else "deal"
         # each chip counts what it would show with the other filter kept
         counts = {
             "kind": {
@@ -489,15 +489,15 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         show: str = "deals",
         want: int = 0,
         buy: str = "",
-        sort: str = "deal",
+        sort: str = "",
         max: str = "",  # pylint: disable=redefined-builtin
-        group: str = "rating",
+        group: str = "",
         q: str = "",
     ):
         got = listed(show, want, set, kind, buy, sort, max, q)
         rows, counts, cur_want, cap = got["rows"], got["counts"], got["want"], got["cap"]
         show, kind, buy, sort = got["show"], got["kind"], got["buy"], got["sort"]
-        group = group if group in GROUPS else "rating"
+        group = group if group in GROUPS else "kind" if cur_want else "rating"
         set_order = db.get(SET_ORDER, [])
         sets = ordered_sets((w.get("set", "") for w in db.wants()), set_order)
         picker = card_index(show, want)

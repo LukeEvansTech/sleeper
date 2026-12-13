@@ -46,11 +46,19 @@ def rarity(w: dict, star: str = "") -> str:
 
 
 # How the listings page can group its cards: the label on the chip, and each row's group title.
+SECTIONS = ("Slabs", "Raw")  # the page of one card: its graded copies, then its raw ones
+
+
+def section(r: dict) -> str:
+    return SECTIONS[r["kind"] == "raw"]
+
+
 GROUPS: dict[str, tuple[str, Callable[[dict], str]]] = {
     "rating": ("Deal rating", lambda r: RATING_LABELS.get(r["v"].rating, r["v"].rating.title())),
     "set": ("Series", lambda r: r["want"].get("set") or "No set"),
     "rarity": ("Rarity", lambda r: rarity(r["want"], r.get("star", ""))),
     "card": ("Card", lambda r: r["want"].get("who") or "Unnamed card"),
+    "kind": ("Slab or raw", lambda r: section(r)),
     "none": ("None", lambda r: ""),
 }
 
@@ -91,6 +99,8 @@ def grouped(
     if by == "rating":
         order = {v: i for i, v in enumerate(RATING_LABELS.values())}
         return sorted(out.items(), key=lambda g: order.get(g[0], len(order)))
+    if by == "kind":
+        return sorted(out.items(), key=lambda g: SECTIONS.index(g[0]))
     if by == "set" and set_order is not None:
         names = ordered_sets((r["want"].get("set") or "" for r in rows), set_order)
         rank = {GROUPS["set"][1]({"want": {"set": x}}): i for i, x in enumerate(names)}

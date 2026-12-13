@@ -69,6 +69,13 @@ def test_new_view_and_json_api(env, monkeypatch):
 
     every = client.get("/api/v1/deals").json()
     assert every["show"] == "deals" and every["sort"] == "deal" and every["new_hours"] == 24
+    assert every["sections"] == [] and {d["section"] for d in every["deals"]} <= {"Slabs", "Raw"}
+    one = client.get(f"/api/v1/deals?want={db.wants()[0]['_id']}&show=all").json()
+    assert one["sort"] == "price" and one["sections"] == [
+        "Slabs",
+        "Raw",
+    ]  # one card: cheapest first
+    assert "Slabs" in client.get(f"/?want={db.wants()[0]['_id']}&show=all").text
     ids = {d["item_id"]: d for d in every["deals"]}
     assert ids["111"]["new"] is True and ids["333"]["new"] is False
     assert ids["333"]["total"] == pytest.approx(645.64) and ids["333"]["ceiling"] == 1150
@@ -125,3 +132,11 @@ def test_a_sent_alert_is_in_the_notification_history(env, monkeypatch):
     got = client.get("/api/v1/notifications")
     assert got.status_code == 200 and got.json()["total"] == 1
     assert got.json()["items"][0]["title"] == "A deal"
+
+
+def test_one_cards_listings_sit_under_slabs_then_raw():
+    from sleeper import groups
+
+    rows = [{"kind": "raw", "n": 1}, {"kind": "psa", "n": 2}, {"kind": "raw", "n": 3}]
+    got = groups.grouped(rows, "kind", lambda r: r["n"])
+    assert [(t, [r["n"] for r in g]) for t, g in got] == [("Slabs", [2]), ("Raw", [1, 3])]

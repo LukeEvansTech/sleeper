@@ -194,4 +194,5 @@ def test_a_photo_link_that_is_not_public_is_left_out_not_fatal(run, monkeypatch)
     monkeypatch.setattr(net, "get_public", refuse)
     result, _ = run()
     assert result == "sent"
-    assert not [p for p in FakeSMTP.sent[0].walk() if p.get_content_type() == "image/jpeg"]
+    # only the header's icon, which is the app's own file and not downloaded
+    assert len([p for p in FakeSMTP.sent[0].walk() if p.get_content_type() == "image/jpeg"]) == 1

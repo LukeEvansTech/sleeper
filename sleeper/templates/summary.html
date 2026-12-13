@@ -1,19 +1,6 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}Summary{% endblock %}
-{% block head %}
-{# the mail's inline colours give way to the page's own, so the preview follows the appearance #}
-<style>
-  .sx-paper { background: transparent !important; color: var(--color-ink) !important; }
-  .sx-ink { color: var(--color-ink) !important; }
-  .sx-muted, .sx-unknown { color: var(--color-muted) !important; }
-  .sx-rule { border-color: var(--color-rule) !important; }
-  .sx-link { color: var(--accent) !important; }
-  .sx-bad, .sx-high { color: var(--color-bad) !important; }
-  .sx-great, .sx-good { color: var(--color-ok) !important; }
-  .sx-fair { color: var(--color-warn) !important; }
-</style>
-{% endblock %}
 {% block main %}
 {% call fkp.page_head("Today's summary", level=1) %}{% if mail_on %}<form method="post" action="/summary/send"><button class="btn">Send it now</button></form>{% endif %}{% endcall %}
 {% if mail_on %}
@@ -21,6 +8,7 @@
 {% else %}
 {{ fkp.status_line([("warn", "The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.")]) }}
 {% endif %}
-<p class="muted">This page shows what the next email would say, laid out as the email is.</p>
-<div class="panel">{% include "_summary_body.html" %}</div>
+<p class="muted">This is the next email as it would be sent. <a href="/summary/next">Open it on its own</a>.</p>
+{# the mail is a document of its own, with its own light and dark; sized by attributes, not CSS #}
+<div class="panel"><iframe src="/summary/next" title="The next summary email" width="100%" height="900" frameborder="0"></iframe></div>
 {% endblock %}

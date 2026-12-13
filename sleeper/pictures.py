@@ -65,12 +65,21 @@ def prune(db: DB, img_dir: Path) -> int:
     gone = 0
     for f in img_dir.glob("*.jpg"):
         # an hour's grace: a file just written may not have its row yet
-        if f.name not in held and time.time() - f.stat().st_mtime > 3600:
-            f.unlink(missing_ok=True)
-            gone += 1
+        try:
+            if f.name not in held and time.time() - f.stat().st_mtime > 3600:
+                f.unlink()
+                gone += 1
+        except OSError:  # already gone
+            pass
     return gone
 
 
 def size(img_dir: Path) -> int:
     """Bytes the kept photos take on the volume."""
-    return sum(f.stat().st_size for f in img_dir.glob("*.jpg"))
+    total = 0
+    for f in img_dir.glob("*.jpg"):
+        try:
+            total += f.stat().st_size
+        except OSError:  # removed by a sweep's prune while this was counting
+            pass
+    return total

@@ -73,3 +73,23 @@ def test_a_listing_long_gone_loses_its_photo_and_one_still_shown_keeps_it(env):
     assert pictures.prune(db, img_dir) == 2
     assert sorted(f.name for f in img_dir.iterdir()) == ["ended.jpg", "fresh.jpg", "live.jpg"]
     assert db.one("SELECT pic FROM listings WHERE item_id = '333'")["pic"] == ""
+
+
+def test_a_card_art_is_served_small_and_made_again_when_the_art_changes(env):
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    _db, client, _run = env
+    s = config.load()
+    art = s.refs_dir / "ZZX_001.png"
+    Image.new("RGB", (1500, 2100), "purple").save(art)
+    got = client.get("/small/ZZX_001.png")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/jpeg"
+    assert len(got.content) < art.stat().st_size or len(got.content) < 20_000
+    small = s.common.data_dir / "small" / "ZZX_001.png.jpg"
+    assert max(Image.open(small).size) == 600
+    Image.new("RGB", (300, 420), "green").save(art)
+    os.utime(art, (small.stat().st_mtime + 5,) * 2)
+    client.get("/small/ZZX_001.png")
+    assert max(Image.open(small).size) == 420
+    assert client.get("/small/none.png").status_code == 404
+    assert client.get("/small/..%2Fsleeper.db").status_code == 404

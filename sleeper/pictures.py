@@ -6,6 +6,7 @@ import re
 import time
 from pathlib import Path
 
+from fastapi import FastAPI, HTTPException, Request
 from fieldkit import images
 
 from .db import DB
@@ -15,6 +16,8 @@ PER_SWEEP = 300  # a first sweep must not spend its time on thousands of photos
 SECONDS = 60.0  # nor hold the alerts that follow it: the rest wait for the next sweep
 MISSES = 5  # this many failures in a row is an outage, not a bad photo
 DAYS = 7  # a listing no longer live keeps its photo this long, for Ended
+SMALL = 600  # the longest side of a card's art in a grid; the full file is some 200 KB a card
+NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 
 
 def sized(src: str, size: int = SIZE) -> str:
@@ -83,3 +86,23 @@ def size(img_dir: Path) -> int:
         except OSError:  # removed by a sweep's prune while this was counting
             pass
     return total
+
+
+def add_small(app: FastAPI, refs_dir: Path, small_dir: Path) -> None:
+    """GET /small/<name>: a card's official art shrunk for a grid of hundreds, made on first
+    asking and again when the art file is newer. The full file stays at /refs/<name>."""
+
+    @app.get("/small/{name}")
+    def small(request: Request, name: str):
+        src, out = refs_dir / name, small_dir / f"{name}.jpg"
+        if not NAME.match(name) or not src.is_file():
+            raise HTTPException(404, "no such image")
+        if not out.is_file() or out.stat().st_mtime < src.stat().st_mtime:
+            made = images.as_jpeg(src.read_bytes(), SMALL)
+            if made is None:
+                raise HTTPException(404, "no such image")
+            small_dir.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".part")
+            tmp.write_bytes(made)
+            tmp.replace(out)  # whole or not at all: two phones may ask at once
+        return images.response(request, out, max_age=86400, media_type="image/jpeg")

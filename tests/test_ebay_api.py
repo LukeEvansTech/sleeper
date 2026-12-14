@@ -194,3 +194,23 @@ def test_row_keeps_the_listings_own_currency():
     }
     auction = item(2, "x", buyingOptions=["AUCTION"], currentBidPrice=cad, bidCount=1)
     assert row(auction)["cur"] == "CAD"
+
+
+def test_a_reached_daily_limit_stops_every_later_call():
+    """eBay answers 429 with errorId 2001 until the limit resets: one try, then no calls at all."""
+    limit = json.dumps({"errors": [{"errorId": 2001, "message": "Too many requests."}]}).encode()
+    calls = []
+
+    def http(req):
+        calls.append(req.full_url)
+        if "oauth2/token" in req.full_url:
+            return 200, json.dumps({"access_token": "tok", "expires_in": 7200}).encode()
+        return 429, limit
+
+    b = api(http)
+    assert b.search("https://www.ebay.com/sch/i.html?_nkw=quillfern") is None
+    assert b.search("https://www.ebay.com/sch/i.html?_nkw=brassle") is None and b.item("1") is None
+    assert len(calls) == 2  # the token and the one refused search
+
+    busy = FakeHTTP([{"itemSummaries": []}], statuses=[429])  # a 429 that says nothing is retried
+    assert api(busy).search("https://www.ebay.com/sch/i.html?_nkw=quillfern") == []

@@ -62,7 +62,7 @@ log = logging.getLogger(__name__)
 
 
 def thumbs(wants: list[dict], refs_dir: Path) -> dict[int, dict]:
-    """Each want's picture for a list: {"name" of its first ref not skipped, "kept", "total"}."""
+    """The picture of each want in a list: {"name" of its first ref not skipped, "kept", "total"}."""
     out = {}
     for w in wants:
         refs = refs_for(w, refs_dir)

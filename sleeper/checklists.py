@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from . import grading
@@ -37,7 +37,7 @@ PSA_SETS = {
 
 @functools.cache
 def load() -> list[dict]:
-    return json.loads(FILE.read_text()) if FILE.exists() else []
+    return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else []
 
 
 def key(w: dict) -> tuple[str, str] | None:
@@ -70,20 +70,21 @@ def loose(db: DB) -> dict[tuple[str, str], str]:
 def view(  # pylint: disable=too-many-arguments,too-many-locals
     wants: list[dict],
     held: dict[int, str],
-    owned: set[int],
+    owned: Collection[int],
     tile,
     ask: Mapping[str, str],
-    copies: Mapping[tuple[str, str], str] = {},  # pylint: disable=dangerous-default-value
+    copies: Mapping[tuple[str, str], str] | None = None,
 ) -> list[tuple[str, list[tuple[str, list[dict]]]]]:
     """The Wants page's Cards view: (franchise, [(sub-set title, tiles)]) in the order the wants
     come. A sub-set shows whole once one of its cards is wanted or held; ``ask`` (the page's
     query) with "only" keeps only those cards, with "marks=off" leaves the marks out. A want in
     no sub-set shown goes under its print set, after the sub-sets.
 
-    ``wants`` is every want to show, owned ones included; ``held`` the word of each want's copy
-    furthest along, ``owned`` the ids in Owned; ``tile(w)`` a want's tile. A tile's caption is
+    ``wants`` is every want to show, owned ones included; ``held`` for each want the word of its copy
+    furthest along, ``owned`` the ids in Owned; ``tile(w)`` the tile of a want. A tile's caption is
     its mark: Raw, In grading or Graded; a card that is not a want is closed (shown faded)
     unless ``copies`` (from ``loose``) marks a copy of it held."""
+    copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
 
     def want_tile(w: dict) -> dict:
@@ -125,7 +126,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     ]
 
 
-def mark(want_id: int, held: dict[int, str], owned: set[int]) -> str:
+def mark(want_id: int, held: dict[int, str], owned: Collection[int]) -> str:
     return "Graded" if want_id in owned else WORDS.get(held.get(want_id, ""), "")
 
 
@@ -144,7 +145,7 @@ def missing(c: dict) -> dict:
 
 def build(defs: Path) -> None:
     """Fill each card's name and picture from Scryfall and write checklists.json."""
-    subs = json.loads(defs.read_text())
+    subs = json.loads(defs.read_text(encoding="utf-8"))
     for sub in subs:
         filled = []
         for c in sub["cards"]:
@@ -163,7 +164,7 @@ def build(defs: Path) -> None:
             time.sleep(0.1)  # Scryfall asks for no more than ten requests a second
         sub["cards"] = filled
         print(sub["title"], len(filled))
-    FILE.write_text(json.dumps(subs, ensure_ascii=False, indent=1) + "\n")
+    FILE.write_text(json.dumps(subs, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

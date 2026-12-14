@@ -29,6 +29,7 @@ from . import (
     export,
     find,
     grading_web,
+    mail_actions,
     match,
     owned,
     photos,
@@ -641,6 +642,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def block(item_id: str, reason: str = Form("not wanted")):
         block_listing(item_id, reason)
         return RedirectResponse("/", status_code=303)  # gone from the list it came from
+
+    mail_actions.mount(app, tpl, db, s.common, block_listing)
 
     @app.get("/run/{run_id}", response_class=HTMLResponse)
     def run_page(request: Request, run_id: int):

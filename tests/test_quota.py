@@ -44,5 +44,5 @@ def test_run_now_is_refused_when_too_few_calls_are_left(env, monkeypatch):  # no
     page = client.get("/runs?run=ebay-limit").text
     assert "eBay allows 0 more calls today" in page and "starts again at 08:00 UTC" in page
 
-    monkeypatch.setattr(quota, "left", lambda s: None)  # eBay would not say: nothing is refused
+    monkeypatch.setattr(quota, "left", lambda s: (-1, ""))  # eBay would not say: nothing is refused
     assert quota.short(_db, None) == "" and "ebay_calls_left" not in client.get("/metrics").text

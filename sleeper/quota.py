@@ -17,23 +17,23 @@ class _Seen:  # pylint: disable=too-few-public-methods
     got: tuple[int, str] = (-1, "")  # -1: eBay has not said
 
 
-def left(s: Settings) -> tuple[int, str] | None:
-    """(calls left, when the count starts again); None with no keyset or no answer."""
+def left(s: Settings) -> tuple[int, str]:
+    """(calls left, when the count starts again); -1 calls with no keyset or no answer."""
     if not s.ebay_api:
-        return None
+        return -1, ""
     if time.monotonic() - _Seen.at > MINUTES * 60 or not _Seen.at:
         _Seen.got = BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1).left() or (-1, "")
         _Seen.at = time.monotonic()
-    return None if _Seen.got[0] < 0 else _Seen.got
+    return _Seen.got
 
 
 def short(db: DB, s: Settings) -> str:
     """Why a full sweep should not start now, or "" when it may (also when eBay would not say)."""
-    got = left(s)
+    calls, again = left(s)
     need = sum(len(match.searches(w)) for w in db.watched())
-    if got is None or got[0] >= need:
+    if calls < 0 or calls >= need:
         return ""
     return (
-        f"Not started: eBay allows {got[0]:,} more calls today and a full sweep makes at least "
-        f"{need:,}. Its count starts again at {got[1][11:16]} UTC."
+        f"Not started: eBay allows {calls:,} more calls today and a full sweep makes at least "
+        f"{need:,}. Its count starts again at {again[11:16]} UTC."
     )

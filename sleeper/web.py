@@ -415,7 +415,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "live_deals": live["n"] if live else 0,
             "wants": wants["n"] if wants else 0,
             "photos_bytes": pictures.size(s.img_dir),
-            **({"ebay_calls_left": calls[0]} if (calls := quota.left(s)) else {}),
+            **({"ebay_calls_left": calls} if (calls := quota.left(s)[0]) >= 0 else {}),
         }
 
     metrics.mount(

@@ -48,6 +48,7 @@ FIELDS: dict[str, dict] = {
     },
     "cards": {"label": "Card numbers", "placeholder": "011, 012 (1★, 2★)"},
     "notes": {"label": "Notes"},
+    "slab_only": {"label": "Graded only (no raw copies)", "kind": "check"},
     "enabled": {"label": "Watching", "kind": "check", "value": "on"},
 }
 # The page's sections in order; a null title is a section with no heading of its own.
@@ -57,7 +58,7 @@ GROUPS: list[tuple[str | None, tuple[str, ...]]] = [
     (PSA_CEILING, tuple(f"max_{b}" for b in BUCKETS)),
     (RAW_CEILING, tuple(f"rawmax_{b}" for b in BUCKETS)),
     (None, ("cards",)),
-    (None, ("notes", "enabled")),
+    (None, ("notes", "slab_only", "enabled")),
 ]
 
 
@@ -90,10 +91,10 @@ def spec_from_form(form: dict) -> dict:
     missing = [k for k in ("who", "set") if not spec.get(k)]
     if missing:
         raise FormError("Card name and set are required", missing[0] if len(missing) == 1 else None)
-    if spec.get("rawq") and spec.get("raw") is False:
-        raise ValueError(
-            'A raw query is set but Advanced JSON has "raw": false, which stops it running'
-        )
+    if form.get("slab_only") == "on":
+        spec["raw"] = False  # match.searches leaves the raw search out
+    else:
+        spec.pop("raw", None)
     for key in ("need", "id"):
         if spec.get(key):
             try:
@@ -228,6 +229,29 @@ def add_routes(app: FastAPI, db: DB) -> None:
             raise api.Problem(404, "no such want")
         remove_want(db, want_id)
         return {"message": f"Removed {gone.get('who') or 'the want'}."}
+
+    @app.post("/api/v1/wants/{want_id}/raw")
+    async def raw_copies(want_id: int, request: Request) -> dict:
+        """Graded only, or raw copies too. Body: {"raw": false} for graded only."""
+        w = db.want(want_id)
+        if w is None:
+            raise api.Problem(404, "no such want")
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        on = body.get("raw") if isinstance(body, dict) else None
+        if not isinstance(on, bool):
+            raise api.Problem(400, 'send {"raw": true} or {"raw": false} as JSON')
+        change = "json_remove(spec, '$.raw')" if on else "json_set(spec, '$.raw', json('false'))"
+        db.run(
+            f"UPDATE wants SET spec = {change}, updated = datetime('now') WHERE id = ?", want_id
+        )  # nosec B608
+        sweep.retire_unsearched(db, db.want(want_id) or w)  # its raw listings go at once
+        return {
+            "raw": on,
+            "message": "Raw copies too." if on else "Graded only: raw copies are off.",
+        }
 
     @app.post("/api/v1/wants", status_code=201)
     async def want_add(request: Request):

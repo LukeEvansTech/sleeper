@@ -989,4 +989,4 @@ def form_echo(form: dict, want_id: int | None) -> dict:
     return w
 
 
-FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip".split())
+FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())

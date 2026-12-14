@@ -1,5 +1,7 @@
 """Wants that can never match: drop reasons, the sweep tally, the ops panel and the explain view."""
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, health, match, photos, sweep
@@ -90,25 +92,30 @@ def test_a_want_that_keeps_nothing_for_a_missing_word_is_flagged_after_three_swe
     assert client.get("/api/v1/wants").json()["neverMatches"] == [flagged[0]["want_id"]]
 
 
-def test_a_raw_query_switched_off_is_listed_and_refused_by_the_form(env):
+def test_graded_only_is_a_choice_the_form_keeps_and_no_longer_a_warning(env):
     _, db, client = env
     load(
         client,
         {"set": "FIN", "who": "Shiva", "q": "shiva psa 10", "rawq": "shiva -psa", "raw": False},
     )
-    assert [x["who"] for x in health.raw_off(db)] == ["Shiva"]
-    assert health.RAW_OFF_NOTE in client.get("/runs").text
-    r = client.post(
-        "/wants",
-        data={
-            "who": "Ifrit",
-            "set": "FIN",
-            "q": "ifrit",
-            "rawq": "ifrit -psa",
-            "extra": '{"raw": false}',
-        },
-    )
-    assert "stops it running" in r.text
+    assert "Wants that cannot match" not in client.get("/runs").text
+    want_id = db.wants()[0]["_id"]
+    page = client.get(f"/wants/{want_id}").text
+    assert re.search(r'name="slab_only"[^>]*checked', page) and '"raw"' not in page
+    form = {
+        "who": "Shiva",
+        "set": "FIN",
+        "q": "shiva psa 10",
+        "rawq": "shiva -psa",
+        "enabled": "on",
+    }
+    form["_id"] = str(want_id)
+    client.post("/wants", data=form)  # unticked: raw copies again
+    assert "raw" not in db.want(want_id)
+    client.post("/wants", data=form | {"slab_only": "on"})
+    assert db.want(want_id)["raw"] is False
+    client.post("/wants", data=form)
+    assert "raw" not in db.want(want_id)
 
 
 def test_explain_says_why_each_row_was_dropped(env):

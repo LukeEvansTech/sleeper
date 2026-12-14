@@ -116,20 +116,7 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (x["who"], x["kind"]))
 
 
-# worded as the want form names things: the raw-copies search box and the Advanced (JSON) box
-RAW_OFF_NOTE = (
-    "An eBay search for raw copies is set, but the Advanced settings switch raw copies off,"
-    " so that search never runs."
-)
-
-
-def raw_off(db: DB) -> list[dict[str, Any]]:
-    """Enabled wants with a raw query that never runs: "raw": false switches the raw search off."""
-    return [
-        {"want_id": w["_id"], "who": w["who"], "rawq": w["rawq"], "why": RAW_OFF_NOTE}
-        for w in db.wants(enabled_only=True)
-        if w.get("rawq") and w.get("raw", True) is False
-    ]
+RAW_OFF_NOTE = "This card is graded only: its search for raw copies does not run."
 
 
 def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
@@ -173,7 +160,7 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
 
 def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The want checks the ops page shows."""
-    return {"never": never_matches(db), "raw_off": raw_off(db), "dupes": duplicates(db, refs_dir)}
+    return {"never": never_matches(db), "dupes": duplicates(db, refs_dir)}
 
 
 def explain(

@@ -217,7 +217,8 @@ def test_a_reached_daily_limit_stops_every_later_call():
 
 
 def test_row_lists_every_photo_at_ebays_largest():
-    extra = [{"imageUrl": f"https://i.ebayimg.com/images/g/{x}/s-l225.jpg"} for x in "ab"]
+    extra = [{"imageUrl": f"https://i.ebayimg.com/images/g/{x}/s-l225.jpg"} for x in "a"]
+    extra.append({"imageUrl": "https://i.ebayimg.com/images/g/b/225x225.jpg"})  # a GalleryPlus one
     r = row(item(7, "Aki SR", additionalImages=extra + [extra[0]]), NOW)
     assert r is not None and json.loads(r["gallery"]) == [
         "https://i.ebayimg.com/images/g/7/s-l1600.jpg",

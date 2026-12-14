@@ -48,7 +48,8 @@ holds what the code does not say.
   stopped being live a week ago loses its file (`pictures.prune`); `sleeper_photos_bytes` is the
   folder's size. A live deal also keeps every photo of its listing at eBay's largest, byte for byte
   (owner's decision, 2026-12-14: raw copies are judged for grading from them), after the alerts and
-  for at most another minute; the addresses come with the search, at no extra eBay call. Deals only,
+  for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
+  and leaves a kept gallery as it is). Deals only,
   until retention and the volume's size are settled.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.

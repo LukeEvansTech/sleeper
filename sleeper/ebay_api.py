@@ -146,7 +146,7 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
         "gallery": json.dumps(
             list(
                 dict.fromkeys(
-                    re.sub(r"s-l\d+", "s-l1600", u)
+                    re.sub(r"/(?:s-l\d+|\d+x\d+)\.", "/s-l1600.", u)
                     for u in [img]
                     + [i.get("imageUrl", "") for i in item.get("additionalImages") or []]
                     if u

@@ -165,6 +165,7 @@ def test_a_want_names_its_card_by_print_set_and_number():
     assert checklists.key({"set": "FIN", "who": "Chocobo FIN #551a"}) == ("FIN", "551a")
     assert checklists.key({"set": "FIN", "who": "Arcane Denial RFIN #J2 Promo"}) == ("RFIN", "j2")
     assert checklists.key({"set": "DBS", "who": "Vegito"}) is None
+    assert checklists.key({"set": "FIN", "who": "CLOUD #0564 Chocobo Track"}) == ("FIN", "564")
 
 
 def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):

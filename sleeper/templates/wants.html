@@ -22,7 +22,7 @@
 {% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
-{{ fkp.filter_links("/wants", request.query_params, "only", [("wanted", "Wanted and held")], request.query_params.get("only", ""), "Full sets", label="Show") }}
+{% if not request.query_params.get("held") %}{{ fkp.filter_links("/wants", request.query_params, "only", [("wanted", "Wanted and held")], request.query_params.get("only", ""), "Full sets", label="Show") }}{% endif %}
 {{ fkp.filter_links("/wants", request.query_params, "marks", [("off", "Off")], request.query_params.get("marks", ""), "On", label="Marks") }}
 {% for franchise, subs in tiles %}
 <section class="panel" data-find-group>

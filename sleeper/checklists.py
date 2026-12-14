@@ -40,8 +40,11 @@ def key(w: dict) -> tuple[str, str] | None:
     m = NUMBER.search(who)
     if not m:
         return None
-    code = re.search(r"\b([A-Z][A-Z0-9]{2,4})\s*#", who)  # "RFIN #J2", which print_set misses
-    return ((code.group(1) if code else print_set(w)).upper(), m.group(1).lower())
+    # "RFIN #J2", which print_set misses; only a code the sub-sets use, not "CLOUD #564"
+    code = re.search(r"\b([A-Z][A-Z0-9]{2,4})\s*#", who)
+    known = {c["set"].upper() for sub in load() for c in sub["cards"]}
+    use = code.group(1) if code and code.group(1) in known else print_set(w)
+    return (use.upper(), m.group(1).lower())
 
 
 def loose(db: DB) -> dict[tuple[str, str], str]:
@@ -120,15 +123,22 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     for w in wants:
         if w["_id"] not in shown:
             t = want_tile(w)
-            rest.setdefault(t["franchise"], {}).setdefault(print_set(w) or "No set", []).append(t)
-    order = dict.fromkeys([tile(w)["franchise"] for w in wants] + list(out))
+            ps = print_set(w)  # a Pokemon "58/217" gives a number, not a code
+            head = ps if ps and not ps.isdigit() else w.get("set") or "No set"
+            rest.setdefault(t["franchise"], {}).setdefault(head, []).append(t)
+    order = sorted(
+        dict.fromkeys([tile(w)["franchise"] for w in wants] + list(out)), key=lambda f: f == "Other"
+    )
     return [(fr, out.get(fr, []) + list(rest.get(fr, {}).items())) for fr in order]
 
 
 def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:
-    if want_id in owned:
-        return "Raw" if owned[want_id].get("grade") == "Raw" else "Graded"
-    return WORDS.get(held.get(want_id, ""), "")
+    word = WORDS.get(held.get(want_id, ""), "")
+    if want_id in owned:  # "Raw x2" too
+        return furthest(
+            word, "Raw" if str(owned[want_id].get("grade")).startswith("Raw") else "Graded"
+        )
+    return word
 
 
 def furthest(*words: str) -> str:
@@ -145,7 +155,7 @@ def missing(c: dict) -> dict:
         "name": f"{c['name']} {c['set']} #{c['n']}",
         "pic": c.get("img", ""),
         "closed": True,
-        "q": f"{c['name']} {c['set']} {c['n']}".lower(),
+        "q": f"{c['name']} {c['set']} {c['n']} #{c['n']}".lower(),
         "caption": "",
     }
 

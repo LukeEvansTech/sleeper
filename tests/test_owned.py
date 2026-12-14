@@ -36,7 +36,8 @@ def test_got_it_moves_a_want_to_owned_and_want_again_brings_it_back(env):
     page = client.get("/owned").text
     assert "Aerith FIN #519" in page and "$320" in page and "Tifa" not in page
     assert [w["who"] for w in owned.unowned(db)] == ["Tifa FIN #520"]
-    assert "Aerith" not in client.get("/wants").text
+    assert "Aerith" not in client.get("/wants?view=table").text
+    assert ">Graded</span>" in client.get("/wants").text  # the cards show what is held too
     assert "Want again" in client.get(f"/wants/{aerith}").text
     assert "Owned</button>" in client.get(f"/wants/{tifa}").text
     api = {

@@ -61,6 +61,17 @@ def any_same(found: set[tuple[str, str]], among: set[tuple[str, str]]) -> bool:
 log = logging.getLogger(__name__)
 
 
+def thumbs(wants: list[dict], refs_dir: Path) -> dict[int, dict]:
+    """Each want's picture for a list: {"name" of its first ref not skipped, "kept", "total"}."""
+    out = {}
+    for w in wants:
+        refs = refs_for(w, refs_dir)
+        kept = [r for r in refs if r.name not in {str(x) for x in w.get("skip") or []}]
+        if refs:
+            out[w["_id"]] = {"name": (kept or refs)[0].name, "kept": len(kept), "total": len(refs)}
+    return out
+
+
 def refs_for(w: dict, refs_dir: Path) -> list[Path]:
     """Official images for a want: its listed refs, else Union Arena alt or promo refs by card number."""
     if w.get("refs"):

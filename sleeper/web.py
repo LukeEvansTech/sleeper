@@ -26,6 +26,7 @@ from fieldkit import scheduler
 from . import (
     api,
     cards,
+    checklists,
     export,
     find,
     grading_web,
@@ -717,18 +718,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         # each set's wants that are on come first, then its paused ones
         key = functools.partial(cards.want_order, by=sort)
         groups = [(x, sorted(by_set[x], key=key)) for x in sets if x in by_set]
-        thumbs = {}
-        for w in wants:
-            refs = photos.refs_for(w, s.refs_dir)
-            kept = [r for r in refs if r.name not in set_of(w.get("skip"))]
-            if refs:
-                thumbs[w["_id"]] = {
-                    "name": (kept or refs)[0].name,
-                    "kept": len(kept),
-                    "total": len(refs),
-                }
-        tiles = [
-            {
+        # the Cards view adds the owned wants: a sub-set shows what is held as well as wanted
+        mine = wants if held else [w for w in db.wants() if not set or w.get("set") == set]
+        thumbs = photos.thumbs(mine, s.refs_dir)
+
+        def tile(w: dict) -> dict:
+            return {
                 "id": f"want-{w['_id']}",
                 "href": f"/?want={w['_id']}&show=all&view=cards",
                 "name": w["who"],
@@ -736,17 +731,19 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "closed": not w.get("_enabled"),
                 "franchise": cards.of(w),
                 "q": find.want(w),
-                "caption": have.get(w["_id"], ""),
             }
-            for name, items in groups
-            for w in items
-        ]
+
+        order = {w["_id"]: i for i, w in enumerate(w for _, ws in groups for w in ws)}
+        mine.sort(key=lambda w: order.get(w["_id"], len(order)))
+        everyone = grading_web.held(db, mine)[0]
+        ask, copies = request.query_params, checklists.loose(db)
+        tiles = checklists.view(mine, everyone, db.owned(), tile, ask, copies)
         return page(
             request,
             "wants.html",
             wants=wants,
             groups=grading_web.sections(groups, have),
-            tiles=grading_web.tile_sections(tiles),
+            tiles=tiles,
             counts=counts,
             sets=sets,
             cur_set=set,

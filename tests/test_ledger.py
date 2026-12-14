@@ -183,3 +183,16 @@ def test_the_ledger_never_writes_while_the_sweeps_own_transaction_is_open(env, m
     run_id = sweep_with(db, s, lambda _n: [ROW])
     row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
     assert (row["status"], row["error"]) == ("success", None)
+
+
+def test_a_sweep_ebay_cut_off_is_not_a_success(env):
+    """Searches that worked before the limit do not make the sweep a success: most were not made."""
+    s, db = env
+
+    class Spent(Browser):
+        why = "eBay's daily limit is reached"
+
+    run_id = sweep.run(db, s, browser=lambda: Spent(lambda n: [ROW] if n == 1 else None))
+    row = db.one("SELECT status FROM runs WHERE id = ?", run_id)
+    assert row["status"] == "failed"
+    assert runs.coverage(db, run_id) == ["eBay: FAILED (eBay's daily limit is reached)"]

@@ -373,6 +373,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "limit_why": r["v"].limit_why,
             "expected": r["v"].expected,
             "photo": (f"/photos/{artd['photo']}" if artd.get("photo") else image(r["img"], 1600)),
+            # every photo of the listing at full size, the seller's order: for judging it for grading
+            "gallery": pictures.gallery(r),
             "art_score": artd.get("score"),
             "art_print": artd.get("print") or "",
             "refs": [f"/refs/{x}" for x in refs[:3]],

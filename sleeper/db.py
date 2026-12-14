@@ -175,6 +175,10 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")
+    # every photo of the listing at eBay's largest (JSON list), and the full-size copies kept of
+    # them (JSON list of file names, '' until a sweep downloads them), 2026-12-14
+    fkdb.add_column(c, "listings", "gallery", "TEXT NOT NULL DEFAULT ''")
+    fkdb.add_column(c, "listings", "gallery_pics", "TEXT NOT NULL DEFAULT ''")
     # the listing's own currency (API searches only), 2026-11-06
     fkdb.add_column(c, "listings", "cur", "TEXT NOT NULL DEFAULT ''")
     # the slab label as read from the photo (JSON), added 2026-11-06

@@ -42,6 +42,13 @@
       </figure>
       {% endfor %}
     </div>
+    {% set full = pictures.gallery(r) %}
+    {% if full | length > 1 %}
+    <h3>All {{ full | length }} photos, full size</h3>
+    <div class="row">
+      {% for src in full %}<figure>{{ fkp.picture(src, "Photo " ~ loop.index ~ " of " ~ full | length, full=src, id="all-" ~ loop.index) }}</figure>{% endfor %}
+    </div>
+    {% endif %}
     {% if not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}
     <p class="muted">Photo check compares the art only: a match means the same image, not that the card is genuine. Check the cert before buying a slab.</p>
   </div>

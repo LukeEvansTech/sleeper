@@ -171,8 +171,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["caution"] = match.caution
     tpl.env.globals["listing_url"] = tcgplayer.listing_url
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
-    tpl.env.globals["version"] = s.common.version
-    tpl.env.globals["new_hours"] = NEW_HOURS
+    tpl.env.globals.update(version=s.common.version, new_hours=NEW_HOURS, pictures=pictures)
     tpl.env.globals["want_form"] = wantform
     tpl.env.globals["find"] = find
     tpl.env.globals.update(

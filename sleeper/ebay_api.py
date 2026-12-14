@@ -142,6 +142,17 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
         "price": f"${usd:,.2f}",
         "text": " ".join(bits),
         "img": img,
+        # every photo in gallery order at eBay's largest: a search lists them all, at no extra call
+        "gallery": json.dumps(
+            list(
+                dict.fromkeys(
+                    re.sub(r"s-l\d+", "s-l1600", u)
+                    for u in [img]
+                    + [i.get("imageUrl", "") for i in item.get("additionalImages") or []]
+                    if u
+                )
+            )
+        ),
         # The listing's own currency: eBay.com shows a Canadian auction in dollars converted from CAD.
         "cur": (priced or {}).get("convertedFromCurrency") or (priced or {}).get("currency", ""),
     }

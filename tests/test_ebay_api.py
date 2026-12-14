@@ -214,3 +214,13 @@ def test_a_reached_daily_limit_stops_every_later_call():
 
     busy = FakeHTTP([{"itemSummaries": []}], statuses=[429])  # a 429 that says nothing is retried
     assert api(busy).search("https://www.ebay.com/sch/i.html?_nkw=quillfern") == []
+
+
+def test_row_lists_every_photo_at_ebays_largest():
+    extra = [{"imageUrl": f"https://i.ebayimg.com/images/g/{x}/s-l225.jpg"} for x in "ab"]
+    r = row(item(7, "Aki SR", additionalImages=extra + [extra[0]]), NOW)
+    assert r is not None and json.loads(r["gallery"]) == [
+        "https://i.ebayimg.com/images/g/7/s-l1600.jpg",
+        "https://i.ebayimg.com/images/g/a/s-l1600.jpg",
+        "https://i.ebayimg.com/images/g/b/s-l1600.jpg",
+    ]

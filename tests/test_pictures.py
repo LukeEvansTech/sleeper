@@ -93,3 +93,50 @@ def test_a_card_art_is_served_small_and_made_again_when_the_art_changes(env):
     assert max(Image.open(small).size) == 420
     assert client.get("/small/none.png").status_code == 404
     assert client.get("/small/..%2Fsleeper.db").status_code == 404
+
+
+def test_a_deal_keeps_every_photo_byte_for_byte_and_the_phone_gets_them(env, monkeypatch):
+    import io  # pylint: disable=import-outside-toplevel
+    import json  # pylint: disable=import-outside-toplevel
+
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    db, client, _run = env
+    img_dir = config.load().img_dir
+    photo = io.BytesIO()
+    Image.new("RGB", (1600, 1200), "red").save(photo, "JPEG", quality=97)
+    urls = [
+        IMG.replace("s-l500", "s-l1600"),
+        IMG.replace("/x/", "/z/").replace("s-l500", "s-l1600"),
+    ]
+    sent = {urls[0]: photo.getvalue(), urls[1]: photo.getvalue() + b"\0"}
+    monkeypatch.setattr(pictures.images, "fetch", lambda url: sent[url])
+    db.run("UPDATE listings SET deal = 0")
+    db.run("UPDATE listings SET deal = 1, gallery = ? WHERE item_id = '111'", json.dumps(urls))
+    deal = client.get("/api/v1/deals/111/psa").json()
+    assert deal["gallery"] == urls  # not kept yet: eBay's own
+    assert pictures.keep_galleries(db, img_dir) == 1
+    assert pictures.keep_galleries(db, img_dir) == 0  # kept once
+    names = json.loads(
+        db.one("SELECT gallery_pics FROM listings WHERE item_id = '111'")["gallery_pics"]
+    )
+    assert [(img_dir / n).read_bytes() for n in names] == [sent[u] for u in urls]  # untouched
+    assert client.get("/api/v1/deals/111/psa").json()["gallery"] == [f"/img/{n}" for n in names]
+    page = client.get("/deal/111/psa").text
+    assert "All 2 photos, full size" in page and f'src="/img/{names[1]}"' in page
+    # a photo that cannot be fetched leaves the listing to a later sweep, whole
+    db.run(
+        "UPDATE listings SET deal = 1, gallery = ? WHERE item_id = '222'",
+        json.dumps(["https://x/y"]),
+    )
+    monkeypatch.setattr(pictures.images, "fetch", lambda url: b"not a photo")
+    assert pictures.keep_galleries(db, img_dir) == 0
+    assert db.one("SELECT gallery_pics FROM listings WHERE item_id = '222'")["gallery_pics"] == ""
+    # gone a week, its photos go too
+    db.run(
+        "UPDATE listings SET active = 0, last_seen = '2026-01-01T00:00:00' WHERE item_id = '111'"
+    )
+    for n in names:
+        os.utime(img_dir / n, (0, 0))
+    pictures.prune(db, img_dir)
+    assert not any((img_dir / n).exists() for n in names)

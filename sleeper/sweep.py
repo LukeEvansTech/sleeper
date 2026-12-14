@@ -123,8 +123,7 @@ def collect(
                         else None
                     ),
                     "obo": int("or Best Offer" in r["text"]),
-                    "img": r.get("img", ""),
-                    "cur": r.get("cur", ""),
+                    **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
                     "cap": cap,
                     "deal": int(cap is not None and usd + (ship or 0) <= cap),
                 }
@@ -199,18 +198,19 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,
-                       low_usd, active, ends, cur)
+                       low_usd, active, ends, cur, gallery)
                    VALUES (:item_id, :kind, :want_id, :title, :usd, :ship, :star, :auction, :bids,
                        :time_left, :obo, :img, :cap, :deal, :now, :now, :run, :run, :usd,
                        NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = :item_id
-                                   AND o.status IN ('sold', 'unsold')), :ends, :cur)
+                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery)
                    ON CONFLICT(item_id, kind) DO UPDATE SET
                        want_id = excluded.want_id, title = excluded.title, usd = excluded.usd,
                        ship = excluded.ship, star = excluded.star, auction = excluded.auction,
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
                        ends = excluded.ends, cur = excluded.cur,
-                       img = excluded.img, cap = excluded.cap,
+                       img = excluded.img, cap = excluded.cap, gallery = excluded.gallery,
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
+                       gallery_pics = CASE excluded.gallery WHEN gallery THEN gallery_pics ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
                                   AND o.status IN ('sold', 'unsold'))
                                   -- an auction already over keeps its rated flag: no rating follows
@@ -222,7 +222,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                                             AND o.status IN ('sold', 'unsold'))
                                 AND NOT (excluded.ends IS NOT NULL
                                          AND excluded.ends < substr(:now, 1, 16))""",
-                {**f, "now": now, "run": run_id},
+                {"gallery": "", **f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
             c.execute(  # a TCGplayer read ('tcg') retires its own raw rows, an eBay search its own

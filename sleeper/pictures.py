@@ -2,6 +2,9 @@
 eBay each time. A sweep downloads each live listing's photo once, at the size the pages show."""
 
 import datetime as dt
+import hashlib
+import json
+import logging
 import re
 import threading
 import time
@@ -12,12 +15,16 @@ from fieldkit import images
 
 from .db import DB
 
+log = logging.getLogger(__name__)
+
 SIZE = 500  # the largest a page or the phone draws; the enlarged view still asks eBay
 PER_SWEEP = 300  # a first sweep must not spend its time on thousands of photos
 SECONDS = 60.0  # nor hold the alerts that follow it: the rest wait for the next sweep
 MISSES = 5  # this many failures in a row is an outage, not a bad photo
 DAYS = 7  # a listing no longer live keeps its photo this long, for Ended
 SMALL = 600  # the longest side of a card's art in a grid; the full file is some 200 KB a card
+FULL = 1600  # eBay's largest photo
+GALLERY_SECONDS = 60.0  # full galleries come after the alerts, with their own minute
 NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 
 
@@ -57,15 +64,87 @@ def keep(db: DB, img_dir: Path, limit: int = PER_SWEEP) -> int:
                 r["img"],
             )
             kept += 1
+    log.info("galleries kept: %d", keep_galleries(db, img_dir))
     return kept
+
+
+def full(url: str, img_dir: Path) -> str:
+    """One photo saved byte for byte, as eBay sends it, so a card can be judged for grading; the
+    file's name, or '' when it cannot be fetched or is not an image."""
+    try:
+        raw = images.fetch(url)
+        if raw[:3] != b"\xff\xd8\xff":  # not a JPEG: kept as one, so it is served as what it is
+            return images.store(raw, img_dir, max_side=FULL)
+    except Exception:  # pylint: disable=broad-exception-caught  # tried again next sweep
+        return ""
+    if images.as_jpeg(raw) is None:
+        return ""
+    name = f"{hashlib.sha256(raw).hexdigest()[:24]}-full.jpg"
+    path = img_dir / name
+    if not path.exists():
+        tmp = path.with_suffix(f".{threading.get_ident()}.part")
+        try:
+            tmp.write_bytes(raw)
+            tmp.replace(path)  # whole or not at all
+        except OSError:  # a full volume: no half file left behind
+            tmp.unlink(missing_ok=True)
+            return ""
+    return name
+
+
+def keep_galleries(db: DB, img_dir: Path) -> int:
+    """Download every photo of each live deal at eBay's largest, kept as sent; returns how many
+    listings got theirs. A listing with a photo that fails is tried whole in a later sweep.
+    shortcut: deals only, so the 2 GB volume holds them; widen once retention is settled."""
+    rows = db.all(
+        "SELECT item_id, kind, gallery FROM listings WHERE active = 1 AND deal = 1 "
+        "AND gallery NOT IN ('', '[]') AND gallery_pics = '' "
+        "AND coalesce(json_extract(art, '$.verdict'), '') != 'differs' ORDER BY random()"
+    )
+    kept = misses = 0
+    until = time.monotonic() + GALLERY_SECONDS
+    img_dir.mkdir(parents=True, exist_ok=True)
+    for r in rows:
+        if misses >= MISSES or time.monotonic() > until:
+            break
+        names = []
+        for u in json.loads(r["gallery"]):
+            if time.monotonic() > until:  # out of time mid-listing: it goes whole next sweep
+                return kept
+            names.append(full(u, img_dir))
+        if not all(names):
+            misses += 1
+            continue
+        misses = 0
+        db.run(
+            "UPDATE listings SET gallery_pics = ? WHERE item_id = ? AND kind = ? AND gallery = ?",
+            json.dumps(names),
+            r["item_id"],
+            r["kind"],
+            r["gallery"],
+        )
+        kept += 1
+    return kept
+
+
+def gallery(r: dict) -> list[str]:
+    """Where to load each of a listing's photos at full size: the kept copies, else eBay's."""
+    kept = json.loads(r.get("gallery_pics") or "[]")
+    return [f"/img/{n}" for n in kept] or json.loads(r.get("gallery") or "[]")
 
 
 def prune(db: DB, img_dir: Path) -> int:
     """Remove the photos of listings that stopped being live more than ``DAYS`` ago, so the
     volume does not fill; returns how many files went. Such a listing loads eBay's again."""
     old = (dt.datetime.now() - dt.timedelta(days=DAYS)).isoformat(timespec="seconds")
-    db.run("UPDATE listings SET pic = '' WHERE pic != '' AND active = 0 AND last_seen < ?", old)
+    db.run(
+        "UPDATE listings SET pic = '', gallery_pics = '' "
+        "WHERE (pic != '' OR gallery_pics != '') AND active = 0 AND last_seen < ?",
+        old,
+    )
     held = {r["pic"] for r in db.all("SELECT DISTINCT pic FROM listings WHERE pic != ''")}
+    for r in db.all("SELECT gallery_pics FROM listings WHERE gallery_pics != ''"):
+        held.update(json.loads(r["gallery_pics"]))
     gone = 0
     for f in img_dir.glob("*.jpg"):
         # an hour's grace: a file just written may not have its row yet

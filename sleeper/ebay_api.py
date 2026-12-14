@@ -26,6 +26,7 @@ from typing import Any, Callable
 log = logging.getLogger(__name__)
 
 API = "https://api.ebay.com"
+LIMIT_REACHED = 2001  # errorId of a 429 for the app's daily limit, which no retry outlasts
 SCOPE = "https://api.ebay.com/oauth/api_scope"
 PAGE = 200  # the Browse API's maximum page size
 MAX_ROWS = 400
@@ -168,6 +169,7 @@ class BrowseAPI:
         self.tries, self.pause, self._fetch = tries, pause, fetch
         self._token, self._expires = "", 0.0
         self._warned_sold = False
+        self.spent = False  # eBay said the day's request limit is reached: stop asking
         self.last_status = 0  # HTTP status of the last call (0: no answer)
         self.last_errors: set[int] = set()  # eBay errorIds in the last error answer
 
@@ -198,6 +200,8 @@ class BrowseAPI:
 
     def _get(self, path: str, params: dict[str, str], zip_code: str = "") -> dict | None:
         """GET with retries; None when every try failed."""
+        if self.spent:
+            return None
         url = f"{API}{path}?{urllib.parse.urlencode(params)}"
         for attempt in range(self.tries):
             try:
@@ -219,6 +223,11 @@ class BrowseAPI:
                 log.debug("browse api attempt %d failed: %s", attempt, type(e).__name__)
                 status = 0
                 self.last_status = 0
+            if status == 429 and LIMIT_REACHED in self.last_errors:
+                # a retry cannot help before the limit resets, and 600 searches of retries took hours
+                log.warning("eBay's request limit for the day is reached; no more calls this sweep")
+                self.spent = True
+                return None
             if status == 401:
                 self._token = ""  # expired or revoked: fetch a new one on the next try
             elif 400 <= status < 500 and status != 429:

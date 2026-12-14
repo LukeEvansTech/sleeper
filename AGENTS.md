@@ -65,6 +65,9 @@ holds what the code does not say.
   press; marking a card owned asks for a grade, so it stays on the page.
 - **The summary mail's auction end is a clock time** (the `when` filter, "14:05 today"): a mail is
   read hours later, so the shared relative time would be wrong by then.
+- **No verdict store, and the crash alert goes first.** Nothing here is rated Good or Bad: Block
+  is an action with its own table, so fieldkit's `verdict.put` has nothing to store. The sweep
+  calls `notify.crashed` before `runs.finish`, not after: a full disk must not silence it.
 - **`export_file.html` carries its own styles.** It is a file to download and open offline, so it
   cannot link the shared style sheet.
 - **Routes outside `/api/v1`** are not the phone's: `/api/search` feeds the site's own Cmd-K

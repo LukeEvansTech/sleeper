@@ -23,6 +23,7 @@ SECONDS = 60.0  # nor hold the alerts that follow it: the rest wait for the next
 MISSES = 5  # this many failures in a row is an outage, not a bad photo
 DAYS = 7  # a listing no longer live keeps its photo this long, for Ended
 SMALL = 600  # the longest side of a card's art in a grid; the full file is some 200 KB a card
+FULL = 1600  # eBay's largest photo
 GALLERY_SECONDS = 60.0  # full galleries come after the alerts, with their own minute
 NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 
@@ -72,6 +73,8 @@ def full(url: str, img_dir: Path) -> str:
     file's name, or '' when it cannot be fetched or is not an image."""
     try:
         raw = images.fetch(url)
+        if raw[:3] != b"\xff\xd8\xff":  # not a JPEG: kept as one, so it is served as what it is
+            return images.store(raw, img_dir, max_side=FULL)
     except Exception:  # pylint: disable=broad-exception-caught  # tried again next sweep
         return ""
     if images.as_jpeg(raw) is None:
@@ -80,8 +83,12 @@ def full(url: str, img_dir: Path) -> str:
     path = img_dir / name
     if not path.exists():
         tmp = path.with_suffix(f".{threading.get_ident()}.part")
-        tmp.write_bytes(raw)
-        tmp.replace(path)  # whole or not at all
+        try:
+            tmp.write_bytes(raw)
+            tmp.replace(path)  # whole or not at all
+        except OSError:  # a full volume: no half file left behind
+            tmp.unlink(missing_ok=True)
+            return ""
     return name
 
 
@@ -91,7 +98,8 @@ def keep_galleries(db: DB, img_dir: Path) -> int:
     shortcut: deals only, so the 2 GB volume holds them; widen once retention is settled."""
     rows = db.all(
         "SELECT item_id, kind, gallery FROM listings WHERE active = 1 AND deal = 1 "
-        "AND gallery LIKE '[%' AND gallery_pics = '' ORDER BY random()"
+        "AND gallery NOT IN ('', '[]') AND gallery_pics = '' "
+        "AND coalesce(json_extract(art, '$.verdict'), '') != 'differs' ORDER BY random()"
     )
     kept = misses = 0
     until = time.monotonic() + GALLERY_SECONDS
@@ -99,8 +107,12 @@ def keep_galleries(db: DB, img_dir: Path) -> int:
     for r in rows:
         if misses >= MISSES or time.monotonic() > until:
             break
-        names = [full(u, img_dir) for u in json.loads(r["gallery"])]
-        if not names or not all(names):
+        names = []
+        for u in json.loads(r["gallery"]):
+            if time.monotonic() > until:  # out of time mid-listing: it goes whole next sweep
+                return kept
+            names.append(full(u, img_dir))
+        if not all(names):
             misses += 1
             continue
         misses = 0

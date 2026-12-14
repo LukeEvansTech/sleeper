@@ -43,7 +43,7 @@
       {% endfor %}
     </div>
     {% set full = pictures.gallery(r) %}
-    {% if full | length > 1 %}
+    {% if full | length > 1 or r.gallery_pics %}
     <h3>All {{ full | length }} photos, full size</h3>
     <div class="row">
       {% for src in full %}<figure>{{ fkp.picture(src, "Photo " ~ loop.index ~ " of " ~ full | length, full=src, id="all-" ~ loop.index) }}</figure>{% endfor %}

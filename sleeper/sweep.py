@@ -207,10 +207,11 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                        want_id = excluded.want_id, title = excluded.title, usd = excluded.usd,
                        ship = excluded.ship, star = excluded.star, auction = excluded.auction,
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
-                       ends = excluded.ends, cur = excluded.cur,
-                       img = excluded.img, cap = excluded.cap, gallery = excluded.gallery,
+                       ends = excluded.ends, cur = excluded.cur, img = excluded.img, cap = excluded.cap,
+                       gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
-                       gallery_pics = CASE excluded.gallery WHEN gallery THEN gallery_pics ELSE '' END,
+                       -- a browser search reads no gallery: what was kept stays
+                       gallery_pics = CASE WHEN excluded.gallery IN (gallery, '') THEN gallery_pics ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
                                   AND o.status IN ('sold', 'unsold'))
                                   -- an auction already over keeps its rated flag: no rating follows

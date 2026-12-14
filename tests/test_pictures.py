@@ -122,6 +122,9 @@ def test_a_deal_keeps_every_photo_byte_for_byte_and_the_phone_gets_them(env, mon
     )
     assert [(img_dir / n).read_bytes() for n in names] == [sent[u] for u in urls]  # untouched
     assert client.get("/api/v1/deals/111/psa").json()["gallery"] == [f"/img/{n}" for n in names]
+    sweep.run(db, config.load(), browser=lambda: FakeBrowser([row("111", IMG)]))  # no gallery read
+    kept = db.one("SELECT gallery, gallery_pics FROM listings WHERE item_id = '111'")
+    assert json.loads(kept["gallery"]) == urls and json.loads(kept["gallery_pics"]) == names
     page = client.get("/deal/111/psa").text
     assert "All 2 photos, full size" in page and f'src="/img/{names[1]}"' in page
     # a photo that cannot be fetched leaves the listing to a later sweep, whole
@@ -140,3 +143,27 @@ def test_a_deal_keeps_every_photo_byte_for_byte_and_the_phone_gets_them(env, mon
         os.utime(img_dir / n, (0, 0))
     pictures.prune(db, img_dir)
     assert not any((img_dir / n).exists() for n in names)
+
+
+def test_a_photo_that_is_not_a_jpeg_is_kept_as_one_and_time_runs_out_between_photos(
+    env, monkeypatch
+):
+    import io  # pylint: disable=import-outside-toplevel
+    import json  # pylint: disable=import-outside-toplevel
+
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    db, _client, _run = env
+    img_dir = config.load().img_dir
+    png = io.BytesIO()
+    Image.new("RGB", (40, 30), "blue").save(png, "PNG")
+    monkeypatch.setattr(pictures.images, "fetch", lambda url: png.getvalue())
+    name = pictures.full("https://i.ebayimg.com/images/g/p/s-l1600.jpg", img_dir)
+    assert (img_dir / name).read_bytes()[:3] == b"\xff\xd8\xff"
+    db.run(
+        "UPDATE listings SET deal = 1, gallery = ? WHERE item_id = '111'", json.dumps(["a", "b"])
+    )
+    clock = iter([0.0, 0.0, 0.0, 999.0, 999.0])
+    monkeypatch.setattr(pictures.time, "monotonic", lambda: next(clock))
+    assert pictures.keep_galleries(db, img_dir) == 0  # cut off after the first photo
+    assert db.one("SELECT gallery_pics FROM listings WHERE item_id = '111'")["gallery_pics"] == ""

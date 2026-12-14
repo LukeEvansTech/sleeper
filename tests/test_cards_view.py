@@ -87,7 +87,8 @@ def test_every_list_page_has_the_switch_and_a_cards_view(env, path):
     assert table.status_code == 200 and 'aria-label="View"' in table.text
     page = client.get(path, params={"view": "cards"})
     assert page.status_code == 200
-    assert '<a href="' + path + '?view=cards" aria-current="true">Cards</a>' in page.text
+    link = path if path == "/wants" else path + "?view=cards"  # Wants opens in cards
+    assert '<a href="' + link + '" aria-current="true">Cards</a>' in page.text
 
 
 def test_deals_in_cards_group_by_franchise_and_link_to_the_deal(env):

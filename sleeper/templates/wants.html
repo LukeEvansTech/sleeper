@@ -10,19 +10,24 @@
 </form>
 {% endif %}
 {%- endmacro %}
-{% set cards = request.query_params.get("view") == "cards" %}
+{% set cards = request.query_params.get("view") != "table" %}
 {% block title %}Wants{% endblock %}
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
 {{ fkp.filter_links("/wants", request.query_params, "held", [("none", "Nothing held"), ("submit", "To submit"), ("grading", "In grading")], request.query_params.get("held", ""), "All", label="My copies") }}
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
-{{ fkp.view_switch("/wants", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
+{{ fkp.view_switch("/wants", request.query_params, [("table", view_labels.list)], view_labels.cards) }}
 {{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
 {% if not groups %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
-{{ fkp.picture_grid(tiles, "want") }}
+{% for title, n, part in tiles %}
+<section class="panel" data-find-group>
+  {{ fkp.panel_head(title, n, "want") }}
+  <div class="pad">{{ fkp.picture_grid(part, "want") }}</div>
+</section>
+{% endfor %}
 {% else %}
 {% set seen = namespace(sets=[]) %}
 {% for title, n, part in groups %}
@@ -55,7 +60,7 @@
 </section>
 {% endfor %}
 {% endif %}
-{{ filter_box.script(tiles) }}
+{{ filter_box.script(tiles | map(attribute=2) | sum(start=[])) }}
 <section class="panel">
   {{ fkp.panel_head("Defaults", lead="Used for 1★ copies of any card without a ceiling of its own.") }}
   <form class="pad" method="post" action="/wants/defaults">

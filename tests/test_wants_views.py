@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from pagetext import plain
-from sleeper import config
+from sleeper import config, grading
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -25,7 +25,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
-    page = client.get("/wants").text
+    page = client.get("/wants?view=table").text
     assert '<tr id="want-1" ' in page and '<tr id="want-2" ' in page
     assert (
         '<button class="zoom" type="button" popovertarget="fk-zoom-1" aria-label="Enlarge Vegito">'
@@ -46,7 +46,7 @@ def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_o
     words = plain(page)
     assert "Vegito" not in words and "Goku" not in words  # names only in alt and title
     assert '<span class="no-ph">Scar</span>' in page  # no picture: the name, not a blank
-    table = client.get("/wants").text
+    table = client.get("/wants?view=table").text
     order = [
         table.index(f'id="want-{n}"') for n in (3, 1, 2)
     ]  # no card number: by name inside a set
@@ -62,27 +62,40 @@ def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_o
 
 def test_the_view_switch_keeps_the_set_filter_and_the_set_filter_keeps_the_view(client):
     page = client.get("/wants?set=DBS&view=cards").text
-    assert '<a href="/wants?set=DBS">Table</a>' in page
-    assert '<a href="/wants?set=DBS&amp;view=cards" aria-current="true">Cards</a>' in page
+    assert '<a href="/wants?set=DBS&amp;view=table">Table</a>' in page
+    assert '<a href="/wants?set=DBS" aria-current="true">Cards</a>' in page
     assert '<a href="/wants?set=FMA&amp;view=cards">FMA</a>' in page
+    table = client.get("/wants?set=DBS&view=table").text
+    assert '<a href="/wants?set=DBS&amp;view=table" aria-current="true">Table</a>' in table
     assert "Scar" not in page
 
 
-@pytest.mark.parametrize("view", ["", "table", "nonsense"])
-def test_any_other_view_is_the_table(client, view):
+@pytest.mark.parametrize("view", ["", "cards", "nonsense"])
+def test_wants_open_in_cards_and_only_table_is_the_table(client, view):
     page = client.get(f"/wants?view={view}").text
-    assert "<table" in page and 'class="grid"' not in page
+    assert "<table" not in page and 'class="grid"' in page
+    assert "<table" in client.get("/wants?view=table").text
+
+
+def test_the_cards_come_in_the_same_parts_as_the_table(client):
+    DB(config.load().common.db_path).run(
+        "INSERT INTO grading_cards (owner, want_id, state, line) VALUES (?, 1, ?, 'x')",
+        grading.ME,
+        grading.TO_SUBMIT,
+    )
+    for view in ("", "?view=table"):
+        page = client.get("/wants" + view).text
+        nothing, submit = page.index(">Nothing held<"), page.index(">To submit</h")
+        assert nothing < page.index('id="want-2"') < submit < page.index('id="want-1"')
 
 
 def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):
     page = client.get("/?want=1&show=all").text
-    assert '<a href="/wants#want-1">Wants</a>' in page
-    assert '<a href="/wants?set=DBS#want-1">DBS</a>' in page
+    assert '<a href="/wants?view=table#want-1">Wants</a>' in page
+    assert '<a href="/wants?set=DBS&amp;view=table#want-1">DBS</a>' in page
     cards = client.get("/?want=1&show=all&view=cards").text
-    assert '<a href="/wants?view=cards#want-1">Wants</a>' in cards
-    assert '<a href="/wants?set=DBS&amp;view=cards#want-1">DBS</a>' in cards
-    odd = client.get("/?want=1&show=all&view=x").text
-    assert '<a href="/wants#want-1">Wants</a>' in odd
+    assert '<a href="/wants#want-1">Wants</a>' in cards
+    assert '<a href="/wants?set=DBS#want-1">DBS</a>' in cards
 
 
 def test_a_want_paused_for_days_comes_back_on_its_own(tmp_path, monkeypatch):

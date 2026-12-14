@@ -3,6 +3,7 @@ eBay each time. A sweep downloads each live listing's photo once, at the size th
 
 import datetime as dt
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -102,7 +103,7 @@ def add_small(app: FastAPI, refs_dir: Path, small_dir: Path) -> None:
             if made is None:
                 raise HTTPException(404, "no such image")
             small_dir.mkdir(parents=True, exist_ok=True)
-            tmp = out.with_suffix(".part")
+            tmp = out.with_suffix(f".{threading.get_ident()}.part")  # one a request
             tmp.write_bytes(made)
             tmp.replace(out)  # whole or not at all: two phones may ask at once
         return images.response(request, out, max_age=86400, media_type="image/jpeg")

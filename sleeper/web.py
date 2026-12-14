@@ -943,6 +943,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def api_refs() -> list[str]:
         return sorted(p.name for p in s.refs_dir.iterdir())
 
+    pictures.add_small(app, s.refs_dir, s.common.data_dir / "small")
     images.mount(app, s.img_dir)  # kept listing photos: named by content, so kept for good
 
     def picture(request: Request, base: Path, name: str):

@@ -463,7 +463,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "held": held_key(have.get(w["_id"], "")),
                     # the card is Luke's now ("PSA 10"); null while it is still wanted
                     "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
-                    "image": f"/refs/{kept[0].name}" if kept else "",
+                    # shrunk: the phone draws hundreds of these at once
+                    "image": f"/small/{kept[0].name}" if kept else "",
                     "franchise": cards.of(w),
                     "own": owned.own_button(w["_id"], owned_now),
                     "live": n,

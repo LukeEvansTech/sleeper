@@ -224,7 +224,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         try:
             return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
         finally:
-            quota.left(s)  # what the sweep left of eBay's day, for /metrics
+            quota.left(s, fresh=True)  # what the sweep left of eBay's day, for /metrics
 
     def start(trigger: str, want_ids: list[int] | None = None) -> bool | str:
         if trigger == "manual" and not want_ids and quota.short(db, s):

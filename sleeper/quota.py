@@ -17,11 +17,11 @@ class _Seen:  # pylint: disable=too-few-public-methods
     got: tuple[int, str] = (-1, "")  # -1: eBay has not said
 
 
-def left(s: Settings) -> tuple[int, str]:
+def left(s: Settings, fresh: bool = False) -> tuple[int, str]:
     """(calls left, when the count starts again); -1 calls with no keyset or no answer."""
     if not s.ebay_api:
         return -1, ""
-    if time.monotonic() - _Seen.at > MINUTES * 60 or not _Seen.at:
+    if fresh or time.monotonic() - _Seen.at > MINUTES * 60 or not _Seen.at:
         _Seen.got = BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1).left() or (-1, "")
         _Seen.at = time.monotonic()
     return _Seen.got

@@ -48,3 +48,14 @@ def test_run_now_is_refused_when_too_few_calls_are_left(env, monkeypatch):  # no
     monkeypatch.setattr(quota, "last", lambda: -1)
     monkeypatch.setattr(quota, "left", lambda s: (-1, ""))  # eBay would not say: nothing is refused
     assert quota.short(_db, None) == "" and "ebay_calls_left" not in client.get("/metrics").text
+
+
+def test_a_fresh_read_passes_the_ten_minute_memory(monkeypatch):
+    class Keys:  # pylint: disable=too-few-public-methods
+        ebay_api, ebay_client_id, ebay_client_secret = True, "id", "secret"
+
+    answers = [(900, "a"), (3, "b")]
+    monkeypatch.setattr(quota.BrowseAPI, "left", lambda self: answers.pop(0))
+    monkeypatch.setattr(quota._Seen, "at", 0.0)  # pylint: disable=protected-access
+    assert quota.left(Keys)[0] == 900 and quota.left(Keys)[0] == 900  # remembered
+    assert quota.left(Keys, fresh=True)[0] == 3 and quota.last() == 3  # after a sweep

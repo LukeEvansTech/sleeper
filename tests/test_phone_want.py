@@ -172,3 +172,33 @@ def test_the_phone_switches_raw_copies_off_and_on(env):
     assert db.one("SELECT active FROM listings WHERE item_id = '1'")["active"] == 0
     assert client.post(f"/api/v1/wants/{want_id}/raw", json={"raw": "no"}).status_code == 400
     assert client.post("/api/v1/wants/999/raw", json={"raw": True}).status_code == 404
+
+
+def test_wants_and_listings_say_and_filter_by_what_is_held(env):
+    db, client = env
+    for who in ("Quillfern Lantern Moth", "Brassle the Tin Heron", "Mossback Heron"):
+        client.post("/api/v1/wants", json={**GOOD, "who": who, "enabled": "on"})
+    ids = [w["_id"] for w in db.wants()]
+    for want_id, state in zip(ids[1:], ("to submit", "in grading")):
+        db.run(
+            "INSERT INTO grading_cards (owner, want_id, state, line) VALUES ('me', ?, ?, 'x')",
+            want_id,
+            state,
+        )
+    for n, want_id in enumerate(ids):
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, "
+            "active) VALUES (?, 'psa', ?, 'x', 1, '-', 'now', 'now', 1)",
+            str(n),
+            want_id,
+        )
+    wants = client.get("/api/v1/wants").json()["sets"][0]["wants"]
+    assert {w["id"]: w["held"] for w in wants} == dict(zip(ids, ("none", "submit", "grading")))
+
+    def listed(held):
+        got = client.get(f"/api/v1/deals?show=all&held={held}").json()
+        assert got["counts"]["kind"]["psa"] == got["total"]  # the chips count what is shown
+        return sorted(d["want"]["id"] for d in got["deals"]), got["total"]
+
+    assert listed("none") == ([ids[0]], 1) and listed("submit") == ([ids[1]], 1)
+    assert listed("grading") == ([ids[2]], 1) and listed("")[1] == 3 and listed("x")[1] == 3

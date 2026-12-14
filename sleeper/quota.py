@@ -9,7 +9,9 @@ from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
 
-MINUTES = 10  # eBay is asked this often at most; /metrics is read far more often
+# shortcut: a count read just before eBay starts it again refuses Run now for up to ten minutes
+# more, upgrade if that is ever met
+MINUTES = 10  # eBay is asked this often at most
 
 
 class _Seen:  # pylint: disable=too-few-public-methods

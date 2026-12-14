@@ -221,10 +221,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             progress.append(f"{dt.datetime.now():%H:%M:%S} {m}")
             del progress[:-300]
 
-        try:
-            return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
-        finally:
+        ran = sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
+        if ran:  # a refused press must answer at once
             quota.left(s, fresh=True)  # what the sweep left of eBay's day, for /metrics
+        return ran
 
     def start(trigger: str, want_ids: list[int] | None = None) -> bool | str:
         if trigger == "manual" and not want_ids and quota.short(db, s):

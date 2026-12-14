@@ -14,7 +14,7 @@ MINUTES = 10  # eBay is asked this often at most; /metrics is read far more ofte
 
 class _Seen:  # pylint: disable=too-few-public-methods
     at = 0.0
-    got: tuple[int, str] | None = None
+    got: tuple[int, str] = (-1, "")  # -1: eBay has not said
 
 
 def left(s: Settings) -> tuple[int, str] | None:
@@ -22,9 +22,9 @@ def left(s: Settings) -> tuple[int, str] | None:
     if not s.ebay_api:
         return None
     if time.monotonic() - _Seen.at > MINUTES * 60 or not _Seen.at:
-        _Seen.got = BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1).left()
+        _Seen.got = BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1).left() or (-1, "")
         _Seen.at = time.monotonic()
-    return _Seen.got
+    return None if _Seen.got[0] < 0 else _Seen.got
 
 
 def short(db: DB, s: Settings) -> str:

@@ -33,6 +33,7 @@ from . import (
     owned,
     photos,
     pictures,
+    quota,
     summary,
     sweep,
     tcgplayer,
@@ -223,6 +224,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
 
     def start(trigger: str, want_ids: list[int] | None = None) -> bool | str:
+        if trigger == "manual" and not want_ids and quota.short(db, s):
+            return "ebay-limit"  # a scheduled sweep still runs: it ends at once if refused
         return ledger.begin(db, lambda t: job(t, want_ids), trigger)
 
     def render_summary(g: dict, img: Callable[[dict], str]) -> tuple[str, str]:
@@ -412,6 +415,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "live_deals": live["n"] if live else 0,
             "wants": wants["n"] if wants else 0,
             "photos_bytes": pictures.size(s.img_dir),
+            **({"ebay_calls_left": calls[0]} if (calls := quota.left(s)) else {}),
         }
 
     metrics.mount(
@@ -837,6 +841,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def runs_context(_request: Request) -> dict:
         return {
             "nav": "runs",
+            "run_codes": {"ebay-limit": ("warn", quota.short(db, s) or "Run it again.")},
             "log": list(progress),
             "channels": len([u for u in s.common.apprise_urls.split(",") if u.strip()]),
             "public_url": s.common.public_url,

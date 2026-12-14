@@ -35,7 +35,7 @@
     });
     // a part marked data-find-group goes with its last row, heading and all
     document.querySelectorAll("[data-find-group]").forEach((part) => {
-      show(part, [...part.querySelectorAll("tr[data-q]")].some((r) => r.style.display !== "none"));
+      show(part, [...part.querySelectorAll("tr[data-q], ul.grid > li[id]")].some((r) => r.style.display !== "none"));
     });
     document.querySelectorAll("ul.grid").forEach((g) => {
       const on = show(g, [...g.children].some((li) => li.style.display !== "none"));

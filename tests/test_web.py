@@ -90,7 +90,7 @@ def test_import_sweep_and_deal_page(env, monkeypatch):
     # the same page; only the view switch's links carry the parameter on
     assert plain(client.get("/?group=bogus").text) == plain(client.get("/").text)
     assert client.get(f"/run/{run1}").status_code == 200
-    assert client.get("/wants").status_code == 200
+    assert client.get("/wants?view=table").status_code == 200
     ops = client.get("/runs")
     assert ops.status_code == 200 and "daily at 02:00, 08:00, 14:00 and 20:00" in ops.text
     assert "cron" not in ops.text
@@ -323,11 +323,11 @@ def test_wants_cards_view_art_picker_and_defaults(env):
         "/api/import",
         json={"wants": [{"set": "DBS", "who": "Vegito", "q": "v", "refs": ["a.jpg", "b.jpg"]}]},
     )
-    page = client.get("/wants")
+    page = client.get("/wants?view=table")
     assert "/refs/a.jpg" in page.text and "2 of 2 arts" in page.text
     assert "<table" in page.text
     client.post("/api/import", json={"wants": [{"set": "FMA", "who": "Scar", "q": "s"}]})
-    grouped = client.get("/wants").text
+    grouped = client.get("/wants?view=table").text
     assert (
         grouped.index('id="set-dbs-row"')
         < grouped.index("Vegito")
@@ -337,19 +337,20 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     # sets can be put in any order; the order holds on both views and the listings page chips
     r = client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("#set-fma-row")
-    table = client.get("/wants").text
+    table = client.get("/wants?view=table").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
     home = client.get("/").text
     fma, dbs = '<option value="FMA">FMA</option>', '<option value="DBS">DBS</option>'
     assert home.index(fma) < home.index(dbs)
     client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"})  # already first: no change
     client.post("/wants/sets/move", data={"set": "Nope", "dir": "down"})  # unknown set: ignored
-    assert client.get("/wants").text.index('id="set-fma-row"') < client.get("/wants").text.index(
-        'id="set-dbs-row"'
-    )
+    assert client.get("/wants?view=table").text.index('id="set-fma-row"') < client.get(
+        "/wants?view=table"
+    ).text.index('id="set-dbs-row"')
     client.post("/api/import", json={"wants": [{"who": "Setless", "q": "x"}]})  # set is optional
     assert (
-        "No set" in client.get("/wants").text and "No set" in client.get("/wants?view=table").text
+        "No set" in client.get("/wants?view=table").text
+        and "No set" in client.get("/wants?view=table").text
     )
     form = client.get("/wants/1").text
     assert 'name="keep" value="b.jpg"' in form
@@ -370,7 +371,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     )
     assert r.status_code == 303
     assert db.want(1)["skip"] == ["b.jpg"]
-    assert "1 of 2 arts" in client.get("/wants").text
+    assert "1 of 2 arts" in client.get("/wants?view=table").text
     # a card's own listings page shows the card it looks for, leaving out unticked art
     assert 'src="/refs/a.jpg"' in client.get("/?want=1&show=all").text
     r = client.post(
@@ -626,7 +627,7 @@ def test_split_prints_share_a_search_and_each_listing_has_one_print(env, monkeyp
     page = client.get(f"/?want={ids['Edward Elric · 012 SR★★']}&show=all")
     assert page.status_code == 200 and "Edit want" in page.text
     assert client.get("/?want=99999").status_code == 404
-    wants_page = client.get("/wants").text
+    wants_page = client.get("/wants?view=table").text
     assert f"/?want={ids['Edward Elric · 040 SR★']}&amp;show=deals" in wants_page
 
 

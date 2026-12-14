@@ -8,7 +8,7 @@
 {% block main %}
 {% if cur_want %}
 {#- back to this card's row or tile, in the view it was opened from -#}
-{% set view = "cards" if request.query_params.get("view") == "cards" else none %}
+{% set view = none if cards else "table" %}{# Wants opens in cards #}
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}

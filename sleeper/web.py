@@ -747,7 +747,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "wants.html",
             wants=wants,
             groups=grading_web.sections(groups, have),
-            tiles=cards.grouped(tiles),
+            tiles=grading_web.tile_sections(tiles),
             counts=counts,
             sets=sets,
             cur_set=set,
@@ -764,7 +764,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
         anchor = urllib.parse.quote(f"set-{name.lower()}-row")
-        return RedirectResponse(f"/wants#{anchor}", status_code=303)
+        return RedirectResponse(f"/wants?view=table#{anchor}", status_code=303)
 
     @app.post("/wants/defaults")
     async def wants_defaults(request: Request):

@@ -141,17 +141,6 @@ def sections(groups: list, have: dict[int, str], key=lambda w: w["_id"]) -> list
     return out
 
 
-def tile_sections(tiles: list[dict]) -> list[tuple[str, int, list]]:
-    """The cards view in the same three parts as sections: (title, how many tiles, the tiles by
-    franchise). A tile's caption is the word held gives its want."""
-    groups = [("", tiles)]
-    have = {id(t): t["caption"] for t in tiles}
-    return [
-        (title, n, cardview.grouped(part[0][1]))
-        for title, n, part in sections(groups, have, key=id)
-    ]
-
-
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
     def want_choices() -> list:
         wants = db.wants()

@@ -241,7 +241,7 @@ def test_the_wants_page_marks_and_filters_by_my_copies(env):
     db.save_want({"set": "TLA", "who": "Owl Keeper", "q": "owl keeper 320 psa 10"})
     grading.add_cards(db, SKY, "me", None)  # in grading, linked to the Sky Captain want
     assert grading_web.held(db, [])[0] == {sky: "In grading"}
-    page = client.get("/wants").text
+    page = client.get("/wants?view=table").text
     assert "In grading</span>" in page and "Owl Keeper" in page
     # two parts, the wants with nothing held first; no card to submit, so no such part
     assert page.index("<h2>Nothing held") < page.index("Owl Keeper") < page.index("<h2>In grading")

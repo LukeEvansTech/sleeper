@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from pagetext import plain
-from sleeper import config, grading
+from sleeper import checklists, config, grading
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -57,7 +57,8 @@ def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_o
     assert order == sorted(order)
     first, second = "<h2>Dragon Ball Super</h2>", "<h2>Fullmetal Alchemist</h2>"
     assert page.index(first) < page.index('id="want-1"') < page.index(second)
-    assert first + '<span class="muted num">2 wants</span>' in page
+    # a want in no sub-set goes under its print set
+    assert '<h2>DBS</h2><span class="muted num">2 cards</span>' in page
 
 
 def test_the_view_switch_keeps_the_set_filter_and_the_set_filter_keeps_the_view(client):
@@ -77,16 +78,94 @@ def test_wants_open_in_cards_and_only_table_is_the_table(client, view):
     assert "<table" in client.get("/wants?view=table").text
 
 
-def test_the_cards_come_in_the_same_parts_as_the_table(client):
-    DB(config.load().common.db_path).run(
-        "INSERT INTO grading_cards (owner, want_id, state, line) VALUES (?, 1, ?, 'x')",
-        grading.ME,
-        grading.TO_SUBMIT,
+SURGE = {
+    "franchise": "Final Fantasy",
+    "title": "FIN Surge foils",
+    "cards": [
+        {"set": "FIN", "n": "519", "name": "Aerith", "img": "https://img.example/519.jpg"},
+        {"set": "FIN", "n": "520", "name": "Cloud", "img": "https://img.example/520.jpg"},
+        {"set": "FIN", "n": "521", "name": "Dion", "img": "https://img.example/521.jpg"},
+    ],
+}
+
+
+def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeypatch):
+    other = {
+        "franchise": "Final Fantasy",
+        "title": "Not chased",
+        "cards": [{"set": "FIN", "n": "600", "name": "X"}],
+    }
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE, other])
+    db = DB(config.load().common.db_path)
+    client.post(
+        "/api/import",
+        json={
+            "wants": [
+                {"set": "FIN", "who": "Dion FIN #521", "q": "d"},
+                {"set": "FIN", "who": "Aerith FIN #0519 Surge", "q": "a"},
+            ]
+        },
     )
-    for view in ("", "?view=table"):
-        page = client.get("/wants" + view).text
-        nothing, submit = page.index(">Nothing held<"), page.index(">To submit</h")
-        assert nothing < page.index('id="want-2"') < submit < page.index('id="want-1"')
+    dion, aerith = 4, 5
+    db.run("INSERT INTO owned (want_id, grade) VALUES (?, 'PSA 10')", aerith)
+    db.run(
+        "INSERT INTO grading_cards (owner, want_id, state, line) VALUES (?, ?, ?, 'x')",
+        grading.ME,
+        dion,
+        grading.IN_GRADING,
+    )
+    page = client.get("/wants").text
+    assert "Not chased" not in page  # nothing in it is wanted or held
+    head = "<h2>FIN Surge foils · 2 of 3 held</h2>"
+    order = [
+        page.index(x)
+        for x in (head, f'id="want-{aerith}"', 'id="card-fin-520"', f'id="want-{dion}"')
+    ]
+    assert order == sorted(order) and page.index("<h2>Final Fantasy</h2>") < order[0]
+    # the owned card is held, not faded; the one not wanted is faded, with Scryfall's picture
+    assert f'<li class="cell" id="want-{aerith}">' in page
+    assert '<li class="cell is-closed" id="card-fin-520">' in page and "img.example/520.jpg" in page
+    assert ">Graded</span>" in page and ">In grading</span>" in page
+    mine = client.get("/wants?only=wanted").text
+    assert 'id="card-fin-520"' not in mine and f'id="want-{dion}"' in mine
+    bare = client.get("/wants?marks=off").text
+    assert ">Graded</span>" not in bare and 'id="card-fin-520"' in bare
+    picked = client.get("/wants?held=grading").text  # a My copies filter: no gaps
+    assert f'id="want-{dion}"' in picked and 'id="card-fin-520"' not in picked
+    db.run("UPDATE owned SET grade = 'Raw' WHERE want_id = ?", aerith)
+    client.post(
+        "/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIN #521 Foil", "q": "f"}]}
+    )
+    page = client.get("/wants").text
+    assert ">Raw</span>" in page and 'id="want-6"' in page  # a raw copy; a second want for #521
+    assert page.count("FIN Surge foils · 2 of 3 held") == 1
+
+
+def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeypatch):
+    fic = {**SURGE, "cards": [{**c, "set": "FIC"} for c in SURGE["cards"]]}
+    monkeypatch.setattr(checklists, "load", lambda: [fic])
+    db = DB(config.load().common.db_path)
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIC #521", "q": "d"}]})
+    db.run(
+        "INSERT INTO grading_cards (owner, want_id, state, line, set_name, number) "
+        "VALUES (?, NULL, ?, 'x', 'Final Fantasy Commander', '0520')",
+        grading.ME,
+        grading.IN_GRADING,
+    )
+    page = client.get("/wants").text
+    assert "<h2>FIN Surge foils · 1 of 3 held</h2>" in page
+    assert '<li class="cell" id="card-fic-520">' in page and ">In grading</span>" in page
+    assert 'id="card-fic-520"' in client.get("/wants?only=wanted").text
+
+
+def test_a_want_names_its_card_by_print_set_and_number():
+    assert checklists.key({"set": "FIN", "who": "Kefka FIN #0543 Borderless"}) == ("FIN", "543")
+    assert checklists.key({"set": "FIN", "who": "Lulu FIC #467 Chocobo"}) == ("FIC", "467")
+    assert checklists.key({"set": "FIN", "who": "Cloud #0564 Chocobo Track"}) == ("FIN", "564")
+    assert checklists.key({"set": "FIN", "who": "Chocobo FIN #551a"}) == ("FIN", "551a")
+    assert checklists.key({"set": "FIN", "who": "Arcane Denial RFIN #J2 Promo"}) == ("RFIN", "j2")
+    assert checklists.key({"set": "DBS", "who": "Vegito"}) is None
+    assert checklists.key({"set": "FIN", "who": "CLOUD #0564 Chocobo Track"}) == ("FIN", "564")
 
 
 def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):

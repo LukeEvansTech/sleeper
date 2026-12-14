@@ -19,13 +19,15 @@
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/wants", request.query_params, [("table", view_labels.list)], view_labels.cards) }}
 {{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
-{% if not groups %}
+{% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
-{% for title, n, part in tiles %}
+{% if not request.query_params.get("held") %}{{ fkp.filter_links("/wants", request.query_params, "only", [("wanted", "Wanted and held")], request.query_params.get("only", ""), "Full sets", label="Show") }}{% endif %}
+{{ fkp.filter_links("/wants", request.query_params, "marks", [("off", "Off")], request.query_params.get("marks", ""), "On", label="Marks") }}
+{% for franchise, subs in tiles %}
 <section class="panel" data-find-group>
-  {{ fkp.panel_head(title, n, "want") }}
-  <div class="pad">{{ fkp.picture_grid(part, "want") }}</div>
+  {{ fkp.panel_head(franchise) }}
+  <div class="pad">{{ fkp.picture_grid(subs, "card", level=3) }}</div>
 </section>
 {% endfor %}
 {% else %}
@@ -60,7 +62,7 @@
 </section>
 {% endfor %}
 {% endif %}
-{{ filter_box.script(tiles | map(attribute=2) | sum(start=[])) }}
+{{ filter_box.script(tiles | map(attribute=1) | sum(start=[]) if cards else []) }}
 <section class="panel">
   {{ fkp.panel_head("Defaults", lead="Used for 1★ copies of any card without a ceiling of its own.") }}
   <form class="pad" method="post" action="/wants/defaults">

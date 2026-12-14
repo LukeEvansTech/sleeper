@@ -956,7 +956,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             sent, status = alert(db, s, run_id, by_id)
         else:
             sent, status = 0, "off for this run"
-        all_failed = n == len(failed)  # also true when nothing was searched at all
+        why = getattr(b, "why", "") or ("every search failed" if n else "nothing searched")
+        all_failed = n == len(failed) or bool(getattr(b, "why", ""))  # eBay cut it off
         # The sweep's own counts first: a crash before finish then reads as interrupted.
         db.run(
             "UPDATE runs SET searches = ?, failed = ?, deals = ?, new_deals = ? WHERE id = ?",
@@ -971,7 +972,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 db,
                 run_id,
                 SOURCE,
-                error="nothing searched" if n == 0 else "every search failed",
+                error=why,
                 seconds=time.monotonic() - began,
             )
         else:

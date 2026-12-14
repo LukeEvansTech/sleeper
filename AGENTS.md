@@ -61,6 +61,8 @@ holds what the code does not say.
   status share it.
 - **An alert about several deals opens the phone's Deals list** (`open="deals"`): it has no one
   item to open. The "N more" alert keeps one deal a line as its body.
+- **A deal in the summary mail carries Block and nothing else.** Block is the deal page's one
+  press; marking a card owned asks for a grade, so it stays on the page.
 - **The summary mail's auction end is a clock time** (the `when` filter, "14:05 today"): a mail is
   read hours later, so the shared relative time would be wrong by then.
 - **`export_file.html` carries its own styles.** It is a file to download and open offline, so it

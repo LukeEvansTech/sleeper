@@ -15,7 +15,7 @@
   'already ended' if not r.active else '',
 ] | select | join(' · ') %}
 {% set verdict = r.v.rating ~ ((' · ' ~ ((r.v.market * 100) | round | int) ~ '% of market') if r.v.market else '') %}
-{{ m.item(d, r.want.who, link('/deal/' ~ r.item_id ~ '/' ~ r.kind), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted')) }}
+{{ m.item(d, r.want.who, link('/deal/' ~ r.item_id ~ '/' ~ r.kind), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted'), choices=mail_choices(r) if r.active else []) }}
 {%- endmacro %}
 {% macro group(title, rows) -%}
 {% if rows %}

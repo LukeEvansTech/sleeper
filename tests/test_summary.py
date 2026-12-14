@@ -1,5 +1,7 @@
 """Daily summary: what it picks, the email it builds, and when it moves on."""
 
+import html
+import re
 import smtplib
 
 import pytest
@@ -252,3 +254,44 @@ def test_new_listings_over_the_ceiling_are_listed_too(env):
     assert msg["Subject"] == "Sleeper: 1 new deal (1 graded), 1 other new listings"
     assert "https://sleeper.example/deal/3/psa" in msg.get_body(("html",)).get_content()
     assert "not deals" in msg.get_body(("plain",)).get_content()
+
+
+def test_a_deal_in_the_mail_is_blocked_by_one_press_and_undo_puts_it_back(env):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    sweep_with(db, s, [row("1", 700), row("2", 650)])
+    mail = client.get("/summary/next").text
+    link = re.search(r'href="https://sleeper\.example(/mail/block\?[^"]*item=2[^"]*)"', mail)
+    assert link and ">Block<" in mail
+    path = html.unescape(link.group(1))
+    person = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "sec-fetch-user": "?1"}
+    person["sec-fetch-site"] = "none"
+
+    asked = client.get(path)  # a scanner or a preview: the page offers a button, nothing recorded
+    assert asked.status_code == 200 and "2" not in db.blocked()
+    done = client.get(path, headers=person)
+    assert "Blocked" in done.text and db.blocked() == {"2"}
+    assert db.one("SELECT active FROM listings WHERE item_id = '2'")["active"] == 0
+    client.get(path, headers=person)  # pressed again: still one block
+    assert db.one("SELECT count(*) AS n FROM blocked")["n"] == 1
+    assert (
+        client.get(path.replace("item=2", "item=1"), headers=person).status_code == 400
+    )  # unsigned
+
+    stale = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', done.text))
+    client.post(
+        "/deal/2/psa/block", data={"reason": "again"}, headers={"Origin": "https://sleeper.example"}
+    )
+    old = client.post(
+        "/mail/block", data=stale | {"undo": "1"}, headers={"Origin": "https://sleeper.example"}
+    )
+    assert "Left as it is" in old.text and db.blocked() == {"2"}  # a later block is not this Undo's
+    db.run("DELETE FROM blocked")
+    db.run("UPDATE listings SET active = 1 WHERE item_id = '2'")
+    done = client.get(path, headers=person)
+    form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', done.text))
+    back = client.post(
+        "/mail/block", data=form | {"undo": "1"}, headers={"Origin": "https://sleeper.example"}
+    )
+    assert "Put back" in back.text and not db.blocked()
+    assert db.one("SELECT active FROM listings WHERE item_id = '2'")["active"] == 1

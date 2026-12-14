@@ -136,7 +136,7 @@ def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> st
     word = WORDS.get(held.get(want_id, ""), "")
     if want_id in owned:  # "Raw x2" too
         return furthest(
-            word, "Raw" if str(owned[want_id].get("grade")).startswith("Raw") else "Graded"
+            word, "Raw" if str(owned[want_id].get("grade")).lower().startswith("raw") else "Graded"
         )
     return word
 

@@ -24,8 +24,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wants page.
 - **Sub-sets.** The Wants page's Cards view goes by franchise, then sub-set (FIN Surge foils
   #519-550), every card of a sub-set in number order once any of them is wanted or held: a card
-  held is marked Raw, In grading or Graded, one not wanted is faded. **Wanted and held** hides
-  the rest, and **Off** hides the marks. The sub-sets are `sleeper/checklists.json`, made with
+  held is marked Raw, In grading or Graded, owned ones included (Owned takes a card out of the
+  table only), and one neither wanted nor held is faded. **Wanted and held** hides the faded
+  ones, and **Off** hides the marks. The sub-sets are `sleeper/checklists.json`, made with
   `python -m sleeper.checklists DEFS.json` (Scryfall's names and pictures); a want joins its card
   by the print set and number in its name ("Kefka FIN #543"), a copy in Grading with no want by
   the set and number on its PSA line.

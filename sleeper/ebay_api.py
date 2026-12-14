@@ -236,6 +236,25 @@ class BrowseAPI:
             time.sleep(self.pause * (attempt + 1))
         return None
 
+    def left(self) -> tuple[int, str] | None:
+        """(Browse calls left today, when eBay starts the count again), as eBay counts them;
+        None when it would not say. Asking is not itself one of those calls."""
+        try:
+            path = "/developer/analytics/v1_beta/rate_limit/?api_name=browse&api_context=buy"
+            headers = {"Authorization": f"Bearer {self._auth()}", "Accept": "application/json"}
+            status, raw = self._fetch(urllib.request.Request(API + path, headers=headers))
+            rates = [
+                rate
+                for api in json.loads(raw)["rateLimits"]
+                for res in api["resources"]
+                if res["name"] == "buy.browse"  # searches and item reads share this one count
+                for rate in res["rates"]
+            ]
+            return (int(rates[0]["remaining"]), str(rates[0]["reset"])) if status == 200 else None
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.debug("eBay would not say how many calls are left: %s", type(e).__name__)
+            return None
+
     def search(self, url: str) -> list[dict] | None:
         """Rows for an eBay website search URL; [] for no results, None if every try failed."""
         p = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))

@@ -8,17 +8,14 @@
   <dt>Set gem rates</dt><dd>{% for k, v in gem_rates.items() %}{{ k }} <span class="num">{{ v | pct }}</span>{{ ', ' if not loop.last }}{% else %}<span class="muted">None</span>{% endfor %}</dd>
 </dl></div></div>
 <form method="post" action="/ops/test-alert">{{ fkp.button("Send a test alert") }}</form>
-{% if never or raw_off %}
+{% if never %}
 <section class="panel">
-{{ fkp.panel_head("Wants that cannot match", never | length + raw_off | length, "want") }}
+{{ fkp.panel_head("Wants that cannot match", never | length, "want") }}
 <div class="scroll" tabindex="0" role="region" aria-label="Wants that cannot match"><table>
   <thead><tr><th>Want</th><th>Search</th><th>Why</th></tr></thead>
   <tbody>
   {% for x in never %}
   <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td data-label="Why">Kept none of {{ x.returned }} results in the last 3 sweeps, mostly for a missing required word{% if x.words %} (<code>{{ x.words }}</code>){% endif %}. <a href="/api/v1/wants/{{ x.want_id }}/explain">Explain</a></td></tr>
-  {% endfor %}
-  {% for x in raw_off %}
-  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">Raw</td><td data-label="Why">{{ x.why }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

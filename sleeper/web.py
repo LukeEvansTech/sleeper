@@ -982,6 +982,7 @@ def form_echo(form: dict, want_id: int | None) -> dict:
         w[key] = {b: str(form[prefix + b]) for b in ("1", "2", "3", "any") if form.get(prefix + b)}
     w["refs"] = [r.strip() for r in str(form.get("refs", "")).split(",") if r.strip()]
     w["_enabled"] = form.get("enabled") == "on"
+    w["raw"] = form.get("slab_only") != "on"
     keep = set(form.get("keep") or [])
     w["skip"] = [a for a in form.get("art_all") or [] if a not in keep]
     if want_id is not None:
@@ -989,4 +990,4 @@ def form_echo(form: dict, want_id: int | None) -> dict:
     return w
 
 
-FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip".split())
+FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())

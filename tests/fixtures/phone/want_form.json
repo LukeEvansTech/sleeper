@@ -180,6 +180,15 @@
           "required": false
         },
         {
+          "name": "slab_only",
+          "label": "Graded only (no raw copies)",
+          "kind": "check",
+          "value": "",
+          "placeholder": null,
+          "help": null,
+          "required": false
+        },
+        {
           "name": "enabled",
           "label": "Watching",
           "kind": "check",

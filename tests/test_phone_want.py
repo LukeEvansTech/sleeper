@@ -150,3 +150,25 @@ def test_the_phone_removes_a_want_and_says_which(env):
     assert gone.status_code == 200 and gone.json() == {"message": "Removed Quillfern Lantern Moth."}
     assert not db.wants()
     assert client.delete(f"/api/v1/wants/{want_id}").status_code == 404
+
+
+def test_the_phone_switches_raw_copies_off_and_on(env):
+    db, client = env
+    client.post("/api/v1/wants", json={**GOOD, "rawq": "quillfern -psa", "slab_only": "on"})
+    want_id = db.wants()[0]["_id"]
+    assert db.want(want_id)["raw"] is False  # the form's tick
+    assert client.get("/api/v1/wants").json()["sets"][0]["wants"][0]["ceilings"]["raw"] is None
+    on = client.post(f"/api/v1/wants/{want_id}/raw", json={"raw": True})
+    assert on.json() == {"raw": True, "message": "Raw copies too."} and "raw" not in db.want(
+        want_id
+    )
+    db.run(
+        "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, active) "
+        "VALUES ('1', 'raw', ?, 'x', 1, '-', 'now', 'now', 1)",
+        want_id,
+    )
+    off = client.post(f"/api/v1/wants/{want_id}/raw", json={"raw": False})
+    assert off.json()["raw"] is False and db.want(want_id)["raw"] is False
+    assert db.one("SELECT active FROM listings WHERE item_id = '1'")["active"] == 0
+    assert client.post(f"/api/v1/wants/{want_id}/raw", json={"raw": "no"}).status_code == 400
+    assert client.post("/api/v1/wants/999/raw", json={"raw": True}).status_code == 404

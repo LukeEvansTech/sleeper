@@ -36,6 +36,7 @@ def test_run_now_is_refused_when_too_few_calls_are_left(env, monkeypatch):  # no
     _db, client = env
     assert client.post("/api/v1/wants", json={**GOOD, "enabled": "on"}).status_code == 201
     monkeypatch.setattr(quota, "left", lambda s: (0, "2026-12-14T08:00:00.000Z"))
+    monkeypatch.setattr(quota, "last", lambda: 0)
     assert "sleeper_ebay_calls_left 0" in client.get("/metrics").text
     went = client.post(
         "/runs/now", headers={"Origin": "https://sleeper.example"}, follow_redirects=False
@@ -44,5 +45,6 @@ def test_run_now_is_refused_when_too_few_calls_are_left(env, monkeypatch):  # no
     page = client.get("/runs?run=ebay-limit").text
     assert "eBay allows 0 more calls today" in page and "starts again at 08:00 UTC" in page
 
+    monkeypatch.setattr(quota, "last", lambda: -1)
     monkeypatch.setattr(quota, "left", lambda s: (-1, ""))  # eBay would not say: nothing is refused
     assert quota.short(_db, None) == "" and "ebay_calls_left" not in client.get("/metrics").text

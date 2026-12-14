@@ -27,10 +27,16 @@ def left(s: Settings) -> tuple[int, str]:
     return _Seen.got
 
 
+def last() -> int:
+    """The count as last read, without asking eBay: /metrics must answer at once. -1: not read."""
+    return _Seen.got[0]
+
+
 def short(db: DB, s: Settings) -> str:
     """Why a full sweep should not start now, or "" when it may (also when eBay would not say)."""
     calls, again = left(s)
-    need = sum(len(match.searches(w)) for w in db.watched())
+    # prints of one card share a search, and a sweep makes it once
+    need = len({match.search_url(q) for w in db.watched() for _, q in match.searches(w)})
     if calls < 0 or calls >= need:
         return ""
     return (

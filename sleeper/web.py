@@ -221,7 +221,10 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             progress.append(f"{dt.datetime.now():%H:%M:%S} {m}")
             del progress[:-300]
 
-        return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
+        try:
+            return sweep.run(db, s, trigger=trigger, want_ids=want_ids, progress=say) is not False
+        finally:
+            quota.left(s)  # what the sweep left of eBay's day, for /metrics
 
     def start(trigger: str, want_ids: list[int] | None = None) -> bool | str:
         if trigger == "manual" and not want_ids and quota.short(db, s):
@@ -415,7 +418,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "live_deals": live["n"] if live else 0,
             "wants": wants["n"] if wants else 0,
             "photos_bytes": pictures.size(s.img_dir),
-            **({"ebay_calls_left": calls} if (calls := quota.left(s)[0]) >= 0 else {}),
+            **({"ebay_calls_left": calls} if (calls := quota.last()) >= 0 else {}),
         }
 
     metrics.mount(

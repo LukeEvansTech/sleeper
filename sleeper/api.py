@@ -148,6 +148,11 @@ def listing_json(
     }
 
 
+def held_key(word: str) -> str:
+    """none, submit or grading for the state word of my copy that is furthest along."""
+    return next(k for k, fits in grading_web.HELD.items() if fits(word))
+
+
 def views_json(items: list[dict]) -> dict[str, Any]:
     """What every list adds for the Cards view: its franchise headings and the switch's words."""
     return {"franchises": cards.order(items), "view_labels": cards.VIEW_LABELS}
@@ -315,11 +320,14 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         sort: str = "",
         max: str = "",  # pylint: disable=redefined-builtin
         q: str = "",
+        held: str = "",
     ) -> dict:
         """Live listings. show: deals, new (deals first seen in the last day) or all. Sort defaults
-        to newest on the new view and best elsewhere. q keeps the listings find.matches."""
+        to newest on the new view and best elsewhere. q keeps the listings find.matches. held
+        keeps the cards with that much in hand (none, submit, grading), as /api/v1/wants words it.
+        """
         got = views.listed(
-            show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q
+            show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q, held
         )
         since = new_since()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
@@ -433,6 +441,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         }
         by_set: dict[str, list[dict]] = {}
         owned_now = db.owned()
+        have = grading_web.held(db, [])[0]
         # by set and card number; the phone sorts by name itself when asked
         for w in sorted(
             owned.unowned(db), key=cards.want_order
@@ -449,6 +458,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "set": w.get("set", ""),
                     "cards": w.get("cards") or "",
                     "enabled": bool(w.get("_enabled")),
+                    # my copy that is furthest along, as the Wants page groups them: none (still
+                    # to find), submit (a raw copy to send) or grading (sent, or back graded)
+                    "held": held_key(have.get(w["_id"], "")),
                     # the card is Luke's now ("PSA 10"); null while it is still wanted
                     "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
                     "image": f"/refs/{kept[0].name}" if kept else "",

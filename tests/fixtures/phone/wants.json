@@ -21,6 +21,7 @@
           "set": "FIN",
           "cards": "",
           "enabled": true,
+          "held": "none",
           "owned": null,
           "image": "",
           "franchise": "Final Fantasy",

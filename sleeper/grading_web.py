@@ -116,6 +116,14 @@ def held(db: DB, wants: list, keep: str = "") -> tuple[dict[int, str], list]:
     return have, wants
 
 
+def keep(db: DB, rows: list[dict], key: str) -> list[dict]:
+    """Listings of the cards with that much in hand (a key of HELD); all of them for another."""
+    if key not in HELD:
+        return rows
+    have = held(db, [])[0]
+    return [r for r in rows if HELD[key](have.get(r["want_id"], ""))]
+
+
 def sections(groups: list, have: dict[int, str]) -> list[tuple[str, int, list]]:
     """The Wants page in three parts, the ones to chase first: (title, how many wants, the
     (set, wants) groups) for the wants with nothing held, with a copy to submit, and with one in

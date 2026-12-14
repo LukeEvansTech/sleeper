@@ -434,9 +434,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
 
     def listed(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str, q: str = ""
+        show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str, *more: str
     ) -> dict:
-        """The live listings a set of filters shows, for the listings page and the API."""
+        """The live listings a set of filters shows, for the listings page and the API. more is
+        the phone's: what to find, then how much of the card is held (grading_web.HELD)."""
+        q, held = (*more, "", "")[:2]
         sql = "SELECT * FROM listings WHERE active = 1"
         args: list = []
         cur_want = db.want(want) if want else None
@@ -455,6 +457,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if set_ and not cur_want:  # a card picked from another set keeps its own listings
             rows = [r for r in rows if r["want"].get("set") == set_]
         rows = [r for r in rows if find.matches(q, find.listing(r))]
+        rows = grading_web.keep(db, rows, held)
         cap = price_cap(max_)
         if cap:
             rows = [r for r in rows if r["v"].total <= cap]

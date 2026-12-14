@@ -36,25 +36,35 @@ def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], N
             r["kind"]
             for r in db.all("SELECT kind FROM listings WHERE item_id = ? AND active = 1", item)
         ]
+        ver = ""
         if fresh:
             block(item, "not wanted")
-        kept = {"fresh": int(fresh), "live": ",".join(live)}
-        return "Blocked", f"{title} will not be listed again.", "/", kept
+            made = db.one("SELECT rowid AS v FROM blocked WHERE item_id = ?", item)
+            ver = str(made["v"]) if made else ""  # a later block is another row: Undo leaves it
+        return (
+            "Blocked",
+            f"{title} will not be listed again.",
+            "/",
+            {"ver": ver, "live": ",".join(live)},
+        )
 
     def undo(fields: dict[str, str]) -> tuple[str, str, str]:
         item, kind, title = told(fields)
         back = f"/deal/{item}/{kind}"
-        if fields.get("fresh") != "1" or item not in db.blocked():
-            return (
-                "Left as it is",
-                f"{title} was not blocked by this press, so nothing was changed.",
-                back,
-            )
         with db.tx() as c:
-            c.execute("DELETE FROM blocked WHERE item_id = ?", (item,))
+            mine = (item, fields.get("ver") or "-1")
+            if not c.execute("DELETE FROM blocked WHERE item_id = ? AND rowid = ?", mine).rowcount:
+                return (
+                    "Left as it is",
+                    f"{title} was not blocked by this press, so nothing was changed.",
+                    back,
+                )
             for was in filter(None, fields.get("live", "").split(",")):
-                c.execute(
-                    "UPDATE listings SET active = 1 WHERE item_id = ? AND kind = ?", (item, was)
+                c.execute(  # not for a card paused or owned since: no sweep would retire it again
+                    "UPDATE listings SET active = 1 WHERE item_id = ? AND kind = ? AND want_id IN "
+                    "(SELECT id FROM wants WHERE enabled = 1) "
+                    "AND want_id NOT IN (SELECT want_id FROM owned)",
+                    (item, was),
                 )
         return "Put back", f"{title} is listed again.", back
 

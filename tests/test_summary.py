@@ -278,6 +278,17 @@ def test_a_deal_in_the_mail_is_blocked_by_one_press_and_undo_puts_it_back(env):
         client.get(path.replace("item=2", "item=1"), headers=person).status_code == 400
     )  # unsigned
 
+    stale = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', done.text))
+    client.post(
+        "/deal/2/psa/block", data={"reason": "again"}, headers={"Origin": "https://sleeper.example"}
+    )
+    old = client.post(
+        "/mail/block", data=stale | {"undo": "1"}, headers={"Origin": "https://sleeper.example"}
+    )
+    assert "Left as it is" in old.text and db.blocked() == {"2"}  # a later block is not this Undo's
+    db.run("DELETE FROM blocked")
+    db.run("UPDATE listings SET active = 1 WHERE item_id = '2'")
+    done = client.get(path, headers=person)
     form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', done.text))
     back = client.post(
         "/mail/block", data=form | {"undo": "1"}, headers={"Origin": "https://sleeper.example"}

@@ -19,7 +19,7 @@
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/wants", request.query_params, [("table", view_labels.list)], view_labels.cards) }}
 {{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
-{% if not groups %}
+{% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
 {{ fkp.filter_links("/wants", request.query_params, "only", [("wanted", "Wanted and held")], request.query_params.get("only", ""), "Full sets", label="Show") }}

@@ -130,22 +130,32 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
     assert 'id="card-fin-520"' not in mine and f'id="want-{dion}"' in mine
     bare = client.get("/wants?marks=off").text
     assert ">Graded</span>" not in bare and 'id="card-fin-520"' in bare
+    picked = client.get("/wants?held=grading").text  # a My copies filter: no gaps
+    assert f'id="want-{dion}"' in picked and 'id="card-fin-520"' not in picked
+    db.run("UPDATE owned SET grade = 'Raw' WHERE want_id = ?", aerith)
+    client.post(
+        "/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIN #521 Foil", "q": "f"}]}
+    )
+    page = client.get("/wants").text
+    assert ">Raw</span>" in page and 'id="want-6"' in page  # a raw copy; a second want for #521
+    assert page.count("FIN Surge foils · 2 of 3 held") == 1
 
 
 def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeypatch):
-    monkeypatch.setattr(checklists, "load", lambda: [SURGE])
+    fic = {**SURGE, "cards": [{**c, "set": "FIC"} for c in SURGE["cards"]]}
+    monkeypatch.setattr(checklists, "load", lambda: [fic])
     db = DB(config.load().common.db_path)
-    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIN #521", "q": "d"}]})
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIC #521", "q": "d"}]})
     db.run(
         "INSERT INTO grading_cards (owner, want_id, state, line, set_name, number) "
-        "VALUES (?, NULL, ?, 'x', 'Final Fantasy', '0520')",
+        "VALUES (?, NULL, ?, 'x', 'Final Fantasy Commander', '0520')",
         grading.ME,
         grading.IN_GRADING,
     )
     page = client.get("/wants").text
     assert "<h2>FIN Surge foils · 1 of 3 held</h2>" in page
-    assert '<li class="cell" id="card-fin-520">' in page and ">In grading</span>" in page
-    assert 'id="card-fin-520"' in client.get("/wants?only=wanted").text
+    assert '<li class="cell" id="card-fic-520">' in page and ">In grading</span>" in page
+    assert 'id="card-fic-520"' in client.get("/wants?only=wanted").text
 
 
 def test_a_want_names_its_card_by_print_set_and_number():

@@ -736,7 +736,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         order = {w["_id"]: i for i, w in enumerate(w for _, ws in groups for w in ws)}
         mine.sort(key=lambda w: order.get(w["_id"], len(order)))
         everyone = grading_web.held(db, mine)[0]
-        ask, copies = request.query_params, checklists.loose(db)
+        # a My copies filter shows the wants it picked, with no gaps and no unlinked copies
+        ask = dict(request.query_params) | ({"only": "wanted"} if held else {})
+        copies = {} if held else checklists.loose(db)
         tiles = checklists.view(mine, everyone, db.owned(), tile, ask, copies)
         return page(
             request,

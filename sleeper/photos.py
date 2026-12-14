@@ -66,7 +66,9 @@ def thumbs(wants: list[dict], refs_dir: Path) -> dict[int, dict]:
     out = {}
     for w in wants:
         refs = refs_for(w, refs_dir)
-        kept = [r for r in refs if r.name not in {str(x) for x in w.get("skip") or []}]
+        names = w.get("skip")
+        skip = {str(x) for x in names} if isinstance(names, list) else set()
+        kept = [r for r in refs if r.name not in skip]
         if refs:
             out[w["_id"]] = {"name": (kept or refs)[0].name, "kept": len(kept), "total": len(refs)}
     return out

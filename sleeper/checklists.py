@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import grading
@@ -27,12 +27,6 @@ FILE = Path(__file__).with_name("checklists.json")
 NUMBER = re.compile(r"#\s*0*([0-9]+[a-z]?|[a-z]\d+)\b", re.I)
 # a held copy's word on its card, as the Wants page shows it
 WORDS = {"To submit": "Raw", "In grading": "In grading", "Graded": "Graded"}
-# the set PSA's line names, for a copy in Grading that is linked to no want
-PSA_SETS = {
-    "final fantasy": "FIN",
-    "final fantasy commander": "FIC",
-    "final fantasy through the ages": "FCA",
-}
 
 
 @functools.cache
@@ -56,10 +50,11 @@ def loose(db: DB) -> dict[tuple[str, str], str]:
     order = (grading.TO_SUBMIT, grading.IN_GRADING, grading.GRADED)
     best: dict[tuple[str, str], str] = {}
     for r in db.all(
-        "SELECT set_name, number, state FROM grading_cards WHERE owner = ? AND want_id IS NULL",
+        "SELECT set_name, number, state FROM grading_cards WHERE owner = ? AND "
+        "(want_id IS NULL OR want_id NOT IN (SELECT id FROM wants))",
         grading.ME,
     ):
-        code = PSA_SETS.get(str(r["set_name"] or "").lower())
+        code = grading.PRINT_SETS.get(str(r["set_name"] or "").lower(), "").upper()
         if code and r["state"] in order:
             k = (code, str(r["number"] or "").lstrip("0").lower())
             if order.index(r["state"]) >= order.index(best.get(k, grading.TO_SUBMIT)):
@@ -70,7 +65,7 @@ def loose(db: DB) -> dict[tuple[str, str], str]:
 def view(  # pylint: disable=too-many-arguments,too-many-locals
     wants: list[dict],
     held: dict[int, str],
-    owned: Collection[int],
+    owned: Mapping[int, dict],
     tile,
     ask: Mapping[str, str],
     copies: Mapping[tuple[str, str], str] | None = None,
@@ -86,31 +81,39 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     unless ``copies`` (from ``loose``) marks a copy of it held."""
     copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
+    # a set picked: copies mark the cards of a sub-set its wants open, and open none themselves
+    opens = not ask.get("set")
 
-    def want_tile(w: dict) -> dict:
-        word = mark(w["_id"], held, owned)
+    def want_tile(w: dict, also: str = "") -> dict:
+        word = furthest(mark(w["_id"], held, owned), also)
         t = tile(w)
         # an owned card is switched off, but it is held: only a paused want is faded
         return t | {"caption": word if marks else "", "closed": t["closed"] and not word}
 
-    by_key = {key(w): w for w in wants if key(w)}
+    by_key: dict[tuple[str, str], list[dict]] = {}
+    for w in wants:
+        if k := key(w):
+            by_key.setdefault(k, []).append(w)
     shown, out = set(), {}  # type: ignore[var-annotated]
     for sub in load():
         ks = [(c["set"].upper(), c["n"].lower()) for c in sub["cards"]]
-        cards = [(c, by_key.get(k), copies.get(k, "")) for c, k in zip(sub["cards"], ks)]
-        if not any(w or word for _, w, word in cards):
+        cards = [(c, by_key.get(k, []), copies.get(k, "")) for c, k in zip(sub["cards"], ks)]
+        if not any(ws or (word and opens) for _, ws, word in cards):
             continue
-        tiles = []
-        for c, w, word in cards:
-            if w:
+        tiles, held_n = [], 0
+        for c, ws, word in cards:
+            words = [furthest(mark(w["_id"], held, owned), word) for w in ws] or [word]
+            held_n += any(words)
+            for w in ws:  # a foil and a plain want for one card: both shown
                 shown.add(w["_id"])
-                t = want_tile(w)
+                t = want_tile(w, word)
                 tiles.append(t | {"pic": t["pic"] or c.get("img", "")})  # no art kept: Scryfall's
-            elif word:
+            if not ws and word:
                 tiles.append(missing(c) | {"closed": False, "caption": word if marks else ""})
-            elif full:
+            elif not ws and full:
                 tiles.append(missing(c))
-        held_n = sum(1 for _, w, word in cards if word or w and mark(w["_id"], held, owned))
+        if ask.get("sort") == "name":
+            tiles.sort(key=lambda t: t["name"].lower())
         title = f"{sub['title']} · {held_n} of {len(cards)} held"
         out.setdefault(sub["franchise"], []).append((title, tiles))
     rest = {}  # type: ignore[var-annotated]
@@ -118,16 +121,20 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
         if w["_id"] not in shown:
             t = want_tile(w)
             rest.setdefault(t["franchise"], {}).setdefault(print_set(w) or "No set", []).append(t)
-    order = list(dict.fromkeys([tile(w)["franchise"] for w in wants]))
-    return [
-        (fr, out.get(fr, []) + list(rest.get(fr, {}).items()))
-        for fr in order
-        if fr in out or fr in rest
-    ]
+    order = dict.fromkeys([tile(w)["franchise"] for w in wants] + list(out))
+    return [(fr, out.get(fr, []) + list(rest.get(fr, {}).items())) for fr in order]
 
 
-def mark(want_id: int, held: dict[int, str], owned: Collection[int]) -> str:
-    return "Graded" if want_id in owned else WORDS.get(held.get(want_id, ""), "")
+def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:
+    if want_id in owned:
+        return "Raw" if owned[want_id].get("grade") == "Raw" else "Graded"
+    return WORDS.get(held.get(want_id, ""), "")
+
+
+def furthest(*words: str) -> str:
+    """The mark furthest along of several: Graded, then In grading, then Raw."""
+    rank = ["", "Raw", "In grading", "Graded"]
+    return max(words, key=rank.index)
 
 
 def missing(c: dict) -> dict:

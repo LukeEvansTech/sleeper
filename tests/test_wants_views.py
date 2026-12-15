@@ -161,6 +161,10 @@ def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeyp
     assert "<h2>FIN Surge foils · 1 of 3 held</h2>" in page
     assert '<li class="cell" id="card-fic-520">' in page and ">In grading</span>" in page
     assert 'id="card-fic-520"' in client.get("/wants?only=wanted").text
+    # once a want names that card the copy counts for it: the pill and the filters agree
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Cloud FIC #520", "q": "c"}]})
+    assert "Cloud FIC #520" in client.get("/wants?held=grading&view=table").text
+    assert "Cloud FIC #520" not in client.get("/wants?held=none&view=table").text
 
 
 def test_a_want_names_its_card_by_print_set_and_number():

@@ -44,7 +44,7 @@
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if marked(w) %} {{ fkp.badge(marked(w), "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
     </div></td>
     <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
     <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
@@ -62,10 +62,10 @@
 {{ filter_box.script(tiles | map(attribute=1) | sum(start=[]) if cards else []) }}
 {% if sets | length > 1 %}
 <section class="panel">
-  {{ fkp.panel_head("Set order", lead="The order of the sets here and on Deals.") }}
+  {{ fkp.panel_head("Set order", lead="Orders the franchises here, and the sets on Deals and in the Set menu.") }}
   <div class="pad row">
   {% for name in sets %}
-  <form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
+  <form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move?{{ q }}">
     <input type="hidden" name="set" value="{{ name }}">
     {{ fkp.button("↑", name="dir", value="up", aria_label="Move " ~ (name or "No set") ~ " up", disabled=loop.first) }}
     {{ fkp.button("↓", name="dir", value="down", aria_label="Move " ~ (name or "No set") ~ " down", disabled=loop.last) }}

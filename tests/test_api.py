@@ -78,6 +78,8 @@ def test_new_view_and_json_api(env, monkeypatch):
     assert {d["mark"] for d in every["deals"]} == {""} and pill not in client.get("/").text
     db.run("INSERT INTO owned (want_id, grade) VALUES (?, 'Raw')", db.wants()[0]["_id"])
     assert {d["mark"] for d in client.get("/api/v1/deals").json()["deals"]} == {"Have raw"}
+    deal = client.get("/api/v1/deals/333/psa").json()
+    assert deal["mark"] == "Have raw"
     assert pill in client.get("/").text and pill in client.get("/?view=cards").text
     db.run("DELETE FROM owned")
     assert "Slabs" in client.get(f"/?want={db.wants()[0]['_id']}&show=all").text

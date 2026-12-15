@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import grading
@@ -44,8 +44,8 @@ def key(w: dict) -> tuple[str, str] | None:
         return None
     # "RFIN #J2", which print_set misses; only a code the sub-sets use, not "CLOUD #564"
     code = re.search(r"\b([A-Z][A-Z0-9]{2,4})\s*#", who)
-    known = {c["set"].upper() for sub in load() for c in sub["cards"]}
-    use = code.group(1) if code and code.group(1) in known else print_set(w)
+    named = code and any(c["set"].upper() == code.group(1) for sub in load() for c in sub["cards"])
+    use = code.group(1) if code and named else print_set(w)
     return (use.upper(), m.group(1).lower())
 
 
@@ -124,7 +124,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     rest = {}  # type: ignore[var-annotated]
     for w in wants:
         if w["_id"] not in shown:
-            t = want_tile(w, copies.get(key(w) or ("", ""), ""))
+            t = want_tile(w)
             ps = print_set(w)  # a Pokemon "58/217" gives a number, not a code
             head = ps if ps and not ps.isdigit() else w.get("set") or "No set"
             rest.setdefault(t["franchise"], {}).setdefault(head, []).append(t)
@@ -166,20 +166,6 @@ def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> st
         raw = str(owned[want_id].get("grade")).lower().startswith("raw")
         return furthest(word, RAW if raw else SLAB)
     return word
-
-
-def marker(db: DB, held: Mapping[int, str]) -> Callable[[dict], str]:
-    """The mark of any want, as the Cards view of Wants gives it: for Deals and the Wants table."""
-    own, copies = db.owned(), loose(db)
-    said: dict[int, str] = {}  # a want has many listings, and key() is slow
-
-    def of(w: dict) -> str:
-        if w["_id"] not in said:
-            copy = copies.get(key(w) or ("", ""), "")
-            said[w["_id"]] = furthest(mark(w["_id"], held, own), copy)
-        return said[w["_id"]]
-
-    return of
 
 
 def furthest(*words: str) -> str:

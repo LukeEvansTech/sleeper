@@ -340,6 +340,8 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     table = client.get("/wants?view=table").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
     assert table.index("Scar") < table.index("Vegito")
+    r = client.post("/wants/sets/move?held=none", data={"set": "x"}, follow_redirects=False)
+    assert r.headers["location"] == "/wants?held=none#set-x-row"  # the view and filters stay
     home = client.get("/").text
     fma, dbs = '<option value="FMA">FMA</option>', '<option value="DBS">DBS</option>'
     assert home.index(fma) < home.index(dbs)

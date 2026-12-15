@@ -309,6 +309,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def scored(rows: list[dict]) -> list[dict]:
         wants = {w["_id"]: w for w in db.wants()}
+        have, mine = grading_web.held(db, [])[0], db.owned()
         cmp, pop = sweep.context(db)
         sold_rows: list[dict] | None = None  # loaded only when a row has ended
         outs = {
@@ -323,6 +324,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             r = dict(r)
             r["outcome"] = outs.get(r["item_id"])
             r["want"] = w
+            r["mark"] = checklists.mark(w["_id"], have, mine)
             r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
             if r["outcome"] and r.get("auction"):
                 if sold_rows is None:
@@ -458,8 +460,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             rows = [r for r in rows if r["want"].get("set") == set_]
         rows = [r for r in rows if find.matches(q, find.listing(r))]
         rows = grading_web.keep(db, rows, held)
-        marked = checklists.marker(db, grading_web.held(db, [])[0])
-        rows = [r | {"mark": marked(r["want"])} for r in rows]
         cap = price_cap(max_)
         if cap:
             rows = [r for r in rows if r["v"].total <= cap]
@@ -705,7 +705,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
         in_set = [w for w in owned.unowned(db) if not set or w.get("set") == set]
         have, wants = grading_web.held(db, in_set, held)
-        marked = checklists.marker(db, have)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
             for r in db.all(
@@ -751,7 +750,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             cur_set=set,
             thumbs=thumbs,
             defaults=db.defaults(),
-            marked=marked,
+            marks={w["_id"]: checklists.WORDS.get(have.get(w["_id"], "")) for w in wants},
         )
 
     @app.post("/wants/sets/move")
@@ -762,7 +761,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
         anchor = urllib.parse.quote(f"set-{name.lower()}-row")
-        return RedirectResponse(f"/wants?view=table#{anchor}", status_code=303)
+        return RedirectResponse(f"/wants?{request.query_params}#{anchor}", status_code=303)
 
     @app.post("/wants/defaults")
     async def wants_defaults(request: Request):

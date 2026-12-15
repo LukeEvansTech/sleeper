@@ -176,6 +176,7 @@ def test_a_want_names_its_card_by_print_set_and_number():
     assert checklists.key({"set": "FIN", "who": "Cloud #0564 Chocobo Track"}) == ("FIN", "564")
     assert checklists.key({"set": "FIN", "who": "Chocobo FIN #551a"}) == ("FIN", "551a")
     assert checklists.key({"set": "FIN", "who": "Arcane Denial RFIN #J2 Promo"}) == ("RFIN", "j2")
+    assert checklists.key({"set": "FIN", "who": "Aerith PPRO #2025-3 Promo"}) == ("PPRO", "2025-3")
     assert checklists.key({"set": "DBS", "who": "Vegito"}) is None
     assert checklists.key({"set": "FIN", "who": "CLOUD #0564 Chocobo Track"}) == ("FIN", "564")
 

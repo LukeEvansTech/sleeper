@@ -24,8 +24,8 @@ from .db import DB
 from .export import print_set
 
 FILE = Path(__file__).with_name("checklists.json")
-# the collector number a want names: "FIN #0543", "#551a", "RFIN #J2"
-NUMBER = re.compile(r"#\s*0*([0-9]+[a-z]?|[a-z]\d+)\b", re.I)
+# the collector number a want names: "FIN #0543", "#551a", "RFIN #J2", "PPRO #2025-1"
+NUMBER = re.compile(r"#\s*0*([0-9]+(?:-\d+|[a-z])?|[a-z]\d+)\b", re.I)
 # a held copy's words on its card; "Raw" alone would read as the listing's own kind on Deals
 RAW, AWAY, SLAB = "Have raw", "In grading", "Have slab"
 WORDS = {"To submit": RAW, "In grading": AWAY, "Graded": SLAB}

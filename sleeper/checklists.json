@@ -1687,7 +1687,7 @@
         "set": "RFIN",
         "n": "J1",
         "name": "Force of Negation",
-        "img": ""
+        "img": "https://cards.scryfall.io/normal/front/b/c/bc5376cb-82f6-43c7-bf8b-43515791e082.jpg?1783906138"
       },
       {
         "set": "PSS5",
@@ -1699,7 +1699,7 @@
         "set": "RFIN",
         "n": "J2",
         "name": "Arcane Denial",
-        "img": ""
+        "img": "https://cards.scryfall.io/normal/front/8/a/8a5e5463-2451-48b7-a924-a81d2dd99671.jpg?1783906138"
       },
       {
         "set": "FIC",
@@ -1718,6 +1718,54 @@
         "n": "577",
         "name": "Y'shtola Rhul",
         "img": "https://cards.scryfall.io/normal/front/6/d/6d24956c-b123-4682-9f89-6821ae45fc00.jpg?1783906430"
+      }
+    ]
+  },
+  {
+    "franchise": "Final Fantasy",
+    "title": "Pro Tour, event and store promos",
+    "cards": [
+      {
+        "set": "PPRO",
+        "n": "2025-1",
+        "name": "Cloud, Midgar Mercenary",
+        "img": "https://cards.scryfall.io/normal/front/5/7/570ca3e8-1563-4cef-8559-776982a78838.jpg?1783906120"
+      },
+      {
+        "set": "PPRO",
+        "n": "2025-3",
+        "name": "Aerith Gainsborough",
+        "img": "https://cards.scryfall.io/normal/front/f/0/f020aa2f-cc1b-4bb4-bf05-4050ea935d66.jpg?1783906657"
+      },
+      {
+        "set": "PF25",
+        "n": "9",
+        "name": "Tifa Lockhart",
+        "img": "https://cards.scryfall.io/normal/front/6/9/6969ef4f-e27b-40fc-9558-c9281deae80c.jpg?1787484697"
+      },
+      {
+        "set": "PSPL",
+        "n": "4",
+        "name": "Cloud, Midgar Mercenary",
+        "img": "https://cards.scryfall.io/normal/front/3/2/32e03ed1-6d1e-4303-b67c-4a5a4f825e9c.jpg?1783908197"
+      },
+      {
+        "set": "PW25",
+        "n": "16",
+        "name": "Yuna, Grand Summoner",
+        "img": "https://cards.scryfall.io/normal/front/3/1/31572625-b4a8-4ac0-8f08-999d6a6636d7.jpg?1783904638"
+      },
+      {
+        "set": "PMEI",
+        "n": "2027-1",
+        "name": "Final Showdown",
+        "img": "https://cards.scryfall.io/normal/front/d/a/daa7842a-5c04-4a35-8df2-f88a6f305df0.jpg?1788503058"
+      },
+      {
+        "set": "WFIN",
+        "n": "1",
+        "name": "Sephiroth, One-Winged Angel Emblem",
+        "img": "https://cards.scryfall.io/normal/front/4/1/4129b132-ad42-4cdb-a2fd-0a5b69f203ac.jpg?1783906427"
       }
     ]
   },

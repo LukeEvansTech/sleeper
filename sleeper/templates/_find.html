@@ -51,6 +51,7 @@
     history.replaceState(history.state, "", keep(location.href));
     // the Table / Cards switch and the other filter links carry the query too
     document.querySelectorAll(".filter-links a").forEach((a) => { a.href = keep(a.href); });
+    document.querySelectorAll('form[action^="/wants/sets/move"]').forEach((f) => { f.setAttribute("action", keep(f.action).pathname + keep(f.action).search); });
   };
   box.addEventListener("input", apply);
   box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.value = ""; apply(); } });

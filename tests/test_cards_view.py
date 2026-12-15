@@ -160,7 +160,10 @@ def test_the_finish_is_the_caption_under_a_magic_tile():
         "title": "Cloud surge foil",
         "want": {"set": "FIN", "who": "Cloud"},
     }
-    assert cards.listing_tiles([row], lambda u, _w: u)[0]["caption"] == "Surge foil"
+    foil = '<span class="badge">Surge foil</span></span>'
+    assert cards.listing_tiles([row], lambda u, _w: u)[0]["caption"] == f'<span class="row">{foil}'
+    held = cards.listing_tiles([row | {"mark": "Have <raw"}], lambda u, _w: u)[0]["caption"]
+    assert held == f'<span class="row"><span class="badge ok">Have &lt;raw</span>{foil}'
 
 
 def test_wants_run_by_franchise_print_set_and_card_number_or_by_name():

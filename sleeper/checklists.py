@@ -19,14 +19,16 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from . import grading
+from .cards import pills
 from .db import DB
 from .export import print_set
 
 FILE = Path(__file__).with_name("checklists.json")
 # the collector number a want names: "FIN #0543", "#551a", "RFIN #J2"
 NUMBER = re.compile(r"#\s*0*([0-9]+[a-z]?|[a-z]\d+)\b", re.I)
-# a held copy's word on its card, as the Wants page shows it
-WORDS = {"To submit": "Raw", "In grading": "In grading", "Graded": "Graded"}
+# a held copy's words on its card; "Raw" alone would read as the listing's own kind on Deals
+RAW, AWAY, SLAB = "Have raw", "In grading", "Have slab"
+WORDS = {"To submit": RAW, "In grading": AWAY, "Graded": SLAB}
 
 
 @functools.cache
@@ -42,8 +44,8 @@ def key(w: dict) -> tuple[str, str] | None:
         return None
     # "RFIN #J2", which print_set misses; only a code the sub-sets use, not "CLOUD #564"
     code = re.search(r"\b([A-Z][A-Z0-9]{2,4})\s*#", who)
-    known = {c["set"].upper() for sub in load() for c in sub["cards"]}
-    use = code.group(1) if code and code.group(1) in known else print_set(w)
+    named = code and any(c["set"].upper() == code.group(1) for sub in load() for c in sub["cards"])
+    use = code.group(1) if code and named else print_set(w)
     return (use.upper(), m.group(1).lower())
 
 
@@ -80,7 +82,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
 
     ``wants`` is every want to show, owned ones included; ``held`` for each want the word of its copy
     furthest along, ``owned`` the ids in Owned; ``tile(w)`` the tile of a want. A tile's caption is
-    its mark: Raw, In grading or Graded; a card that is not a want is closed (shown faded)
+    its mark: Have raw, In grading or Have slab; a card that is not a want is closed (shown faded)
     unless ``copies`` (from ``loose``) marks a copy of it held."""
     copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
@@ -135,18 +137,40 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     ]
 
 
+def cut(subs: list, wants: list[dict], only: bool) -> tuple[list, list]:
+    """What ``view`` gave, as the page's two views draw it: (franchise, sub-sets of tiles) for the
+    cards, the marks as pills, and (franchise, how many wants, sub-sets of wants) for the table,
+    which lists ``wants`` alone. ``only`` keeps the tiles of those too: no gaps and no unlinked
+    copies. Cut after the sub-sets are counted, so "5 of 41 held" stays true of the sub-set."""
+    by_id = {f"want-{w['_id']}": w for w in wants}
+    tiles, groups = [], []
+    for name, parts in subs:
+        rows = [(title, [by_id[t["id"]] for t in ts if t["id"] in by_id]) for title, ts in parts]
+        if rows := [x for x in rows if x[1]]:
+            groups.append((name, sum(len(ws) for _, ws in rows), rows))
+        drawn = [
+            (
+                title,
+                [t | {"caption": pills(t["caption"])} for t in ts if not only or t["id"] in by_id],
+            )
+            for title, ts in parts
+        ]
+        if drawn := [x for x in drawn if x[1]]:
+            tiles.append((name, drawn))
+    return tiles, groups
+
+
 def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:
     word = WORDS.get(held.get(want_id, ""), "")
     if want_id in owned:  # "Raw x2" too
-        return furthest(
-            word, "Raw" if str(owned[want_id].get("grade")).lower().startswith("raw") else "Graded"
-        )
+        raw = str(owned[want_id].get("grade")).lower().startswith("raw")
+        return furthest(word, RAW if raw else SLAB)
     return word
 
 
 def furthest(*words: str) -> str:
-    """The mark furthest along of several: Graded, then In grading, then Raw."""
-    rank = ["", "Raw", "In grading", "Graded"]
+    """The mark furthest along of several: a slab, then in grading, then raw."""
+    rank = ["", RAW, AWAY, SLAB]
     return max(words, key=rank.index)
 
 

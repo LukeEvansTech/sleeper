@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import pages
 
 from . import cards as cardview
-from . import find, grading, photos
+from . import checklists, find, grading, photos
 from .db import DB
 from .grading import Refused
 from .groups import ordered_sets
@@ -110,6 +110,13 @@ def held(db: DB, wants: list, keep: str = "") -> tuple[dict[int, str], list]:
     ):
         if order.index(r["state"]) >= order.index(best.get(r["want_id"], grading.TO_SUBMIT)):
             best[r["want_id"]] = r["state"]
+    # a copy linked to no want counts for the wants that name its card, as the sub-sets count it
+    states = {grading.STATE_WORDS[x]: x for x in order}
+    if copies := checklists.loose(db):
+        for w in db.wants():
+            if word := copies.get(checklists.key(w) or ("", "")):
+                state = states[next(k for k, v in checklists.WORDS.items() if v == word)]
+                best[w["_id"]] = max(best.get(w["_id"], state), state, key=order.index)
     have = {k: grading.STATE_WORDS[v] for k, v in best.items()}
     if keep in HELD:
         wants = [w for w in wants if HELD[keep](have.get(w["_id"], ""))]
@@ -122,23 +129,6 @@ def keep(db: DB, rows: list[dict], key: str) -> list[dict]:
         return rows
     have = held(db, [])[0]
     return [r for r in rows if HELD[key](have.get(r["want_id"], ""))]
-
-
-def sections(groups: list, have: dict[int, str], key=lambda w: w["_id"]) -> list:
-    """The Wants page in three parts, the ones to chase first: (title, how many wants, the
-    (set, wants) groups) for the wants with nothing held, with a copy to submit, and with one in
-    grading or graded. A part with no want is left out."""
-    out = []
-    for title, kind in (
-        ("Nothing held", "none"),
-        ("To submit", "submit"),
-        ("In grading", "grading"),
-    ):
-        part = [(name, [w for w in ws if HELD[kind](have.get(key(w), ""))]) for name, ws in groups]
-        part = [(name, ws) for name, ws in part if ws]
-        if part:
-            out.append((title, sum(len(ws) for _, ws in part), part))
-    return out
 
 
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:

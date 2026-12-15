@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import json
 import math
 import re
@@ -310,6 +309,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def scored(rows: list[dict]) -> list[dict]:
         wants = {w["_id"]: w for w in db.wants()}
+        have, mine = grading_web.held(db, [])[0], db.owned()
         cmp, pop = sweep.context(db)
         sold_rows: list[dict] | None = None  # loaded only when a row has ended
         outs = {
@@ -324,6 +324,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             r = dict(r)
             r["outcome"] = outs.get(r["item_id"])
             r["want"] = w
+            r["mark"] = checklists.mark(w["_id"], have, mine)
             r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
             if r["outcome"] and r.get("auction"):
                 if sold_rows is None:
@@ -712,14 +713,16 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             )
         }
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
-        by_set: dict[str, list] = {}
-        for w in wants:
-            by_set.setdefault(w.get("set", ""), []).append(w)
-        # each set's wants that are on come first, then its paused ones
-        key = functools.partial(cards.want_order, by=sort)
-        groups = [(x, sorted(by_set[x], key=key)) for x in sets if x in by_set]
-        # the Cards view adds the owned wants: a sub-set shows what is held as well as wanted
-        mine = wants if held else [w for w in db.wants() if not set or w.get("set") == set]
+        # the sub-sets show what is held as well as wanted, so the owned wants are in, last
+        mine = [w for w in db.wants() if not set or w.get("set") == set]
+        still = {w["_id"] for w in in_set}
+        mine.sort(
+            key=lambda w: (
+                w["_id"] not in still,
+                sets.index(w.get("set", "")) if w.get("set", "") in sets else len(sets),
+                cards.want_order(w, by=sort),
+            )
+        )
         thumbs = photos.thumbs(mine, s.refs_dir)
 
         def tile(w: dict) -> dict:
@@ -733,25 +736,21 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "q": find.want(w),
             }
 
-        order = {w["_id"]: i for i, w in enumerate(w for _, ws in groups for w in ws)}
-        mine.sort(key=lambda w: order.get(w["_id"], len(order)))
-        everyone = grading_web.held(db, mine)[0]
-        # a My copies filter shows the wants it picked, with no gaps and no unlinked copies
-        ask = dict(request.query_params) | ({"only": "wanted"} if held else {})
-        copies = {} if held else checklists.loose(db)
-        tiles = checklists.view(mine, everyone, db.owned(), tile, ask, copies)
+        copies = checklists.loose(db)
+        subs = checklists.view(mine, have, db.owned(), tile, request.query_params, copies)
+        tiles, groups = checklists.cut(subs, wants, bool(held))
         return page(
             request,
             "wants.html",
             wants=wants,
-            groups=grading_web.sections(groups, have),
+            groups=groups,
             tiles=tiles,
             counts=counts,
             sets=sets,
             cur_set=set,
             thumbs=thumbs,
             defaults=db.defaults(),
-            have=have,
+            marks={w["_id"]: checklists.WORDS.get(have.get(w["_id"], "")) for w in wants},
         )
 
     @app.post("/wants/sets/move")
@@ -762,7 +761,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
         db.put(SET_ORDER, moved(sets, name, step))
         anchor = urllib.parse.quote(f"set-{name.lower()}-row")
-        return RedirectResponse(f"/wants?view=table#{anchor}", status_code=303)
+        return RedirectResponse(f"/wants?{request.query_params}#{anchor}", status_code=303)
 
     @app.post("/wants/defaults")
     async def wants_defaults(request: Request):

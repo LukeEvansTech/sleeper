@@ -82,8 +82,9 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
 
     ``wants`` is every want to show, owned ones included; ``held`` for each want the word of its copy
     furthest along, ``owned`` the ids in Owned; ``tile(w)`` the tile of a want. A tile's caption is
-    its mark: Have raw, In grading or Have slab; a card that is not a want is closed (shown faded)
-    unless ``copies`` (from ``loose``) marks a copy of it held."""
+    its mark: Have raw, In grading or Have slab. Faded (closed) are the cards not to look for: one
+    held as a slab, while the marks show, and one that is no want with no copy in ``copies`` (from
+    ``loose``)."""
     copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
     # a set picked: copies mark the cards of a sub-set its wants open, and open none themselves
@@ -92,8 +93,9 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     def want_tile(w: dict, also: str = "") -> dict:
         word = furthest(mark(w["_id"], held, owned), also)
         t = tile(w)
-        # an owned card is switched off, but it is held: only a paused want is faded
-        return t | {"caption": word if marks else "", "closed": t["closed"] and not word}
+        # a slab is done with, so it is faded like a paused want; a raw or graded-away copy is not
+        done = word == SLAB if marks else False
+        return t | {"caption": word if marks else "", "closed": done or t["closed"] and not word}
 
     by_key: dict[tuple[str, str], list[dict]] = {}
     for w in wants:
@@ -114,7 +116,10 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
                 t = want_tile(w, word)
                 tiles.append(t | {"pic": t["pic"] or c.get("img", "")})  # no art kept: Scryfall's
             if not ws and word:
-                tiles.append(missing(c) | {"closed": False, "caption": word if marks else ""})
+                tiles.append(
+                    missing(c)
+                    | {"closed": marks and word == SLAB, "caption": word if marks else ""}
+                )
             elif not ws and full:
                 tiles.append(missing(c))
         if ask.get("sort") == "name":

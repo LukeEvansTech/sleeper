@@ -243,8 +243,12 @@ def caution(w: dict, kind: str) -> str:
     return str(w.get("raw_caution") or "").strip() if kind == "raw" else ""
 
 
-def search_url(q: str, sold: bool = False) -> str:
-    p = {"_nkw": q, "_ipg": "240", "_sop": "15", "_stpos": US_ZIP}
+def search_url(q: str, sold: bool = False, newest: bool = False, under: float = 0) -> str:
+    """Every listing, cheapest first; ``newest`` asks for the newest alone, one page of them, and
+    ``under`` for those to buy now at that price or less."""
+    p = {"_nkw": q, "_ipg": "240", "_sop": "10" if newest else "15", "_stpos": US_ZIP}
+    if under:
+        p |= {"LH_BIN": "1", "_udhi": f"{under:g}"}
     if sold:
         p |= {"LH_Sold": "1", "LH_Complete": "1", "_sop": "13"}
     return "https://www.ebay.com/sch/i.html?" + urllib.parse.urlencode(p)
@@ -373,6 +377,13 @@ def ceiling(w: dict, kind: str, star: str, defaults: dict) -> float | None:
     if "any" in mx:
         return float(mx["any"])
     return float(defaults["psa_1star_max"]) if star == "1" else None
+
+
+def sold_date(text: str, today: str) -> str:
+    m = re.search(r"Sold\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
+    if not m:
+        return today
+    return dt.datetime.strptime(m.group(1), "%b %d, %Y").date().isoformat()
 
 
 LEFT = re.compile(r"\b((?:\d+[dhm] )*\d+[dhm]) left\b")

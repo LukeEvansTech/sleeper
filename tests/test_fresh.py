@@ -1,0 +1,252 @@
+"""The two alerts that do not wait: a PSA 10 under $50, and the first PSA 10 ever of a card."""
+
+import pytest
+from sleeper import config, fresh, match, summary, sweep, value
+from sleeper.db import DB
+from sleeper.ebay_api import BrowseAPI
+from test_web import ROW, FakeBrowser
+
+WANTS = [
+    {
+        "_id": 1,
+        "set": "FIN",
+        "who": "Aerith",
+        "match": "aerith",
+        "q": "aerith ancient psa 10",
+        "max": {"any": 30},
+    },
+    {
+        "_id": 2,
+        "set": "FIN",
+        "who": "Zenos",
+        "match": "zenos",
+        "q": 'zenos (mtg,"final fantasy") psa 10',
+    },
+]
+
+
+def slab(item, title, usd, more="Free delivery"):
+    return {**ROW, "id": item, "title": title, "price": f"${usd}", "text": f"{title} {more}"}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    s = config.load()
+    db = DB(s.common.db_path)
+    with db.tx() as c:
+        for w in WANTS:
+            spec = {k: v for k, v in w.items() if k != "_id"} | {"nostar": True}
+            c.execute(
+                "INSERT INTO wants (id, spec, created) VALUES (?, ?, '2026-01-01 00:00:00')",
+                (w["_id"], sweep.json.dumps(spec)),
+            )
+    db.put("baseline_done", True)
+    sent = []
+    monkeypatch.setattr(
+        sweep.notify, "send", lambda _urls, title, *a, **k: sent.append(title) or "sent"
+    )
+    return s, db, sent
+
+
+def run(db, s, *rows, **more):
+    sent = sweep.run(db, s, browser=lambda: FakeBrowser(list(rows)), **more)
+    assert sent
+    return sent
+
+
+@pytest.mark.parametrize(
+    "more,yes",
+    [
+        ({}, True),
+        ({"usd": 45.0, "ship": 5.0}, False),  # $50 with delivery
+        ({"star": "g9"}, False),
+        ({"kind": "raw"}, False),
+        ({"auction": 1}, False),  # a bid so far, not a price
+        ({"usd": 0.0}, False),
+    ],
+)
+def test_a_bargain_is_a_psa_10_to_buy_now_under_fifty(more, yes):
+    r = {"kind": "psa", "star": "-", "usd": 40.0, "ship": None, "auction": 0} | more
+    assert value.bargain(r) is yes
+
+
+def test_a_slab_under_fifty_alerts_over_its_ceiling_and_market_once(env):
+    s, db, sent = env
+    for i in range(3):  # recent sales near $20, so $45 is dear as well as over the $30 ceiling
+        db.run("INSERT INTO sold VALUES (?, 1, 'psa', '-', 20, date('now'), 't')", f"s{i}")
+    rows = [slab("1", "Aerith Ancient PSA 10", 45), slab("2", "Aerith Ancient PSA 10", 55)]
+    run(db, s, *rows)
+    assert [t.split(":")[0] for t in sent] == ["UNDER $50"]
+    run(db, s, *rows)
+    assert len(sent) == 1
+
+
+def test_the_first_psa_10_of_a_card_alerts_whatever_its_price(env):
+    s, db, sent = env
+    dear = slab("7", "Zenos MTG PSA 10", 900)
+    run(db, s)  # searched, and nothing there
+    run(db, s, dear)
+    assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10"]
+    run(db, s, dear, slab("8", "Zenos MTG PSA 10", 800))  # no longer the first
+    assert len(sent) == 1
+
+
+def test_first_slabs_listed_together_send_one_alert_for_the_cheapest(env):
+    s, db, sent = env
+    both = [slab("7", "Zenos MTG PSA 10", 900), slab("8", "Zenos MTG PSA 10", 800)]
+    run(db, s, *both)
+    run(db, s, *both)
+    assert len(sent) == 1 and sent[0].endswith("$800")
+    other = summary.gather(db, s)["new_other"]
+    assert {r["item_id"] for r in other} == {"7", "8"}  # no deal, so the mail still lists it
+
+
+def test_a_slab_told_at_51_is_told_again_under_fifty_but_not_for_each_cent(env):
+    s, db, sent = env
+    for usd in (51, 49, 48):
+        run(db, s, slab("7", "Zenos MTG PSA 10", usd))
+    assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10", "UNDER $50"]
+
+
+@pytest.mark.parametrize(
+    "read,ok",
+    [
+        ('{"grader": "PSA", "grade": "10", "lang": "", "sure": true}', True),
+        ('{"grader": "NONE", "grade": "", "lang": "", "sure": true}', False),  # a bare card
+        ('{"grader": "PSA", "grade": "10", "lang": "", "sure": true, "hold": true}', False),
+        ('{"failed": "2026-12-15T09:00:00"}', True),  # an outage must not stop alerts
+    ],
+)
+def test_a_first_psa_10_needs_a_label_with_nothing_wrong(env, read, ok):
+    s, db, _ = env
+    got = run(db, s, slab("7", "Zenos MTG PSA 10", 900), notify_on=False)
+    db.run("UPDATE listings SET slab = ?", read)
+    assert fresh.first(db, s, got) == ({"7"} if ok else set())
+    db.run("UPDATE listings SET art = ?", '{"verdict": "unwanted"}')
+    assert fresh.first(db, s, got) == set() and 2 in fresh.never(db)
+
+
+def test_a_new_wants_first_sweep_and_a_card_sold_before_are_not_firsts(env):
+    s, db, sent = env
+    db.run("UPDATE wants SET created = datetime('now') WHERE id = 2")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))  # already listed when first searched for
+    db.run("INSERT INTO sold VALUES ('s', 1, 'psa', '-', 300, '2026-01-01', 't')")
+    run(db, s, slab("9", "Aerith Ancient PSA 10", 400))
+    assert not sent
+
+
+def test_a_first_psa_10_whose_alert_failed_is_told_next_time(env, monkeypatch):
+    s, db, _ = env
+    run(db, s)
+    said = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: said.append(a[1]) or "failed")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))
+    assert len(said) == 2
+
+
+class Newest:
+    """eBay's answer to the newest-first searches: the same rows to the first, none to the rest."""
+
+    def __init__(self, *rows):
+        self.rows, self.urls = list(rows), []
+
+    def search(self, url):
+        self.urls.append(url)
+        return self.rows if len(self.urls) == 1 else None
+
+
+def look(env, *rows, tried=None, free=True):
+    s, db, _ = env
+    started = []
+    tried = fresh.Counter() if tried is None else tried
+
+    def start(trigger, ids):
+        started.append((trigger, ids))
+        return free
+
+    fresh.look(db, s, start, tried, Newest(*rows))
+    return started, tried
+
+
+def test_a_look_sweeps_only_the_wants_of_new_slabs_worth_an_alert(env):
+    s, db, _ = env
+    run(db, s, slab("1", "Aerith Ancient PSA 10", 200))  # Aerith is seen; Zenos never was
+    started, tried = look(
+        env,
+        slab("1", "Aerith Ancient PSA 10", 200),  # known
+        slab("2", "Aerith Ancient PSA 10", 80),  # not cheap, not the first
+        slab("3", "Aerith PSA 10", 20),  # a search word is missing
+        slab("4", "Zenos Final Fantasy PSA 10", 700),  # the first one ever
+    )
+    assert started == [(fresh.TRIGGER, [2])] and dict(tried) == {"4 700": 1}
+    for goes in (1, 1, 0):  # a search may fail: three goes in all
+        assert len(look(env, slab("4", "Zenos Final Fantasy PSA 10", 700), tried=tried)[0]) == goes
+    # a known listing that drops under $50 is news; a price it had already is not
+    assert look(env, slab("1", "Aerith Ancient PSA 10", 49))[0] == [(fresh.TRIGGER, [1])]
+    db.run("UPDATE listings SET usd = 49 WHERE item_id = '1'")
+    assert not look(env, slab("1", "Aerith Ancient PSA 10", 49))[0]
+
+
+def test_the_photo_of_a_first_psa_10_over_its_ceiling_is_checked(env, monkeypatch):
+    s, db, sent = env
+    asked = []
+    monkeypatch.setattr(
+        sweep.photos,
+        "check",
+        lambda _w, item, *_a: asked.append(item) or {"verdict": "differs", "score": 1},
+    )
+    run(db, s, slab("7", "Aerith Ancient PSA 10", 900))
+    assert "7" in asked and not sent  # another print: no first PSA 10
+
+
+def test_an_old_row_without_a_run_counts_as_seen_before(env):
+    s, db, sent = env
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900), notify_on=False)
+    db.run("UPDATE listings SET first_run = NULL")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900), slab("8", "Zenos MTG PSA 10", 800))
+    assert not sent
+
+
+def test_a_split_prints_sale_counts_only_in_its_own_star_bucket(env):
+    _, db, _ = env
+    one, two = db.wants()
+    db.run("INSERT INTO sold VALUES ('s', 1, 'psa', '1', 300, '2026-01-01', 't')")
+    assert not fresh.unsold(db)(one, "2") and fresh.unsold(db)(two, "2")
+    db.run("UPDATE wants SET spec = json_set(spec, '$.family', 1) WHERE id = 2")
+    two = db.want(2)
+    assert fresh.unsold(db)(two, "2") and not fresh.unsold(db)(two, "1")
+
+
+def test_a_look_sweeps_a_few_wants_and_leaves_the_rest_for_the_next(env, monkeypatch):
+    monkeypatch.setattr(fresh, "WANTS", 1)
+    rows = [slab("2", "Aerith Ancient PSA 10", 20), slab("4", "Zenos MTG PSA 10", 700)]
+    started, tried = look(env, *rows)
+    assert started == [(fresh.TRIGGER, [1])]
+    tried.update(["2 20"] * 2)  # swept in vain three times: the other one's turn
+    assert look(env, *rows, tried=tried)[0] == [(fresh.TRIGGER, [2])]
+
+
+def test_a_look_refused_by_a_running_sweep_tries_the_slab_again(env):
+    assert not look(env, slab("2", "Aerith Ancient PSA 10", 20), free=False)[1]
+
+
+def test_a_look_is_skipped_when_the_calls_left_are_for_the_next_sweep(env, monkeypatch):
+    monkeypatch.setattr(fresh.quota, "short", lambda *_a: "Not started")
+    assert not look(env, slab("2", "Aerith Ancient PSA 10", 20))[0]
+
+
+def test_the_newest_search_asks_for_one_page_newest_first():
+    asked = []
+
+    class Api(BrowseAPI):
+        def _get(self, path, params, zip_code=""):
+            asked.append(params)
+            return {"itemSummaries": [{}], "total": 9000}
+
+    Api("i", "s").search(match.search_url("psa 10 pokemon", newest=True))
+    assert len(asked) == 1 and asked[0]["sort"] == "newlyListed"
+    assert asked[0]["filter"] == "deliveryCountry:US,buyingOptions:{FIXED_PRICE|AUCTION}"
+    Api("i", "s").search(match.search_url("psa 10 pokemon", newest=True, under=50))
+    assert asked[1]["filter"].endswith("{FIXED_PRICE},price:[..50],priceCurrency:USD")

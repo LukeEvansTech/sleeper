@@ -79,7 +79,12 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         "SELECT * FROM listings WHERE first_run > ? AND first_run <= ?", after, last_run
     ):
         w = wants.get(row["want_id"])
-        if not w or row["item_id"] in blocked or (row["item_id"], row["kind"]) in alerted:
+        if (
+            not w
+            or row["item_id"] in blocked
+            or row["deal"]
+            and (row["item_id"], row["kind"]) in alerted
+        ):
             continue
         r = dict(row)
         if (json.loads(r["art"]) if r["art"] else {}).get("verdict") == "differs":

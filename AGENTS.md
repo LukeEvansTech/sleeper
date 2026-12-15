@@ -42,6 +42,14 @@ holds what the code does not say.
   `kind` `psa` and carries its grade in its star bucket (`g9`, `g8.5`, `g9s2` with two stars, from the title), so its
   ceiling (`max.g9`, else `max.any`), sold comps and trend never mix with the PSA 10s. The label
   read drops one whose label is below the grade its title claims. Name it with `match.label`.
+- **Two alerts do not wait for a deal** (owner's decision, 2026-12-15, `fresh.py`): a PSA 10 to buy
+  now under $50 with delivery, whatever its ceiling and recent sales, and the first PSA 10 ever seen
+  of a card (not in the first day of a want, when a sweep finds what was there already). Each is
+  sent on its own. Between sweeps a look at eBay's newest PSA 10s runs five times an hour and sweeps
+  only the wants it finds one for; it stops when the calls left are needed for the next full sweep.
+- **`"foil": true` is not for a print that exists only in foil.** PSA labels a Chocobo Track foil
+  "CHOCOBO BUNDLE" and never says foil, so the check would drop the real card. Surge foil labels
+  say so.
 - **A listing's photo is kept once** (owner's decision, 2026-12-13): each sweep downloads the photos
   of live listings that have none, for at most a minute a sweep, into `img/`, and pages and the phone load
   `/img/<name>`. A listing with none kept yet loads eBay's; the enlarged view always does. One that

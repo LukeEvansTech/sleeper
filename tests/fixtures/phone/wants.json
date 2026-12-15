@@ -74,7 +74,7 @@
               "name": "Brassle the Tin Heron",
               "image": "",
               "mark": "Have slab",
-              "faded": false,
+              "faded": true,
               "href": null
             }
           ]

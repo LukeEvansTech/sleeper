@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import health, match, outcomes, photos, pictures, slab, tcgplayer, value
+from . import fresh, health, match, outcomes, photos, pictures, slab, tcgplayer, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -38,13 +38,6 @@ class Source(Protocol):
 log = logging.getLogger(__name__)
 ITEM_PAGES_PER_RUN = 25
 SOURCE = "eBay"  # the one source a sweep reads, as the run ledger names it
-
-
-def _sold_date(text: str, today: str) -> str:
-    m = re.search(r"Sold\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
-    if not m:
-        return today
-    return dt.datetime.strptime(m.group(1), "%b %d, %Y").date().isoformat()
 
 
 def collect(
@@ -88,7 +81,7 @@ def collect(
                     "kind": kind,
                     "star": match.bucket(w, kind, r["title"]),
                     "usd": match.money(r["price"]),
-                    "date": _sold_date(r["text"], today),
+                    "date": match.sold_date(r["text"], today),
                     "title": r["title"][:200],
                 }
             )
@@ -125,9 +118,9 @@ def collect(
                     "obo": int("or Best Offer" in r["text"]),
                     **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
                     "cap": cap,
-                    "deal": int(cap is not None and usd + (ship or 0) <= cap),
                 }
             )
+            found[-1]["deal"] = value.wanted(found[-1])
     found += tcgplayer.collect(w, blocked, defaults, cache, ok, failed)
     return found, sold, ok, failed
 
@@ -249,10 +242,11 @@ def retire_unsearched(db: DB, w: dict) -> None:
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
     """Score each live deal's photo against the official art, once per listing."""
     rows = db.all(
-        "SELECT item_id, kind, want_id, img, art, star, usd, ship, title FROM listings "
-        "WHERE active = 1 AND deal = 1 "
-        "AND last_run = ?",
+        "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
+        "WHERE active = 1 AND last_run = ? "
+        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?)))",
         run_id,
+        json.dumps([r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x]),
     )
     pages = ITEM_PAGES_PER_RUN
     everyone = {x["_id"]: x for x in db.wants(enabled_only=True)}  # siblings outside this sweep too
@@ -615,12 +609,11 @@ def move_to_sibling(
             continue
         got["refs"] = cache_key(s, sib, wants)  # the key photo_check compares next sweep
         cap = match.ceiling(sib, r["kind"], r["star"], db.defaults())
-        deal = int(cap is not None and r["usd"] + (r["ship"] or 0) <= cap)
         db.run(
             "UPDATE listings SET want_id = ?, cap = ?, deal = ?, art = ? WHERE item_id = ? AND kind = ?",
             sib["_id"],
             cap,
-            deal,
+            value.wanted({**dict(r), "cap": cap}),
             json.dumps(got),
             r["item_id"],
             r["kind"],
@@ -671,34 +664,41 @@ def verdict_for(db: DB, s: Settings, listing: dict, w: dict, cmp: dict, pop: lis
 
 
 def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int, str]:
-    """Alert deals not alerted before (or now 10% cheaper than when alerted). Returns (count, status)."""
+    """Alert each deal, and each first PSA 10 of a card, once (and again 10% cheaper): (count, status)."""
+    first = fresh.first(db, s, run_id)
     rows = [
         dict(r)
         for r in db.all(
             """SELECT l.*, a.usd AS alerted_usd FROM listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
-               WHERE l.active = 1 AND l.deal = 1 AND l.last_run = ?
-                 AND (a.item_id IS NULL OR l.usd + coalesce(l.ship, 0) <= a.usd * 0.9)""",
+               WHERE l.active = 1 AND l.last_run = ?
+                 AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))
+                 AND (a.item_id IS NULL OR l.usd + coalesce(l.ship, 0) <= a.usd * 0.9
+                      OR (l.deal = 1 AND a.usd >= 50 AND l.usd + coalesce(l.ship, 0) < 50
+                          AND l.kind = 'psa' AND l.star NOT LIKE 'g%' AND NOT l.auction))""",
             run_id,
+            json.dumps(sorted(first)),
         )
     ]
-    fresh = [
+    news = [
         r for r in rows if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs"
     ]
-    if not fresh:
+    if not news:
         return 0, "nothing new"
     cmp, pop = context(db)
     scored = []
-    for r in fresh:
+    for r in news:
         w = wants.get(r["want_id"])
         if not w:
             continue
-        scored.append((r, verdict_for(db, s, r, w, cmp, pop)))
+        v = verdict_for(db, s, r, w, cmp, pop)  # with a why: an alert of its own, before the rest
+        r["why"] = "under $50" if v.bargain else "first PSA 10" if r["item_id"] in first else ""
+        scored.append((r, v))
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
-    scored.sort(key=lambda x: (order.get(x[1].rating, 5), x[1].total))
-    results = []
-    sent = 0
-    for r, v in scored[: s.alert_individual]:
+    scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].rating, 5), x[1].total))
+    alone = max(s.alert_individual, sum(bool(r["why"]) for r, _ in scored))
+    results, sent = [], 0
+    for r, v in scored[:alone]:
         art = json.loads(r["art"]) if r["art"] else {}
         tag = {"match": "art ✓", "unclear": "art ?"}.get(art.get("verdict", ""), "")
         drop = " (price drop)" if r["alerted_usd"] else ""
@@ -711,7 +711,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
         ]
         title, body, button = notify.compose(
-            v.rating.upper(), f"{v.headline}{drop}", [x for x in facts if x], "deal"
+            (r["why"] or v.rating).upper(), f"{v.headline}{drop}", [x for x in facts if x], "deal"
         )
         # A price drop replaces the phone's earlier alert about the same listing.
         key = f"{r['item_id']}/{r['kind']}"
@@ -720,7 +720,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         if res == "sent":
             sent += 1
             _mark(db, r, run_id)
-    rest = scored[s.alert_individual :]
+    rest = scored[alone:]
     if rest:
         # one deal a line, not compose's one line of facts: up to 15 of them are read as a list
         lines = "\n".join(f"{v.rating}: {v.headline}" for _, v in rest[:15])
@@ -731,8 +731,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             sent += len(rest)
             for r, _ in rest:
                 _mark(db, r, run_id)
-    status = ", ".join(sorted(set(results)))
-    return sent, status
+    return sent, ", ".join(sorted(set(results)))
 
 
 def _tell(db: DB, s: Settings, words: tuple[str, str, str], path: str, opens: str, **more) -> str:
@@ -930,8 +929,9 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             for w in wants:
                 retire_unsearched(db, w)
             health.prune(db, run_id)
-            got = outcomes.check(db, b)  # sales join the comps before this sweep rates anything
-            say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
+            if trigger != fresh.TRIGGER:  # up to 200 calls, too many for a look at one new slab
+                got = outcomes.check(db, b)  # sales join the comps before this sweep rates anything
+                say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
             demoted = rate(db, s, run_id, by_id)
             say(f"price check: {demoted} under the ceiling but not below recent sales")
             say("photo check")

@@ -16,6 +16,7 @@ from fieldkit import api, chart, scheduler
 
 from . import (
     cards,
+    checklists,
     find,
     grading,
     grading_web,
@@ -503,8 +504,56 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
                 for k, v in ((x, by_set[x]) for x in order if x in by_set)
             ],
+            "subsets": subsets([x["id"] for x in listed]),
         }
         return views_json(listed) | out
+
+    def subsets(listed: list[int]) -> list[dict]:
+        """The Wants page's Cards view: each franchise's sub-sets whole and marked, owned wants
+        too, a want in none under its print set; ids in the order of ``listed``."""
+        mine = db.wants()
+        thumbs = photos.thumbs(mine, s.refs_dir)
+        place = {x: i for i, x in enumerate(listed)}
+        mine.sort(key=lambda w: (place.get(w["_id"], len(place)), cards.want_order(w)))
+
+        def tile(w: dict) -> dict:
+            pic = thumbs.get(w["_id"])
+            return {
+                "id": w["_id"],
+                "name": w.get("who") or w.get("q", ""),
+                "pic": f"/small/{pic['name']}" if pic else "",
+                "closed": not w.get("_enabled"),
+                "franchise": cards.of(w),
+            }
+
+        view = checklists.view(
+            mine, grading_web.held(db, mine)[0], db.owned(), tile, {}, checklists.loose(db)
+        )
+        return [
+            {
+                "franchise": fr,
+                "sets": [
+                    {
+                        "title": title,
+                        "cards": [
+                            {
+                                # null for a card that is not a want: it opens its Scryfall page
+                                "id": t["id"] if isinstance(t["id"], int) else None,
+                                "name": t["name"],
+                                "image": t["pic"],
+                                # Raw, In grading or Graded: my copy furthest along; empty for none
+                                "mark": t["caption"],
+                                "faded": t["closed"],
+                                "href": t.get("href"),
+                            }
+                            for t in tiles
+                        ],
+                    }
+                    for title, tiles in subs
+                ],
+            }
+            for fr, subs in view
+        ]
 
     @app.get("/api/v1/owned")
     def owned_cards(q: str = "") -> dict:

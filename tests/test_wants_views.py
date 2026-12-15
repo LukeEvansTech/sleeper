@@ -205,3 +205,40 @@ def test_the_edit_form_carries_a_grade_buckets_ceiling_in_the_advanced_box(clien
     page = client.get("/wants/4").text
     assert "g9" in page and "Duncan Idaho" in page  # saved back through the box, not dropped
     assert "g9" not in client.get("/wants/1").text
+
+
+def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, monkeypatch):
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE])
+    db = DB(config.load().common.db_path)
+    client.post(
+        "/api/import", json={"wants": [{"set": "FIN", "who": "Aerith FIN #0519 Surge", "q": "a"}]}
+    )
+    db.run("INSERT INTO owned (want_id, grade) VALUES (4, 'PSA 10')")
+    got = client.get("/api/v1/wants").json()
+    assert 4 not in {w["id"] for x in got["sets"] for w in x["wants"]}  # owned: not on the list
+    ff = next(f for f in got["subsets"] if f["franchise"] == "Final Fantasy")
+    head = ff["sets"][0]
+    assert head["title"] == "FIN Surge foils · 1 of 3 held"
+    assert [(c["id"], c["mark"], c["faded"]) for c in head["cards"]] == [
+        (4, "Graded", False),
+        (None, "", True),
+        (None, "", True),
+    ]
+    assert head["cards"][1]["href"] == "https://scryfall.com/card/fin/520"
+    assert head["cards"][1]["image"] == "https://img.example/520.jpg"
+    dbs = next(f for f in got["subsets"] if f["franchise"] != "Final Fantasy")
+    assert [c["image"] for x in dbs["sets"] for c in x["cards"]][0] == "/small/a.jpg"
+    assert client.get("/api/v1/wants?q=nomatch").json()["subsets"] == []
+    # a search keeps the cards it names, the owned one too, and the count stays whole
+    found = client.get("/api/v1/wants?q=cloud").json()["subsets"][0]["sets"][0]
+    assert found["title"] == head["title"] and [c["name"] for c in found["cards"]] == [
+        "Cloud FIN #520"
+    ]
+    aerith = client.get("/api/v1/wants?q=aerith").json()["subsets"][0]["sets"][0]
+    assert aerith["cards"][0]["id"] == 4
+    client.post(
+        "/api/import", json={"wants": [{"set": "PKM", "who": "Cloud FIN #520 Surge", "q": "c"}]}
+    )
+    groups = client.get("/api/v1/wants").json()["subsets"]
+    # the Pokémon want sits in FIN's sub-set: no empty heading
+    assert all(f["sets"] for f in groups)

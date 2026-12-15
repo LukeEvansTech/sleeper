@@ -43,5 +43,43 @@
         }
       ]
     }
+  ],
+  "subsets": [
+    {
+      "franchise": "Final Fantasy",
+      "sets": [
+        {
+          "title": "FIN",
+          "cards": [
+            {
+              "id": 1,
+              "name": "Quillfern Lantern Moth",
+              "image": "",
+              "mark": "",
+              "faded": false,
+              "href": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "franchise": "Other",
+      "sets": [
+        {
+          "title": "ZZX",
+          "cards": [
+            {
+              "id": 2,
+              "name": "Brassle the Tin Heron",
+              "image": "",
+              "mark": "Graded",
+              "faded": false,
+              "href": null
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

@@ -196,3 +196,36 @@ def test_a_sweep_ebay_cut_off_is_not_a_success(env):
     row = db.one("SELECT status FROM runs WHERE id = ?", run_id)
     assert row["status"] == "failed"
     assert runs.coverage(db, run_id) == ["eBay: FAILED (eBay's daily limit is reached)"]
+
+
+def test_a_run_of_failed_sweeps_sends_one_quiet_alert(env, monkeypatch):
+    s, db = env
+    told, answer = [], ["sent"]
+
+    def send(*a, **_k):
+        if a[1].startswith("Problem"):
+            told.append((a[1], a[2], a[5]))
+        return answer[0]
+
+    class Spent(Browser):
+        why = "eBay's daily limit is reached"
+
+    def refused(**k):
+        sweep.run(db, s, browser=lambda: Spent(lambda _n: None), **k)
+
+    monkeypatch.setattr(sweep.notify, "send", send)
+    refused(notify_on=False)  # neither a sweep told to be quiet nor one of a single want
+    refused(want_ids=[w["_id"] for w in db.wants()])
+    assert not told
+    answer[0] = "failed: a channel refused the message"
+    refused()
+    answer[0] = "sent"
+    refused()  # the alert that did not leave is tried again
+    refused()
+    words = (
+        "Reason: eBay's daily limit is reached. No more alerts about this until a sweep has worked."
+    )
+    assert told == [("Problem: the sweep failed", words, sweep.notify.QUIET)] * 2
+    sweep_with(db, s, lambda _n: [ROW], notify_on=False)  # it worked, told to be quiet or not
+    refused()
+    assert len(told) == 3

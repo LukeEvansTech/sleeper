@@ -46,11 +46,41 @@ def rarity(w: dict, star: str = "") -> str:
 
 
 # How the listings page can group its cards: the label on the chip, and each row's group title.
-SECTIONS = ("Slabs", "Raw")  # the page of one card: its graded copies, then its raw ones
+SECTIONS = ("Raw", "Slabs")  # the page of one card: its raw copies, then its graded ones
+
+# A Magic card's foil treatment as its want names it, most specific first; "foil" alone last.
+FINISHES = (
+    ("surge", "Surge foil"),
+    ("neon ink", "Neon Ink foil"),
+    ("chocobo track", "Chocobo Track foil"),
+    ("halo", "Halo foil"),
+    ("galaxy", "Galaxy foil"),
+    ("textured", "Textured foil"),
+    ("etched", "Etched foil"),
+    ("fracture", "Fracture foil"),
+    ("raised", "Raised foil"),
+    ("double rainbow", "Double Rainbow foil"),
+    ("confetti", "Confetti foil"),
+)
 
 
 def section(r: dict) -> str:
-    return SECTIONS[r["kind"] == "raw"]
+    return SECTIONS[r["kind"] != "raw"]
+
+
+def finish(w: dict) -> str:
+    """The foil treatment of the card a want names ("Surge foil"), from its title or its foil
+    key; empty for a plain card or one whose title does not say. A treatment word counts after
+    the collector number or before "foil", so a card's own name ("Lt. Surge's Raichu") does not."""
+    who = str(w.get("who") or "").lower()
+    if re.search(r"\b(non|not|no)\W*foil", who):
+        return ""
+    tail = who.rsplit("#", 1)[1] if "#" in who else ""
+    for key, label in FINISHES:
+        word = rf"\b{key}\b"
+        if re.search(word, tail) or re.search(word + r"\W*foil", who):
+            return label
+    return "Foil" if w.get("foil") is True or re.search(r"\bfoil\b", who) else ""
 
 
 GROUPS: dict[str, tuple[str, Callable[[dict], str]]] = {

@@ -71,10 +71,8 @@ def test_new_view_and_json_api(env, monkeypatch):
     assert every["show"] == "deals" and every["sort"] == "deal" and every["new_hours"] == 24
     assert every["sections"] == [] and {d["section"] for d in every["deals"]} <= {"Slabs", "Raw"}
     one = client.get(f"/api/v1/deals?want={db.wants()[0]['_id']}&show=all").json()
-    assert one["sort"] == "price" and one["sections"] == [
-        "Slabs",
-        "Raw",
-    ]  # one card: cheapest first
+    assert one["sort"] == "price" and one["sections"] == ["Raw", "Slabs"]  # cheapest first
+    assert one["finish"] == "" and every["finish"] == ""
     assert "Slabs" in client.get(f"/?want={db.wants()[0]['_id']}&show=all").text
     ids = {d["item_id"]: d for d in every["deals"]}
     assert ids["111"]["new"] is True and ids["333"]["new"] is False
@@ -134,9 +132,31 @@ def test_a_sent_alert_is_in_the_notification_history(env, monkeypatch):
     assert got.json()["items"][0]["title"] == "A deal"
 
 
-def test_one_cards_listings_sit_under_slabs_then_raw():
+def test_one_cards_listings_sit_under_raw_then_slabs():
     from sleeper import groups
 
     rows = [{"kind": "raw", "n": 1}, {"kind": "psa", "n": 2}, {"kind": "raw", "n": 3}]
     got = groups.grouped(rows, "kind", lambda r: r["n"])
-    assert [(t, [r["n"] for r in g]) for t, g in got] == [("Slabs", [2]), ("Raw", [1, 3])]
+    assert [(t, [r["n"] for r in g]) for t, g in got] == [("Raw", [1, 3]), ("Slabs", [2])]
+
+
+@pytest.mark.parametrize(
+    "who,foil,want",
+    [
+        ("Cloud FIN #551 Surge", None, "Surge foil"),
+        ("Tifa PF25 #9 Promo, Foil", None, "Foil"),
+        ("Aerith FIN #300", True, "Foil"),
+        ("Sephiroth FIN #9 Neon Ink", None, "Neon Ink foil"),
+        ("Yuna Halo Foil", None, "Halo foil"),
+        ("Vivi FIN #44 Non-foil", True, ""),
+        ("Vegito", None, ""),
+        ("Wretched Banquet FIN #120", None, ""),
+        ("Lt. Surge's Raichu 58/217", None, ""),
+        ("Vivi FIN #44 Not Foil", True, ""),
+        ("Vivi FIN #44 Non - Foil", None, ""),
+    ],
+)
+def test_a_cards_finish_comes_from_its_title_or_foil_key(who, foil, want):
+    from sleeper import groups
+
+    assert groups.finish({"who": who} | ({"foil": foil} if foil else {})) == want

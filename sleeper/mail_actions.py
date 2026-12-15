@@ -1,13 +1,14 @@
-"""What a deal in the summary mail can do from the mail itself: Block, the deal page's own button.
+"""Where the summary mail leads: the route of its "Open in Sleeper" button, and, until 2027-01-15,
+the Block link that mails sent before 2026-12-15 carry. Nothing new is sent with one.
 
 One press of the signed link blocks the listing through the page's own function and lands on the
-shared page that says so, with Undo. Marking a card owned asks for a grade, so it stays on the page.
+shared page that says so, with Undo.
 """
 
 from typing import Any, Callable
 
 from fastapi import HTTPException
-from fieldkit import pages
+from fieldkit import mail, pages
 
 from .db import DB
 
@@ -15,12 +16,9 @@ PATH = "/mail/block"
 
 
 def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], None]) -> None:
-    """Add the link's route and give the mail template ``mail_choices(r)``, a deal's links."""
-
-    def choices(r: dict) -> list[tuple[str, str, str]]:
-        return [
-            ("Block", pages.mail_link(db, common, PATH, item=r["item_id"], kind=r["kind"]), "bad")
-        ]
+    """Add the button's route and the old link's, and give the mail template ``open_link``."""
+    mail.open_page(app, tpl)
+    tpl.env.globals["open_link"] = mail.open_link(common, "/", "deals")  # as an alert's open=
 
     def told(fields: dict[str, str]) -> tuple[str, str, str]:
         item, kind = fields.get("item", ""), fields.get("kind", "")
@@ -68,5 +66,4 @@ def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], N
                 )
         return "Put back", f"{title} is listed again.", back
 
-    tpl.env.globals["mail_choices"] = choices
     pages.mail_action(app, tpl, db=db, path=PATH, act=act, undo=undo)

@@ -15,7 +15,7 @@
   'already ended' if not r.active else '',
 ] | select | join(' · ') %}
 {% set verdict = r.v.rating ~ ((' · ' ~ ((r.v.market * 100) | round | int) ~ '% of market') if r.v.market else '') %}
-{{ m.item(d, r.want.who, link('/deal/' ~ r.item_id ~ '/' ~ r.kind), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted'), choices=mail_choices(r) if r.active else []) }}
+{{ m.item(d, r.want.who, link('/deal/' ~ r.item_id ~ '/' ~ r.kind), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted')) }}
 {%- endmacro %}
 {% macro group(title, rows) -%}
 {% if rows %}
@@ -26,14 +26,13 @@
 {%- endmacro %}
 {% set heading = (g.new_count ~ ' new deal' ~ ('s' if g.new_count != 1 else '')) if g.new_count else 'No new deals' %}
 {% set live = g.live ~ ' deal' ~ ('s' if g.live != 1 else '') ~ ' live: ' ~ g.live_graded ~ ' graded, ' ~ g.live_raw ~ ' raw.' %}
-{% call m.frame(d, title, heading, live, g.now | day, img({'img': 'icon'})) %}
+{% call m.frame(d, title, heading, live, g.now | day, img({'img': 'icon'}), open=open_link) %}
   {% if g.runs == 0 %}{{ m.note(d, 'No sweeps ran since the last summary.', 'bad') }}
   {% elif g.bad_runs %}{{ m.note(d, g.bad_runs ~ ' of ' ~ g.runs ~ ' sweeps had a problem: see Runs.', 'bad') }}{{ m.row(d, 'Open Runs', link('/runs')) }}{% endif %}
   {{ group('Auctions ending in the next 24 hours', g.ending) }}
   {{ group('New graded deals', g.new_graded) }}
   {{ group('New raw deals', g.new_raw) }}
   {{ group('Other new listings on your wants (not deals)', g.new_other) }}
-  {{ m.row(d, 'Open all deals', link('/')) }}
   {% set cover = [] %}
   {% if g.runs and not g.bad_runs %}{% set cover = cover + [g.runs ~ ' sweep' ~ ('s' if g.runs != 1 else '') ~ ' ran.'] %}{% endif %}
   {% if g.failed_searches %}{% set cover = cover + [g.failed_searches ~ ' of ' ~ "{:,}".format(g.searches) ~ ' searches failed; each is tried again next sweep.'] %}{% endif %}

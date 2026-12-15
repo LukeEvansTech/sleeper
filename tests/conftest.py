@@ -1,7 +1,19 @@
-"""No test reaches the network: a fetch of official art fails as if offline, unless a test fakes it."""
+"""No test reaches the network: a fetch of official art fails as if offline, unless a test fakes it.
+Nor does one use the channels, keys or settings of the shell it was started in: a faked failure
+sends an alert, and unless the test replaces the sender a real channel would get it."""
+
+import os
 
 import pytest
 from sleeper import photos, pictures
+
+OURS = ("SLEEPER_", "EBAY_", "APPRISE_", "APNS_", "APP_VERSION")
+
+
+@pytest.fixture(autouse=True)
+def _clean_environment(monkeypatch):
+    for name in [n for n in os.environ if n.startswith(OURS)]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)

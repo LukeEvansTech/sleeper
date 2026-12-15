@@ -6,6 +6,7 @@ import smtplib
 
 import pytest
 from fastapi.testclient import TestClient
+from fieldkit import pages
 from sleeper import config, summary, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -256,14 +257,26 @@ def test_new_listings_over_the_ceiling_are_listed_too(env):
     assert "not deals" in msg.get_body(("plain",)).get_content()
 
 
-def test_a_deal_in_the_mail_is_blocked_by_one_press_and_undo_puts_it_back(env):
+def test_the_mail_has_one_button_that_opens_deals_and_records_nothing(env):
     s, db, client = env
     baseline(db, s, [row("1", 700)])
     sweep_with(db, s, [row("1", 700), row("2", 650)])
-    mail = client.get("/summary/next").text
-    link = re.search(r'href="https://sleeper\.example(/mail/block\?[^"]*item=2[^"]*)"', mail)
-    assert link and ">Block<" in mail
-    path = html.unescape(link.group(1))
+    page = client.get("/summary/next").text
+    assert page.count("Open in Sleeper") == 1 and "/mail/" not in page and "Open deal" in page
+    path = html.unescape(re.search(r'href="https://sleeper\.example(/open\?[^"]*)"', page).group(1))
+    phone = client.get(path, headers={"User-Agent": "iPhone"}, follow_redirects=False)
+    assert phone.headers["location"] == "sleeper://open?path=deals"
+    desk = client.get(path, headers={"User-Agent": "Macintosh"}, follow_redirects=False)
+    assert desk.headers["location"] == "/" and not db.blocked()
+    assert client.get("/open?to=//evil.example&phone=deals").status_code == 400
+
+
+def test_a_block_link_in_a_mail_already_sent_still_works_and_undo_puts_it_back(env):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    sweep_with(db, s, [row("1", 700), row("2", 650)])
+    link = pages.mail_link(db, s.common, "/mail/block", item="2", kind="psa")
+    path = link.removeprefix("https://sleeper.example")
     person = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "sec-fetch-user": "?1"}
     person["sec-fetch-site"] = "none"
 

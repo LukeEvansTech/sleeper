@@ -971,17 +971,18 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         if all_failed:
             runs.source(db, run_id, SOURCE, error=why, seconds=time.monotonic() - began)
         else:
-            runs.source(
-                db,
-                run_id,
-                SOURCE,
-                count=len(uniq),
-                seconds=time.monotonic() - began,
-                partial=bool(failed),
-            )
-        if (notify_on or not all_failed) and not only and not want_ids:
-            health.tell(db, s, why if all_failed else "")
-        runs.finish(db, run_id, status="failed" if all_failed else "success", alerts=status)
+            took = time.monotonic() - began
+            runs.source(db, run_id, SOURCE, count=len(uniq), seconds=took, partial=bool(failed))
+        full = not only and not want_ids
+        runs.finish(
+            db,
+            run_id,
+            status="failed" if all_failed else "success",
+            alerts=status,
+            common=s.common if full and notify_on else None,
+            noun="sweep" if full else "part sweep",  # its own mark: it says nothing of a full one
+            open="runs",
+        )
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
     except Exception as e:

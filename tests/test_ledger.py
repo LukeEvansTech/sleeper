@@ -226,6 +226,11 @@ def test_a_run_of_failed_sweeps_sends_one_quiet_alert(env, monkeypatch):
         "Reason: eBay's daily limit is reached. No more alerts about this until a sweep has worked."
     )
     assert told == [("Problem: the sweep failed", words, sweep.notify.QUIET)] * 2
+    sweep.run(
+        db, s, want_ids=[w["_id"] for w in db.wants()], browser=lambda: Browser(lambda _n: [ROW])
+    )
+    refused()  # a good sweep of some wants only does not clear it
+    assert len(told) == 2
     sweep_with(db, s, lambda _n: [ROW], notify_on=False)  # it worked, told to be quiet or not
     refused()
     assert len(told) == 3

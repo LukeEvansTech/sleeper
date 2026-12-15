@@ -308,3 +308,27 @@ def test_a_block_link_in_a_mail_already_sent_still_works_and_undo_puts_it_back(e
     )
     assert "Put back" in back.text and not db.blocked()
     assert db.one("SELECT active FROM listings WHERE item_id = '2'")["active"] == 1
+
+
+def test_an_unsent_mail_sends_one_quiet_alert_until_one_goes_out(env, monkeypatch):
+    s, db, _ = env
+    told, mails = [], []
+    monkeypatch.setattr(summary.notify, "send", lambda *a, **_k: told.append(a[1:3]) or "sent")
+    monkeypatch.setattr(summary, "send", lambda *_a: mails.pop(0))
+
+    def mail(answer):
+        mails[:] = [answer]
+        return summary.run(db, s, lambda g, img: ("x", "x"))
+
+    mail("failed: refused")
+    mail("failed: refused")
+    after = "No more alerts about this until a mail has worked."
+    assert told == [("Problem: the mail failed", f"Reason: refused. {after}")]
+    assert mail("sent") == "sent" and len(told) == 1
+    # a sweep that never ends stops the mail before it is tried: that says so too
+    monkeypatch.setattr(summary, "_settled", lambda *_a: None)
+    mail("unused")
+    mail("unused")
+    assert told[1:] == [
+        ("Problem: the mail failed", f"Reason: a sweep ran for over an hour. {after}")
+    ]

@@ -739,24 +739,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
         copies = checklists.loose(db)
         subs = checklists.view(mine, have, db.owned(), tile, request.query_params, copies)
-        # cut down after the sub-sets are counted, so "5 of 41 held" stays true of the sub-set
-        by_id = {f"want-{w['_id']}": w for w in wants}
-        tiles, groups = [], []
-        for name, parts in subs:
-            rows = [
-                (title, [by_id[t["id"]] for t in ts if t["id"] in by_id]) for title, ts in parts
-            ]
-            if rows := [x for x in rows if x[1]]:
-                groups.append((name, sum(len(ws) for _, ws in rows), rows))
-            # a My copies filter shows the wants it picked, with no gaps and no unlinked copies
-            kept = [(title, [t for t in ts if not held or t["id"] in by_id]) for title, ts in parts]
-            kept = [
-                (title, [t | {"caption": cards.pills(t["caption"])} for t in ts])
-                for title, ts in kept
-                if ts
-            ]
-            if kept:
-                tiles.append((name, kept))
+        tiles, groups = checklists.cut(subs, wants, bool(held))
         return page(
             request,
             "wants.html",

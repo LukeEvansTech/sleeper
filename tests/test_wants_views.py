@@ -142,7 +142,7 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
         "/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIN #521 Foil", "q": "f"}]}
     )
     page = client.get("/wants").text
-    assert ">Have raw</span>" in page and 'id="want-6"' in page  # a raw copy; a second want for #521
+    assert ">Have raw</span>" in page and 'id="want-6"' in page  # raw; a second #521
     assert page.count("FIN Surge foils · 2 of 3 held") == 1
 
 

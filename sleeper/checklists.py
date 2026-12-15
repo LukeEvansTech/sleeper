@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from . import grading
+from .cards import pills
 from .db import DB
 from .export import print_set
 
@@ -134,6 +135,29 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     return [
         (fr, subs) for fr in order if (subs := out.get(fr, []) + list(rest.get(fr, {}).items()))
     ]
+
+
+def cut(subs: list, wants: list[dict], only: bool) -> tuple[list, list]:
+    """What ``view`` gave, as the page's two views draw it: (franchise, sub-sets of tiles) for the
+    cards, the marks as pills, and (franchise, how many wants, sub-sets of wants) for the table,
+    which lists ``wants`` alone. ``only`` keeps the tiles of those too: no gaps and no unlinked
+    copies. Cut after the sub-sets are counted, so "5 of 41 held" stays true of the sub-set."""
+    by_id = {f"want-{w['_id']}": w for w in wants}
+    tiles, groups = [], []
+    for name, parts in subs:
+        rows = [(title, [by_id[t["id"]] for t in ts if t["id"] in by_id]) for title, ts in parts]
+        if rows := [x for x in rows if x[1]]:
+            groups.append((name, sum(len(ws) for _, ws in rows), rows))
+        drawn = [
+            (
+                title,
+                [t | {"caption": pills(t["caption"])} for t in ts if not only or t["id"] in by_id],
+            )
+            for title, ts in parts
+        ]
+        if drawn := [x for x in drawn if x[1]]:
+            tiles.append((name, drawn))
+    return tiles, groups
 
 
 def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:

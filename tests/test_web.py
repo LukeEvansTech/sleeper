@@ -349,10 +349,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
         "/wants?view=table"
     ).text.index('id="set-dbs-row"')
     client.post("/api/import", json={"wants": [{"who": "Setless", "q": "x"}]})  # set is optional
-    assert (
-        "No set" in client.get("/wants?view=table").text
-        and "No set" in client.get("/wants?view=table").text
-    )
+    assert "No set" in client.get("/wants?view=table").text
     form = client.get("/wants/1").text
     assert 'name="keep" value="b.jpg"' in form
     r = client.post(

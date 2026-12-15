@@ -57,7 +57,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   Wants to the Owned page, which shows what each card is worth: for a PSA 10, the median of the
   last five recorded PSA 10 sales in the print's star bucket; otherwise, or with no sales, the
   market price a price guide gave (`POST /api/owned/<id>/market` with `{"usd", "as_of"}`). The
-  total counts each copy ("PSA 10 x2"). **Want again** undoes it. `/api/v1/wants` leaves owned cards out; `/api/v1/owned` lists them.
+  total counts each copy ("PSA 10 x2"). **Want again** undoes it. `/api/v1/wants` leaves owned cards out of its `sets` (its `subsets`, the Cards view, keep them, marked held); `/api/v1/owned` lists them.
 - **Verdict**: `great` / `good` / `fair` / `high` against the 90-day sold median for the same
   card, kind (PSA 10 or raw) and star bucket, plus the cost of one PSA 10 by grading a raw copy:
   `(raw price + grading fee + shipping) / gem rate`. The gem rate is the card's own PSA pop when 10

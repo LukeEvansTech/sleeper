@@ -228,3 +228,17 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     assert head["cards"][1]["image"] == "https://img.example/520.jpg"
     dbs = next(f for f in got["subsets"] if f["franchise"] != "Final Fantasy")
     assert [c["image"] for x in dbs["sets"] for c in x["cards"]][0] == "/small/a.jpg"
+    assert client.get("/api/v1/wants?q=nomatch").json()["subsets"] == []
+    # a search keeps the cards it names, the owned one too, and the count stays whole
+    found = client.get("/api/v1/wants?q=cloud").json()["subsets"][0]["sets"][0]
+    assert found["title"] == head["title"] and [c["name"] for c in found["cards"]] == [
+        "Cloud FIN #520"
+    ]
+    aerith = client.get("/api/v1/wants?q=aerith").json()["subsets"][0]["sets"][0]
+    assert aerith["cards"][0]["id"] == 4
+    client.post(
+        "/api/import", json={"wants": [{"set": "PKM", "who": "Cloud FIN #520 Surge", "q": "c"}]}
+    )
+    groups = client.get("/api/v1/wants").json()["subsets"]
+    # the Pokémon want sits in FIN's sub-set: no empty heading
+    assert all(f["sets"] for f in groups)

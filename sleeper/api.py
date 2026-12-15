@@ -504,13 +504,15 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
                 for k, v in ((x, by_set[x]) for x in order if x in by_set)
             ],
-            "subsets": subsets([x["id"] for x in listed]),
+            "subsets": subsets([x["id"] for x in listed], q),
         }
         return views_json(listed) | out
 
-    def subsets(listed: list[int]) -> list[dict]:
+    def subsets(listed: list[int], q: str) -> list[dict]:
         """The Wants page's Cards view: each franchise's sub-sets whole and marked, owned wants
-        too, a want in none under its print set; ids in the order of ``listed``."""
+        too, a want in none under its print set; ids in the order of ``listed``. q keeps the cards
+        it matches, after the sub-sets are counted, so a search leaves the held counts as they are.
+        """
         mine = db.wants()
         thumbs = photos.thumbs(mine, s.refs_dir)
         place = {x: i for i, x in enumerate(listed)}
@@ -524,36 +526,34 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "pic": f"/small/{pic['name']}" if pic else "",
                 "closed": not w.get("_enabled"),
                 "franchise": cards.of(w),
+                "q": find.want(w),
+            }
+
+        def card(t: dict) -> dict:
+            return {
+                # null for a card that is not a want: it opens its Scryfall page
+                "id": t["id"] if isinstance(t["id"], int) else None,
+                "name": t["name"],
+                "image": t["pic"],
+                # Raw, In grading or Graded: my copy furthest along; empty for none
+                "mark": t["caption"],
+                "faded": t["closed"],
+                "href": t.get("href"),
             }
 
         view = checklists.view(
             mine, grading_web.held(db, mine)[0], db.owned(), tile, {}, checklists.loose(db)
         )
-        return [
-            {
-                "franchise": fr,
-                "sets": [
-                    {
-                        "title": title,
-                        "cards": [
-                            {
-                                # null for a card that is not a want: it opens its Scryfall page
-                                "id": t["id"] if isinstance(t["id"], int) else None,
-                                "name": t["name"],
-                                "image": t["pic"],
-                                # Raw, In grading or Graded: my copy furthest along; empty for none
-                                "mark": t["caption"],
-                                "faded": t["closed"],
-                                "href": t.get("href"),
-                            }
-                            for t in tiles
-                        ],
-                    }
-                    for title, tiles in subs
-                ],
-            }
-            for fr, subs in view
-        ]
+        out = []
+        for fr, subs in view:
+            sets = [
+                {"title": title, "cards": kept}
+                for title, tiles in subs
+                if (kept := [card(t) for t in tiles if find.matches(q, t["q"])])
+            ]
+            if sets:
+                out.append({"franchise": fr, "sets": sets})
+        return out
 
     @app.get("/api/v1/owned")
     def owned_cards(q: str = "") -> dict:

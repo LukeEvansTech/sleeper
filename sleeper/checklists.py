@@ -129,7 +129,10 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     order = sorted(
         dict.fromkeys([tile(w)["franchise"] for w in wants] + list(out)), key=lambda f: f == "Other"
     )
-    return [(fr, out.get(fr, []) + list(rest.get(fr, {}).items())) for fr in order]
+    # a want of one franchise whose card is in another's sub-set leaves its own empty: no heading
+    return [
+        (fr, subs) for fr in order if (subs := out.get(fr, []) + list(rest.get(fr, {}).items()))
+    ]
 
 
 def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:

@@ -13,7 +13,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Protocol
 
+from fieldkit import notify
+
 from . import match, photos
+from .config import Settings
 from .db import DB
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
@@ -29,6 +32,31 @@ DELIVERED = (
     "status = 'success' AND searches > 0 "
     "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%'"
 )
+
+TOLD = "failed_sweep_told"  # kv: the failed-sweep alert went out, and none has worked since
+
+
+def tell(db: DB, s: Settings, why: str) -> None:
+    """One quiet alert for a run of failed full sweeps; ``why`` is empty after one that worked."""
+    if bool(why) == bool(db.get(TOLD, False)):
+        return
+    if why:
+        body = f"Reason: {why}. No more alerts about this until a sweep has worked."
+        sent = notify.send(
+            s.common.apprise_urls,
+            "Problem: the sweep failed",
+            body,
+            s.common.link("/runs"),
+            "Open the runs",
+            notify.QUIET,
+            db=db,
+            common=s.common,
+            open="runs",
+            collapse="sweep-failed",
+        )
+        if sent != "sent":  # the next failed sweep tries again
+            return
+    db.put(TOLD, bool(why))
 
 
 def drop_reason(w: dict, kind: str, r: dict) -> str | None:

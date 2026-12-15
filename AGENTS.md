@@ -20,6 +20,8 @@ holds what the code does not say.
 - **A crashed sweep says so at once**: `Problem: the sweep crashed`, with the error's name only,
   unless the sweep ran with `--no-notify`. The cluster's alert on the last success is the net
   under it.
+- **A full sweep that failed without crashing says so once** (`health.tell`): a quiet
+  `Problem: the sweep failed` with the reason, and no other until a full sweep has worked.
 - **A sweep that searched nothing is not a success.** `/metrics` reads `searches > 0` and the alert
   status as well as `status`.
 - **eBay pages fail at random.** `Browser.search` returns `None` after every try failed and `[]`

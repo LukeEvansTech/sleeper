@@ -34,12 +34,13 @@ def last() -> int:
     return _Seen.got[0]
 
 
-def short(db: DB, s: Settings) -> str:
-    """Why a full sweep should not start now, or "" when it may (also when eBay would not say)."""
+def short(db: DB, s: Settings, spare: int = 0) -> str:
+    """Why a full sweep should not start now, or "" when it may (also when eBay would not say).
+    ``spare`` asks for that many calls more."""
     calls, again = left(s)
     # prints of one card share a search, and a sweep makes it once
     need = len({match.search_url(q) for w in db.watched() for _, q in match.searches(w)})
-    if calls < 0 or calls >= need:
+    if calls < 0 or calls >= need + spare:
         return ""
     return (
         f"Not started: eBay allows {calls:,} more calls today and a full sweep makes at least "

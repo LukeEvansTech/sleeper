@@ -123,14 +123,17 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
         for x in (head, f'id="want-{aerith}"', 'id="card-fin-520"', f'id="want-{dion}"')
     ]
     assert order == sorted(order) and page.index("<h2>Final Fantasy</h2>") < order[0]
-    # the owned card is held, not faded; the one not wanted is faded, with Scryfall's picture
-    assert f'<li class="cell" id="want-{aerith}">' in page
+    # the slab is done with, so faded, and so is the one not wanted, with Scryfall's picture; the
+    # one away being graded is not
+    assert f'<li class="cell is-closed" id="want-{aerith}">' in page
+    assert f'<li class="cell" id="want-{dion}">' in page
     assert '<li class="cell is-closed" id="card-fin-520">' in page and "img.example/520.jpg" in page
     assert ">Have slab</span>" in page and ">In grading</span>" in page
     mine = client.get("/wants?only=wanted").text
     assert 'id="card-fin-520"' not in mine and f'id="want-{dion}"' in mine
     bare = client.get("/wants?marks=off").text
     assert ">Have slab</span>" not in bare and 'id="card-fin-520"' in bare
+    assert f'<li class="cell" id="want-{aerith}">' in bare  # the marks off: no fade either
     picked = client.get("/wants?held=grading").text  # a My copies filter: no gaps
     assert f'id="want-{dion}"' in picked and 'id="card-fin-520"' not in picked
     assert head in picked and f'id="want-{aerith}"' not in picked  # the count stays the sub-set's
@@ -229,7 +232,7 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     head = ff["sets"][0]
     assert head["title"] == "FIN Surge foils · 1 of 3 held"
     assert [(c["id"], c["mark"], c["faded"]) for c in head["cards"]] == [
-        (4, "Have slab", False),
+        (4, "Have slab", True),
         (None, "", True),
         (None, "", True),
     ]

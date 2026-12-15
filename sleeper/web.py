@@ -28,6 +28,7 @@ from . import (
     checklists,
     export,
     find,
+    fresh,
     grading_web,
     mail_actions,
     match,
@@ -269,6 +270,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         # a restart just before or during a sweep would otherwise cost it until the next time
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start("catch-up")
+        fresh.watch(db, s, start)
         if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,

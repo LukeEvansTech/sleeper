@@ -24,7 +24,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wants page.
 - **Sub-sets.** The Wants page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
-  ones neither wanted nor held faded (**Show: Wanted and held** hides them); its table lists the
+  ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a
+  slab faded too; its table lists the
   wants still open under the same headings. A pill under a card says what is held: Have raw, In
   grading or Have slab, owned ones included. Deals carries the same pill beside each listing, in
   both views. The sub-sets are `sleeper/checklists.json`, made with
@@ -73,6 +74,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   page opens the product on TCGplayer.
 - **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so sold prices are posted
   to `POST /api/sold` by a signed-in browser elsewhere.
+- **At once**: a PSA 10 under $50 with delivery to buy now, and the first PSA 10 ever seen of a card,
+  each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
+  five times an hour for these (of Pokémon only those under $50; a first one waits for a sweep). A
+  new want sends no first-PSA-10 alert for a day: the sweep is finding what was there already.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A

@@ -10,6 +10,7 @@ import datetime as dt
 import math
 import re
 import statistics
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import match
@@ -117,6 +118,20 @@ def pop_line(w: dict, pop_rows: list[dict], set_rates: dict) -> str:
     return "No PSA pop or gem rate for this card yet."
 
 
+UNDER = 50.0  # a PSA 10 for less costs about what grading a raw copy does (owner, 2026-12-15)
+
+
+def bargain(r: Mapping) -> bool:
+    """A PSA 10 to buy now for under $50 with delivery. An auction's bid so far is not its price."""
+    ten = r["kind"] == "psa" and not r["star"].startswith("g")
+    return ten and not r["auction"] and 0 < r["usd"] + (r["ship"] or 0) < UNDER
+
+
+def wanted(r: Mapping) -> int:
+    """Is a listing's price one to rate: under its ceiling, or a bargain whatever the ceiling?"""
+    return int(bargain(r) or (r["cap"] is not None and r["usd"] + (r["ship"] or 0) <= r["cap"]))
+
+
 @dataclass
 class Verdict:
     rating: str  # great | good | fair | high | unknown
@@ -141,6 +156,8 @@ class Verdict:
     gem_own: bool = False  # gem comes from this card's own pop, not the set average
     pop: tuple[int, int] | None = None  # (PSA 10s, total graded) for this card
 
+    bargain: bool = False  # a PSA 10 under $50: a deal whatever the ceiling and recent sales say
+
     @property
     def steal(self) -> bool:
         """At 40% of market or less, and not a running auction judged on its opening bid."""
@@ -163,7 +180,7 @@ class Verdict:
         """Under the ceiling is not enough: the price must also beat recent sales, or grading must pay."""
         if self.held:
             return False
-        if self.snipeable:
+        if self.snipeable or self.bargain:
             return True
         return self.rating in ("great", "good", "unknown") or self.buy_to_grade
 
@@ -425,6 +442,12 @@ def assess(
         held = capped and snipe < same.low
     snipeable = running and same is not None and snipe is not None and not held
 
+    cheap = bargain({**listing, "ship": ship, "auction": listing.get("auction")})
+    if cheap:
+        reasons.append(f"A PSA 10 under ${UNDER:,.0f}: about what grading a raw copy costs")
+        if rating not in ("great", "good"):
+            advice = f"Buy the slab: under ${UNDER:,.0f}, about what grading a raw copy costs."
+
     star_txt = f"{match.star_label(star)} ".lstrip()
     headline = f"{w['who']} {star_txt}{label} ${total:,.0f}"
     return Verdict(
@@ -448,4 +471,5 @@ def assess(
         gem=rate,
         gem_own=pop_total >= 10,
         pop=(pop_gems, pop_total) if pop_total else None,
+        bargain=cheap,
     )

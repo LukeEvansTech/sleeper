@@ -286,6 +286,9 @@ class BrowseAPI:
         excluded = (
             re.compile(r"\b(" + "|".join(map(re.escape, drop)) + r")\b", re.I) if drop else None
         )
+        kinds = "FIXED_PRICE" if p.get("LH_BIN") == "1" else "FIXED_PRICE|AUCTION"
+        price = f",price:[..{p['_udhi']}],priceCurrency:USD" if p.get("_udhi") else ""
+        newest = p.get("_sop") == "10"  # match.search_url's newest: one page is all it asks for
         out: list[dict] = []
         # The row cap counts kept rows, as on the website where eBay applied exclusions itself.
         for offset in range(0, MAX_PAGES * PAGE, PAGE):
@@ -293,9 +296,9 @@ class BrowseAPI:
                 "q": q,
                 "limit": str(PAGE),
                 "offset": str(offset),
-                "sort": "price",
+                "sort": "newlyListed" if newest else "price",
                 # Without buyingOptions the API returns fixed-price listings only.
-                "filter": "deliveryCountry:US,buyingOptions:{FIXED_PRICE|AUCTION}",
+                "filter": f"deliveryCountry:US,buyingOptions:{{{kinds}}}{price}",
             }
             got = self._get("/buy/browse/v1/item_summary/search", params, p.get("_stpos", ""))
             if got is None:  # a partial result would retire the listings on the missing page
@@ -304,7 +307,12 @@ class BrowseAPI:
             out += [
                 r for r in map(row, items) if r and not (excluded and excluded.search(r["title"]))
             ]
-            if len(out) >= MAX_ROWS or offset + PAGE >= int(got.get("total") or 0) or not items:
+            if (
+                newest
+                or len(out) >= MAX_ROWS
+                or offset + PAGE >= int(got.get("total") or 0)
+                or not items
+            ):
                 break
         else:  # page limit hit with results left: incomplete, so leave tracked listings alone
             return None

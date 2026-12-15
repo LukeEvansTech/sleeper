@@ -67,10 +67,10 @@ def render(cap: int = 2) -> str:
 def test_the_mail_is_the_shared_one_in_both_appearances():
     page = render(cap=5)  # every verdict shown
     assert '<meta name="color-scheme" content="light dark"' in page
-    dark = page.split("@media (prefers-color-scheme: dark)", 1)[1].split("</style>")[0]
-    # each verdict's tone is one of the shared classes, repainted for a dark client
+    light = page.split("@media (prefers-color-scheme: light)", 1)[1].split("</style>")[0]
+    # each verdict's tone is one of the shared classes, repainted for a light device
     for cls in ("fk-ok", "fk-warn", "fk-bad", "fk-muted"):
-        assert f'class="{cls}"' in page and f".{cls} " in dark
+        assert f'class="{cls}"' in page and f".{cls} " in light
     for word in RATINGS:
         assert f">{word} · 50% of market<" in page
     assert "1 of 3 sweeps had a problem: see Runs." in page

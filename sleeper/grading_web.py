@@ -124,23 +124,6 @@ def keep(db: DB, rows: list[dict], key: str) -> list[dict]:
     return [r for r in rows if HELD[key](have.get(r["want_id"], ""))]
 
 
-def sections(groups: list, have: dict[int, str], key=lambda w: w["_id"]) -> list:
-    """The Wants page in three parts, the ones to chase first: (title, how many wants, the
-    (set, wants) groups) for the wants with nothing held, with a copy to submit, and with one in
-    grading or graded. A part with no want is left out."""
-    out = []
-    for title, kind in (
-        ("Nothing held", "none"),
-        ("To submit", "submit"),
-        ("In grading", "grading"),
-    ):
-        part = [(name, [w for w in ws if HELD[kind](have.get(key(w), ""))]) for name, ws in groups]
-        part = [(name, ws) for name, ws in part if ws]
-        if part:
-            out.append((title, sum(len(ws) for _, ws in part), part))
-    return out
-
-
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
     def want_choices() -> list:
         wants = db.wants()

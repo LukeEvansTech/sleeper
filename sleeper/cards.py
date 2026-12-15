@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable
 
 from fieldkit import pages
+from markupsafe import Markup
 
 from . import find
 from .export import MTG_NUMBER, print_set
@@ -115,6 +116,17 @@ def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:
     return pages.grouped(tiles, lambda t: t["franchise"], [OTHER])
 
 
+def pills(mark: str, note: str = "") -> Markup:
+    """The line under a tile: the mark of my copy as a green pill, then a plain one for note.
+    The markup is fieldkit's badge macro's."""
+    drawn = Markup("").join(
+        Markup('<span class="{}">{}</span>').format(cls, text)
+        for cls, text in (("badge ok", mark), ("badge", note))
+        if text
+    )
+    return Markup('<span class="row">{}</span>').format(drawn) if drawn else drawn
+
+
 def listing_groups(lead: list[tuple[str, list[dict]]], rows: Iterable[dict], img) -> list:
     """Listing tiles by franchise, after any leading groups of listings (today's deals)."""
     return [(t, listing_tiles(g, img)) for t, g in lead] + grouped(listing_tiles(rows, img))
@@ -133,7 +145,7 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             ),
             "closed": False,
             "franchise": of(r["want"]),
-            "caption": finish(r),
+            "caption": pills(r.get("mark", ""), finish(r)),
             "q": find.listing(r),
         }
         for r in rows

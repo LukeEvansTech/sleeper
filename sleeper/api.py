@@ -112,6 +112,8 @@ def listing_json(
         },
         "franchise": cards.of(w),
         "section": section(r),
+        # my copy of the card that is furthest along, worded as on Wants; empty for none
+        "mark": r.get("mark", ""),
         "star": r.get("star") or "",
         "image": pictures.url(r),
         "price": r["usd"],
@@ -538,7 +540,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "id": t["id"] if isinstance(t["id"], int) else None,
                 "name": t["name"],
                 "image": t["pic"],
-                # Raw, In grading or Graded: my copy furthest along; empty for none
+                # Have raw, In grading or Have slab: my copy furthest along; empty for none
                 "mark": t["caption"],
                 "faded": t["closed"],
                 "href": t.get("href"),

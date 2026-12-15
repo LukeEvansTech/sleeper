@@ -329,16 +329,17 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     client.post("/api/import", json={"wants": [{"set": "FMA", "who": "Scar", "q": "s"}]})
     grouped = client.get("/wants?view=table").text
     assert (
-        grouped.index('id="set-dbs-row"')
+        grouped.index("<h2>Dragon Ball Super")
         < grouped.index("Vegito")
-        < grouped.index('id="set-fma-row"')
+        < grouped.index("<h2>Fullmetal Alchemist")
     )
-    assert grouped.index('id="set-fma-row"') < grouped.index("Scar")
+    assert grouped.index("<h2>Fullmetal Alchemist") < grouped.index("Scar")
     # sets can be put in any order; the order holds on both views and the listings page chips
     r = client.post("/wants/sets/move", data={"set": "FMA", "dir": "up"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("#set-fma-row")
     table = client.get("/wants?view=table").text
     assert table.index('id="set-fma-row"') < table.index('id="set-dbs-row"')
+    assert table.index("Scar") < table.index("Vegito")
     home = client.get("/").text
     fma, dbs = '<option value="FMA">FMA</option>', '<option value="DBS">DBS</option>'
     assert home.index(fma) < home.index(dbs)

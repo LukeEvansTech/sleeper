@@ -52,7 +52,7 @@
       {#- a stored address that is not http(s) cannot go through the picture macro: drawn plain as before -#}
       {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r | pic(300), r.want.who, full=r.img | ebay_img(1600), id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}
       {%- elif r.img %}<img class="thumb" loading="lazy" src="{{ r.img | ebay_img(300) }}" alt="">{% endif %}
-      <div><b><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.want.who }}</a></b>
+      <div><b><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.want.who }}</a></b>{% if r.mark %} {{ fkp.badge(r.mark, "ok") }}{% endif %}
       <small>{{ r.want.set }} · {{ kind_label(r.kind, r.star) }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}{% if r | finish %} · {{ r | finish }}{% endif %}</small></div>
     </div></td>
     <td class="r num" data-label="Price">{{ r.v.total | money }}</td>

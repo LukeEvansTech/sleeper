@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import json
 import math
 import re
@@ -459,6 +458,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             rows = [r for r in rows if r["want"].get("set") == set_]
         rows = [r for r in rows if find.matches(q, find.listing(r))]
         rows = grading_web.keep(db, rows, held)
+        marked = checklists.marker(db, grading_web.held(db, [])[0])
+        rows = [r | {"mark": marked(r["want"])} for r in rows]
         cap = price_cap(max_)
         if cap:
             rows = [r for r in rows if r["v"].total <= cap]
@@ -704,6 +705,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
         in_set = [w for w in owned.unowned(db) if not set or w.get("set") == set]
         have, wants = grading_web.held(db, in_set, held)
+        marked = checklists.marker(db, have)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
             for r in db.all(
@@ -712,14 +714,16 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             )
         }
         sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
-        by_set: dict[str, list] = {}
-        for w in wants:
-            by_set.setdefault(w.get("set", ""), []).append(w)
-        # each set's wants that are on come first, then its paused ones
-        key = functools.partial(cards.want_order, by=sort)
-        groups = [(x, sorted(by_set[x], key=key)) for x in sets if x in by_set]
-        # the Cards view adds the owned wants: a sub-set shows what is held as well as wanted
-        mine = wants if held else [w for w in db.wants() if not set or w.get("set") == set]
+        # the sub-sets show what is held as well as wanted, so the owned wants are in, last
+        mine = [w for w in db.wants() if not set or w.get("set") == set]
+        still = {w["_id"] for w in in_set}
+        mine.sort(
+            key=lambda w: (
+                w["_id"] not in still,
+                sets.index(w.get("set", "")) if w.get("set", "") in sets else len(sets),
+                cards.want_order(w, by=sort),
+            )
+        )
         thumbs = photos.thumbs(mine, s.refs_dir)
 
         def tile(w: dict) -> dict:
@@ -733,25 +737,38 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "q": find.want(w),
             }
 
-        order = {w["_id"]: i for i, w in enumerate(w for _, ws in groups for w in ws)}
-        mine.sort(key=lambda w: order.get(w["_id"], len(order)))
-        everyone = grading_web.held(db, mine)[0]
-        # a My copies filter shows the wants it picked, with no gaps and no unlinked copies
-        ask = dict(request.query_params) | ({"only": "wanted"} if held else {})
-        copies = {} if held else checklists.loose(db)
-        tiles = checklists.view(mine, everyone, db.owned(), tile, ask, copies)
+        copies = checklists.loose(db)
+        subs = checklists.view(mine, have, db.owned(), tile, request.query_params, copies)
+        # cut down after the sub-sets are counted, so "5 of 41 held" stays true of the sub-set
+        by_id = {f"want-{w['_id']}": w for w in wants}
+        tiles, groups = [], []
+        for name, parts in subs:
+            rows = [
+                (title, [by_id[t["id"]] for t in ts if t["id"] in by_id]) for title, ts in parts
+            ]
+            if rows := [x for x in rows if x[1]]:
+                groups.append((name, sum(len(ws) for _, ws in rows), rows))
+            # a My copies filter shows the wants it picked, with no gaps and no unlinked copies
+            kept = [(title, [t for t in ts if not held or t["id"] in by_id]) for title, ts in parts]
+            kept = [
+                (title, [t | {"caption": cards.pills(t["caption"])} for t in ts])
+                for title, ts in kept
+                if ts
+            ]
+            if kept:
+                tiles.append((name, kept))
         return page(
             request,
             "wants.html",
             wants=wants,
-            groups=grading_web.sections(groups, have),
+            groups=groups,
             tiles=tiles,
             counts=counts,
             sets=sets,
             cur_set=set,
             thumbs=thumbs,
             defaults=db.defaults(),
-            have=have,
+            marked=marked,
         )
 
     @app.post("/wants/sets/move")

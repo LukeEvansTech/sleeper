@@ -65,9 +65,10 @@ def test_the_view_switch_keeps_the_set_filter_and_the_set_filter_keeps_the_view(
     page = client.get("/wants?set=DBS&view=cards").text
     assert '<a href="/wants?set=DBS&amp;view=table">Table</a>' in page
     assert '<a href="/wants?set=DBS" aria-current="true">Cards</a>' in page
-    assert '<a href="/wants?set=FMA&amp;view=cards">FMA</a>' in page
+    assert '<option value="DBS" selected>DBS</option>' in page
     table = client.get("/wants?set=DBS&view=table").text
     assert '<a href="/wants?set=DBS&amp;view=table" aria-current="true">Table</a>' in table
+    assert '<input type="hidden" name="view" value="table">' in table  # a filter keeps the view
     assert "Scar" not in page
 
 
@@ -125,19 +126,23 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
     # the owned card is held, not faded; the one not wanted is faded, with Scryfall's picture
     assert f'<li class="cell" id="want-{aerith}">' in page
     assert '<li class="cell is-closed" id="card-fin-520">' in page and "img.example/520.jpg" in page
-    assert ">Graded</span>" in page and ">In grading</span>" in page
+    assert ">Have slab</span>" in page and ">In grading</span>" in page
     mine = client.get("/wants?only=wanted").text
     assert 'id="card-fin-520"' not in mine and f'id="want-{dion}"' in mine
     bare = client.get("/wants?marks=off").text
-    assert ">Graded</span>" not in bare and 'id="card-fin-520"' in bare
+    assert ">Have slab</span>" not in bare and 'id="card-fin-520"' in bare
     picked = client.get("/wants?held=grading").text  # a My copies filter: no gaps
     assert f'id="want-{dion}"' in picked and 'id="card-fin-520"' not in picked
+    assert head in picked and f'id="want-{aerith}"' not in picked  # the count stays the sub-set's
+    table = client.get("/wants?only=wanted&view=table").text  # the same headings, open wants only
+    assert table.index("FIN Surge foils · 2 of 3 held") < table.index(f'id="want-{dion}"')
+    assert f'id="want-{aerith}"' not in table and ">In grading</span>" in table
     db.run("UPDATE owned SET grade = 'Raw' WHERE want_id = ?", aerith)
     client.post(
         "/api/import", json={"wants": [{"set": "FIN", "who": "Dion FIN #521 Foil", "q": "f"}]}
     )
     page = client.get("/wants").text
-    assert ">Raw</span>" in page and 'id="want-6"' in page  # a raw copy; a second want for #521
+    assert ">Have raw</span>" in page and 'id="want-6"' in page  # a raw copy; a second want for #521
     assert page.count("FIN Surge foils · 2 of 3 held") == 1
 
 
@@ -220,7 +225,7 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     head = ff["sets"][0]
     assert head["title"] == "FIN Surge foils · 1 of 3 held"
     assert [(c["id"], c["mark"], c["faded"]) for c in head["cards"]] == [
-        (4, "Graded", False),
+        (4, "Have slab", False),
         (None, "", True),
         (None, "", True),
     ]

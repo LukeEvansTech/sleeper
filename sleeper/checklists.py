@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from . import grading
@@ -25,8 +25,9 @@ from .export import print_set
 FILE = Path(__file__).with_name("checklists.json")
 # the collector number a want names: "FIN #0543", "#551a", "RFIN #J2"
 NUMBER = re.compile(r"#\s*0*([0-9]+[a-z]?|[a-z]\d+)\b", re.I)
-# a held copy's word on its card, as the Wants page shows it
-WORDS = {"To submit": "Raw", "In grading": "In grading", "Graded": "Graded"}
+# a held copy's words on its card; "Raw" alone would read as the listing's own kind on Deals
+RAW, AWAY, SLAB = "Have raw", "In grading", "Have slab"
+WORDS = {"To submit": RAW, "In grading": AWAY, "Graded": SLAB}
 
 
 @functools.cache
@@ -80,7 +81,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
 
     ``wants`` is every want to show, owned ones included; ``held`` for each want the word of its copy
     furthest along, ``owned`` the ids in Owned; ``tile(w)`` the tile of a want. A tile's caption is
-    its mark: Raw, In grading or Graded; a card that is not a want is closed (shown faded)
+    its mark: Have raw, In grading or Have slab; a card that is not a want is closed (shown faded)
     unless ``copies`` (from ``loose``) marks a copy of it held."""
     copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
@@ -122,7 +123,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     rest = {}  # type: ignore[var-annotated]
     for w in wants:
         if w["_id"] not in shown:
-            t = want_tile(w)
+            t = want_tile(w, copies.get(key(w) or ("", ""), ""))
             ps = print_set(w)  # a Pokemon "58/217" gives a number, not a code
             head = ps if ps and not ps.isdigit() else w.get("set") or "No set"
             rest.setdefault(t["franchise"], {}).setdefault(head, []).append(t)
@@ -138,15 +139,28 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
 def mark(want_id: int, held: Mapping[int, str], owned: Mapping[int, dict]) -> str:
     word = WORDS.get(held.get(want_id, ""), "")
     if want_id in owned:  # "Raw x2" too
-        return furthest(
-            word, "Raw" if str(owned[want_id].get("grade")).lower().startswith("raw") else "Graded"
-        )
+        raw = str(owned[want_id].get("grade")).lower().startswith("raw")
+        return furthest(word, RAW if raw else SLAB)
     return word
 
 
+def marker(db: DB, held: Mapping[int, str]) -> Callable[[dict], str]:
+    """The mark of any want, as the Cards view of Wants gives it: for Deals and the Wants table."""
+    own, copies = db.owned(), loose(db)
+    said: dict[int, str] = {}  # a want has many listings, and key() is slow
+
+    def of(w: dict) -> str:
+        if w["_id"] not in said:
+            copy = copies.get(key(w) or ("", ""), "")
+            said[w["_id"]] = furthest(mark(w["_id"], held, own), copy)
+        return said[w["_id"]]
+
+    return of
+
+
 def furthest(*words: str) -> str:
-    """The mark furthest along of several: Graded, then In grading, then Raw."""
-    rank = ["", "Raw", "In grading", "Graded"]
+    """The mark furthest along of several: a slab, then in grading, then raw."""
+    rank = ["", RAW, AWAY, SLAB]
     return max(words, key=rank.index)
 
 

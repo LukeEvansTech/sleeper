@@ -1,29 +1,28 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
-{% macro move(name, first=true) -%}
-{% if not cur_set and sets | length > 1 %}
-<form class="row"{% if first %} id="set-{{ name | lower }}-row"{% endif %} method="post" action="/wants/sets/move">
-  <input type="hidden" name="set" value="{{ name }}">
-  {{ fkp.button("↑", name="dir", value="up", aria_label="Move " ~ (name or "No set") ~ " up", disabled=name == sets[0]) }}
-  {{ fkp.button("↓", name="dir", value="down", aria_label="Move " ~ (name or "No set") ~ " down", disabled=name == sets[-1]) }}
-</form>
-{% endif %}
-{%- endmacro %}
 {% set cards = request.query_params.get("view") != "table" %}
 {% block title %}Wants{% endblock %}
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
-{{ fkp.filter_links("/wants", request.query_params, "set", sets, cur_set, "All sets") }}
-{{ fkp.filter_links("/wants", request.query_params, "held", [("none", "Nothing held"), ("submit", "To submit"), ("grading", "In grading")], request.query_params.get("held", ""), "All", label="My copies") }}
-<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
-{{ fkp.view_switch("/wants", request.query_params, [("table", view_labels.list)], view_labels.cards) }}
-{{ fkp.filter_links("/wants", request.query_params, "sort", [("name", "Name")], "name" if request.query_params.get("sort") == "name" else "", "Card number", label="Sort") }}
+{% set q = request.query_params %}
+{% set held = q.get("held", "") %}
+<form class="panel filters" method="get" action="/wants" aria-label="Filter wants">
+  {{ fkp.select("set", "Set", sets | select | list, cur_set, "All sets") }}
+  {{ fkp.select("held", "My copies", [("none", "Nothing held"), ("submit", "To submit"), ("grading", "In grading")], held, "All") }}
+  {% if cards and not held %}{{ fkp.select("only", "Show", [("wanted", "Wanted and held")], q.get("only", ""), "Full sets") }}
+  {% elif q.get("only") %}<input type="hidden" name="only" value="{{ q.only }}">{% endif %}
+  {% if cards %}{{ fkp.select("marks", "Held pills", [("off", "Hidden")], q.get("marks", ""), "Shown") }}
+  {% elif q.get("marks") %}<input type="hidden" name="marks" value="{{ q.marks }}">{% endif %}
+  {{ fkp.select("sort", "Sort", [("name", "Name")], "name" if q.get("sort") == "name" else "", "Card number") }}
+  {% if not cards %}<input type="hidden" name="view" value="table">{% endif %}
+  {{ filter_box.box(q.get("q", "")) }}
+  {{ fkp.buttons("/wants" if cards else "/wants?view=table") }}
+</form>
+{{ fkp.view_switch("/wants", q, [("table", view_labels.list)], view_labels.cards) }}
 {% if not (tiles if cards else groups) %}
-<div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if request.query_params.get("held") else " yet"), "", "Add card", "/wants/new") }}</div>
+<div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if held else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
-{% if not request.query_params.get("held") %}{{ fkp.filter_links("/wants", request.query_params, "only", [("wanted", "Wanted and held")], request.query_params.get("only", ""), "Full sets", label="Show") }}{% endif %}
-{{ fkp.filter_links("/wants", request.query_params, "marks", [("off", "Off")], request.query_params.get("marks", ""), "On", label="Marks") }}
 {% for franchise, subs in tiles %}
 <section class="panel" data-find-group>
   {{ fkp.panel_head(franchise) }}
@@ -31,7 +30,6 @@
 </section>
 {% endfor %}
 {% else %}
-{% set seen = namespace(sets=[]) %}
 {% for title, n, part in groups %}
 <section class="panel" data-find-group>
   {{ fkp.panel_head(title, n, "want") }}
@@ -39,15 +37,14 @@
   <thead><tr><th>Card</th><th>PSA 10 ceiling</th><th>Raw ceiling</th><th class="r">Live</th><th class="r">Deals</th><th>State</th></tr></thead>
   {% for name, items in part %}
   <tbody>
-  {# a set's arrows are in every part; the id a move comes back to is on the first only #}
-  {% call fkp.group_row(name or 'No set', items | length, colspan=6) %}{{ move(name, name not in seen.sets) }}{% set seen.sets = seen.sets + [name] %}{% endcall %}
+  {{ fkp.group_row(name, items | length, "want", colspan=6) }}
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if have.get(w._id) %} {{ fkp.badge(have[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      <div><b><a href="/?want={{ w._id }}&amp;show=all">{{ w.who }}</a></b>{% if marked(w) %} {{ fkp.badge(marked(w), "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
     </div></td>
     <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
     <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
@@ -63,6 +60,21 @@
 {% endfor %}
 {% endif %}
 {{ filter_box.script(tiles | map(attribute=1) | sum(start=[]) if cards else []) }}
+{% if sets | length > 1 %}
+<section class="panel">
+  {{ fkp.panel_head("Set order", lead="The order of the sets here and on Deals.") }}
+  <div class="pad row">
+  {% for name in sets %}
+  <form class="row" id="set-{{ name | lower }}-row" method="post" action="/wants/sets/move">
+    <input type="hidden" name="set" value="{{ name }}">
+    {{ fkp.button("↑", name="dir", value="up", aria_label="Move " ~ (name or "No set") ~ " up", disabled=loop.first) }}
+    {{ fkp.button("↓", name="dir", value="down", aria_label="Move " ~ (name or "No set") ~ " down", disabled=loop.last) }}
+    {{ name or "No set" }}
+  </form>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 <section class="panel">
   {{ fkp.panel_head("Defaults", lead="Used for 1★ copies of any card without a ceiling of its own.") }}
   <form class="pad" method="post" action="/wants/defaults">

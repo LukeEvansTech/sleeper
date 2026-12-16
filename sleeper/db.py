@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS sold (
     title TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sold_want ON sold (want_id, kind, star);
+-- pricecharting.py: each set's list of cards as JSON, and when each want's page was last read
+CREATE TABLE IF NOT EXISTS price_sets (
+    slug TEXT PRIMARY KEY,
+    products TEXT NOT NULL,
+    read_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS price_reads (
+    want_id INTEGER PRIMARY KEY,
+    page TEXT NOT NULL,
+    read_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS outcomes (
     item_id TEXT PRIMARY KEY,
     final_usd REAL,

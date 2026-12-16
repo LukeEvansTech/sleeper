@@ -1,0 +1,286 @@
+"""PSA 10 sales of every card, read from PriceCharting: eBay's sold search is closed to apps.
+
+One page every few minutes: the list of a set's cards once a week, which says which page is a
+want's, then each want's own page once a day. A page shows its latest 30 PSA 10 sales with the eBay
+item and the price paid, best offers included. A refused read stops everything for a day.
+"""
+
+import datetime as dt
+import html
+import json
+import logging
+import re
+import statistics
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+
+from fieldkit import notify, scheduler
+
+from . import match
+from .config import Settings
+from .db import DB
+
+log = logging.getLogger(__name__)
+SITE = "https://www.pricecharting.com"
+EVERY = "1-58/3 * * * *"  # 480 pages a day, one each for that many cards
+PAUSE = 10  # seconds between the parts of one set's list
+REFUSED = "pricecharting_refused"  # kv: when the site last refused, until a read works again
+SETS_MTG = {
+    "FIN": "magic-final-fantasy",
+    "FIC": "magic-final-fantasy-commander",
+    "FCA": "magic-final-fantasy-through-the-ages",
+    "SLD": "magic-secret-lair-drop",
+    "TLA": "magic-avatar-the-last-airbender",
+    "TLE": "magic-avatar-the-last-airbender-eternal",
+    "HOB": "magic-the-hobbit",
+    "HOC": "magic-the-hobbit-eternal",
+    "LTC": "magic-lord-of-the-rings-commander",
+    "SPM": "magic-marvel-spider-man",
+}
+SETS_DBS = {
+    "BT7": "dragon-ball-super-assault-of-the-saiyans",
+    "TB1": "dragon-ball-super-the-tournament-of-power",
+}
+# Pokémon sets PriceCharting files under another name than the want's
+SETS_PKM = {
+    "sv 151": "scarlet-&-violet-151",
+    "scarlet & violet base set": "scarlet-&-violet",
+    "crown zenith galarian gallery": "crown-zenith",
+    "brilliant stars trainer gallery": "brilliant-stars",
+    "generations radiant collection": "generations",
+    "legendary treasures radiant collections": "legendary-treasures",
+    "chinese-gem pack vol. 3": "gem-pack-3",
+    "chinese-collect 151 gathering": "151-collect",
+    "chinese-collect 151 hope": "151-collect",
+    "chinese-collect 151 journey": "151-collect",
+    "chinese-collect 151 surprise": "151-collect",
+    "japanese-legendary collection": "legendary-shine-collection",
+}
+MTG_NO = re.compile(r"\b([A-Z]{3}) #([\w-]+)", re.I)
+PKM_NO = re.compile(r"\b([A-Z]{0,4}\d+[a-z]?)(?:/[\w-]+)?(?: 1st Edition)? · (.+)$")
+DBS_NO = re.compile(r"^((?:BT|TB)\d+)-\d+")
+LANGS = {"(JP)": "japanese-", "(Japanese)": "japanese-", "(CN)": "chinese-", "(KR)": "korean-"}
+TAB = re.compile(r'<div[^>]*class="[^"]*completed-auctions-([\w-]+)')
+ROW = re.compile(r'<tr[^>]*id="ebay-(\d+)"(.*?)</tr>', re.S)
+
+
+def _get(path: str) -> str:
+    req = urllib.request.Request(SITE + path, headers={"User-Agent": "sleeper"})
+    with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310 - fixed https host
+        return r.read().decode(errors="replace")
+
+
+def _number(no: str) -> str:
+    return re.sub(r"(?<![0-9])0+(?=\d)", "", no.lower())
+
+
+def card_of(w: dict) -> tuple[str, str] | None:
+    """(PriceCharting's set, card number) of a want, or None for a card it does not list by set
+    (Union Arena, and Magic promos)."""
+    who = w["who"]
+    if w.get("set") == "PKM":
+        m = PKM_NO.search(who)
+        if not m:
+            return None
+        lang = next((v for k, v in LANGS.items() if k in who), "")
+        name = re.sub(r"\s*\([^)]*\)", "", m[2]).replace(":", "").strip().lower()
+        slug = "promo" if "promo" in name else SETS_PKM.get(lang + name) or name.replace(" ", "-")
+        return f"pokemon-{lang}{slug}", _number(m[1])
+    if w.get("set") == "DBS":
+        m = DBS_NO.match(who)
+        return (SETS_DBS[m[1]], _number(m[0])) if m and m[1] in SETS_DBS else None
+    m = MTG_NO.search(who)
+    if m and m[1].upper() in SETS_MTG:
+        return SETS_MTG[m[1].upper()], _number(m[2])
+    return None
+
+
+def _words(s: str) -> set[str]:
+    return set(re.findall(r"[a-zé]{3,}", s.lower().replace("'", ""))) - {"the", "and", "summon"}
+
+
+def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
+    """(name, page) of each product that is this want's print: the site lists some cards twice."""
+    card = card_of(w)
+    if not card:
+        return []
+    who = w["who"].lower()
+    found = []
+    for name, uri in products:
+        base, _, no = name.rpartition("#")
+        kind = " ".join(re.findall(r"\[([^\]]*)\]", base)).lower()
+        title = _words(re.sub(r"\[[^\]]*\]", "", base))
+        if _number(no.strip()) != card[1]:
+            continue
+        if card[0].startswith("pokemon") and not title & _words(who):
+            continue
+        if card[0].endswith("promo") and not title <= _words(who):
+            continue  # several promo series share their numbers
+        found.append((name, uri, kind))
+    if w.get("set") == "PKM":
+        first = "1st edition" in who
+        found = [f for f in found if ("1st" in f[2]) == first and "reverse" not in f[2]]
+        found = [f for f in found if not f[2]] or found
+    elif w.get("set") == "DBS":
+        found = [f for f in found if ("spr" in f[2]) == ("(sr)" not in who)]
+    else:
+        surge = [f for f in found if "surge" in f[2]]
+        if "surge" in who:  # some sets' surge foils are listed as plain "Foil"
+            found = surge or found
+        else:
+            found = [f for f in found if f not in surge]
+        found = [f for f in found if "foil" in f[2]] or found
+    return [f[:2] for f in found]
+
+
+def sales(page: str) -> list[dict]:
+    """The PSA 10 sales on a card's page (the tab it calls "manual-only"), eBay's only."""
+    tabs = list(TAB.finditer(page))
+    at = [i for i, m in enumerate(tabs) if m[1] == "manual-only"]
+    if not at:
+        return []
+    end = tabs[at[-1] + 1].start() if at[-1] + 1 < len(tabs) else len(page)
+    out = []
+    for item, row in ROW.findall(page[tabs[at[-1]].start() : end]):
+        date = re.search(r'class="date">\s*(\d{4}-\d\d-\d\d)', row)
+        usd = re.search(r'class="js-price"[^>]*>\s*\$([\d,.]+)', row)
+        title = re.search(r"js-ebay-completed-sale.*?>(.*?)</a>", row, re.S)
+        if date and usd and title:
+            out.append(
+                {
+                    "item_id": item,
+                    "date": date[1],
+                    "usd": float(usd[1].replace(",", "")),
+                    "title": re.sub(r"\s+", " ", html.unescape(title[1])).strip()[:200],
+                }
+            )
+    return out
+
+
+def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
+    """The sales that are this print, by the rules its listings go by. Where the page does not say
+    foil and the print also exists without, a title must. One far below the rest is another thing
+    sold under the card's name."""
+    unsure = w.get("foil") and "foil" not in page_name.lower()
+    out = [
+        r | {"star": match.bucket(w, "psa", r["title"])}
+        for r in rows
+        if match.keep(w, "psa", r["title"], "")
+        if match.says_foil(r["title"]) or not unsure
+    ]
+    floor = statistics.median(r["usd"] for r in out) * 0.4 if len(out) >= 5 else 0
+    return [r for r in out if r["usd"] > floor and not r["star"].startswith("g")]
+
+
+def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
+    products: list[list[str]] = []
+    cursor = "0"
+    path = f"/console/{urllib.parse.quote(slug, safe='&')}?sort=&when=none&format=json&cursor="
+    try:
+        while True:
+            part = json.loads(get(path + cursor))
+            products += [[p["productName"], p["productUri"]] for p in part["products"]]
+            after = str(part.get("cursor") or "")
+            if not part["products"] or after in ("", cursor):
+                break
+            cursor = after
+            time.sleep(PAUSE)
+    except (ValueError, KeyError, urllib.error.HTTPError) as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code != 404:
+            raise
+        log.warning("PriceCharting has no set %s", slug)  # kept as empty: asked again in a week
+    db.run(
+        "INSERT OR REPLACE INTO price_sets (slug, products, read_at) VALUES (?, ?, datetime('now'))",
+        slug,
+        json.dumps(products),
+    )
+
+
+def _read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
+    rows = []
+    for n, (name, uri) in enumerate(pages):
+        if n:
+            time.sleep(PAUSE)
+        path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
+        rows += keep(w, name, sales(get(path)))
+    with db.tx() as c:
+        before = c.total_changes
+        c.executemany(
+            "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "
+            "VALUES (:item_id, :want_id, 'psa', :star, :usd, :date, :title)",
+            [r | {"want_id": match.comp_id(w)} for r in rows],
+        )
+        return c.total_changes - before
+
+
+def step(db: DB, get: Callable[[str], str] = _get) -> str:
+    """Read the one thing most due, and say what. "" when all is read for now."""
+    wants = [(w, card) for w in db.wants() if (card := card_of(w))]
+    fresh = {
+        r["slug"]: r["products"]
+        for r in db.all("SELECT * FROM price_sets WHERE read_at > datetime('now', '-7 days')")
+    }
+    for _, (slug, _no) in wants:
+        if slug not in fresh:
+            _read_set(db, slug, get)
+            return f"set {slug}"
+    done = {r["want_id"]: r["read_at"] for r in db.all("SELECT want_id, read_at FROM price_reads")}
+    lists = {slug: json.loads(products) for slug, products in fresh.items()}
+    day_ago = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=20)).strftime("%Y-%m-%d %H:%M:%S")
+    for w, (slug, _no) in sorted(wants, key=lambda x: done.get(x[0]["_id"], "")):
+        if done.get(w["_id"], "") > day_ago:
+            return ""
+        pages = pages_of(w, lists[slug])
+        if not pages:
+            continue
+        # stamped first, so a page that cannot be read does not hold up the others
+        db.run(
+            "INSERT OR REPLACE INTO price_reads (want_id, page, read_at) "
+            "VALUES (?, ?, datetime('now'))",
+            w["_id"],
+            f"{slug}/{pages[0][1]}",
+        )
+        return f"{w['who']}: {_read_card(db, w, slug, pages, get)} new sales"
+    return ""
+
+
+def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
+    """One read, unless the site refused one in the last day. The first refusal sends an alert."""
+    refused = db.get(REFUSED, None)
+    now = dt.datetime.now(dt.UTC)
+    if refused and now - dt.datetime.fromisoformat(refused) < dt.timedelta(days=1):
+        return
+    try:
+        did = step(db, get)
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 429):
+            log.warning("PriceCharting: HTTP %d", e.code)
+            return
+        db.put(REFUSED, now.isoformat())
+        log.warning("PriceCharting refused a read (HTTP %d): stopped for a day", e.code)
+        if not refused:
+            notify.send(
+                s.common.apprise_urls,
+                "Problem: no new sold prices",
+                "PriceCharting refused Sleeper. It tries again once a day.",
+                s.common.link("/runs"),
+                "Open Runs",
+                db=db,
+                common=s.common,
+            )
+        return
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        log.warning("PriceCharting: %s", type(e).__name__)
+        return
+    if did:
+        log.info("PriceCharting: %s", did)
+        if refused:
+            db.put(REFUSED, None)
+
+
+def watch(db: DB, s: Settings) -> None:
+    if s.sold_prices:
+        scheduler.start(EVERY, s.common.timezone, lambda: tick(db, s), name="sold prices")

@@ -43,10 +43,7 @@ def render(cap: int = 2) -> str:
         "live": 9,
         "live_graded": 5,
         "live_raw": 4,
-        "runs": 3,
-        "bad_runs": 1,
-        "failed_searches": 2,
-        "searches": 40,
+        "unread": "No sweeps ran since the last summary.",
         "ending": rows,
         "new_graded": rows,
         "new_raw": rows,
@@ -73,9 +70,8 @@ def test_the_mail_is_the_shared_one_in_both_appearances():
         assert f'class="{cls}"' in page and f".{cls} " in light
     for word in RATINGS:
         assert f">{word} · 50% of market<" in page
-    assert "1 of 3 sweeps had a problem: see Runs." in page
-    assert 'href="https://x.example/runs"' in page
-    assert "2 of 40 searches failed" in page and page.count(">Open deal</a>") == 15
+    assert "No sweeps ran since the last summary." in page and "x.example/runs" not in page
+    assert "searches failed" not in page and page.count(">Open deal</a>") == 15
     assert render().count(">Open deal</a>") == 6  # the cap, then "And 3 more"
 
 

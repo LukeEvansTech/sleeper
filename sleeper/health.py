@@ -13,7 +13,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Protocol
 
+from fieldkit import notify, scheduler
+
 from . import match, photos
+from .config import Settings
 from .db import DB
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
@@ -29,6 +32,65 @@ DELIVERED = (
     "status = 'success' AND searches > 0 "
     "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%'"
 )
+
+
+CUT_TOLD = "cut_sweep_told"  # kv: the alert for a sweep cut short went out, none has worked since
+
+
+def cut_short(why: str, searches: int, failed: int, listings: int) -> str:
+    """What a sweep that eBay cut off still did."""
+    return (
+        f"Stopped early: {why}. {searches - failed:,} of {searches:,} searches done, "
+        f"{listings:,} listing{'' if listings == 1 else 's'} checked."
+    )
+
+
+def note(s: Settings, run: Any) -> str:
+    """What to say of a sweep cut short, with when the next one starts; "" for any other."""
+    if not run or run["status"] != "partial":
+        return ""
+    return f"{run['error']} {_next(s)}"
+
+
+def _next(s: Settings) -> str:
+    return f"Next sweep {scheduler.next_time(s.schedule, s.common.timezone):%H:%M}."
+
+
+def tell_cut(db: DB, s: Settings, cut: str, notify_on: bool) -> None:
+    """The quiet alert for a full sweep that was cut short, once until one gets to its end
+    (``cut`` empty). An alert that did not leave is tried again at the next."""
+    told = db.get(CUT_TOLD, False)
+    if cut and notify_on and not told:
+        told = (
+            notify.send(
+                s.common.apprise_urls,
+                "Problem: the sweep stopped early",
+                f"{cut.removeprefix('Stopped early: ')} {_next(s)} "
+                "No more alerts about this until a sweep gets to its end.",
+                s.common.link("/runs"),
+                "Open the runs",
+                notify.QUIET,
+                db=db,
+                common=s.common,
+                open="runs",
+                collapse="sweep-failed",
+            )
+            == "sent"
+        )
+    db.put(CUT_TOLD, bool(cut and told))
+
+
+def longest_waiting(db: DB, wants: list[dict]) -> list[dict]:
+    """The wants in the order to search them: first those eBay answered for longest ago, so a
+    sweep that is cut off does not miss the same cards as the last one."""
+    last = {
+        r["want_id"]: r["run"]
+        for r in db.all(  # a want counts as of its older search: graded may have worked, raw not
+            "SELECT want_id, min(run) AS run FROM (SELECT want_id, max(run_id) AS run "
+            "FROM want_runs GROUP BY want_id, kind) GROUP BY want_id"
+        )
+    }
+    return sorted(wants, key=lambda w: last.get(w["_id"], 0))
 
 
 def drop_reason(w: dict, kind: str, r: dict) -> str | None:

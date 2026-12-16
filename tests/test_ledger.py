@@ -2,6 +2,7 @@
 that missed a sweep runs one, and the ledger never waits on the sweep's own open transaction."""
 
 # pylint: disable=redefined-outer-name,missing-function-docstring  # fixtures by name; test names say it
+import html
 import sqlite3
 import threading
 
@@ -9,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fieldkit import runs
 from fieldkit import scheduler as fk_scheduler
-from sleeper import config, sweep
+from sleeper import config, health, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -185,17 +186,91 @@ def test_the_ledger_never_writes_while_the_sweeps_own_transaction_is_open(env, m
     assert (row["status"], row["error"]) == ("success", None)
 
 
-def test_a_sweep_ebay_cut_off_is_not_a_success(env):
-    """Searches that worked before the limit do not make the sweep a success: most were not made."""
+class Spent(Browser):
+    """eBay's daily limit came up during the sweep."""
+
+    why = "eBay's daily limit is reached"
+
+
+def test_a_sweep_ebay_cut_off_says_what_it_did_and_is_not_a_success(env, monkeypatch):
+    s, db = env
+    told, answer = [], ["sent"]
+
+    def send(*a, **_k):
+        if a[1].startswith("Problem"):
+            told.append(a[1:3])
+        return answer[0]
+
+    def cut(**k):
+        return sweep.run(db, s, browser=lambda: Spent(lambda n: [ROW] if n == 1 else None), **k)
+
+    monkeypatch.setattr(sweep.notify, "send", send)
+    cut(notify_on=False)  # neither a sweep told to be quiet nor one of some wants alerts
+    cut(want_ids=[w["_id"] for w in db.wants()])
+    assert not told
+    answer[0] = "failed: a channel refused the message"
+    cut()
+    answer[0] = "sent"
+    cut()  # the alert that did not leave is tried again
+    row = db.one("SELECT * FROM runs WHERE id = ?", cut())
+    did = "eBay's daily limit is reached. 1 of 2 searches done, 1 listing checked."
+    assert (row["status"], row["listings"], row["error"]) == (
+        "partial",
+        1,
+        f"Stopped early: {did}",
+    )
+    assert runs.coverage(db, row["id"]) == ["eBay: ok, 1 listing, cut short"]
+    assert not runs.last_success(db, health.DELIVERED)  # the cluster still hears of a run of these
+    title, body = told[0]
+    assert len(told) == 2 and title == "Problem: the sweep stopped early"
+    assert body.startswith(f"{did} Next sweep ") and " None" not in body
+    # every place that names the last sweep says the same
+    http = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    said = http.get("/api/v1/deals").json()["last_sweep"]
+    assert said["listings"] == 1 and said["note"].startswith(f"Stopped early: {did} Next sweep ")
+    phone = http.get("/api/v1/status").json()["last_run"]
+    assert (phone["status"], phone["error"]) == ("partial", f"Stopped early: {did}")
+    for path, words in (("/", said["note"]), ("/runs", row["error"])):
+        assert words in html.unescape(http.get(path).text)
+    sweep_with(db, s, lambda _n: [ROW])
+    assert http.get("/api/v1/deals").json()["last_sweep"]["note"] is None
+    cut()  # one got to its end, so this one is news again
+    assert len(told) == 3
+
+
+def test_a_tcgplayer_read_does_not_make_a_refused_sweep_look_cut_short(env, monkeypatch):
     s, db = env
 
-    class Spent(Browser):
-        why = "eBay's daily limit is reached"
+    def collect(_w, _blocked, _defaults, _cache, ok, _failed):
+        ok.append("raw")
+        return []
 
-    run_id = sweep.run(db, s, browser=lambda: Spent(lambda n: [ROW] if n == 1 else None))
-    row = db.one("SELECT status FROM runs WHERE id = ?", run_id)
-    assert row["status"] == "failed"
-    assert runs.coverage(db, run_id) == ["eBay: FAILED (eBay's daily limit is reached)"]
+    monkeypatch.setattr(sweep.tcgplayer, "collect", collect)
+    for source in (Spent, Browser):
+        run_id = sweep.run(db, s, browser=lambda kind=source: kind(lambda _n: None))
+        assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "failed"
+
+
+def test_the_next_sweep_starts_with_what_the_last_one_did_not_reach(env):
+    s, db = env
+    ids = [w["_id"] for w in db.wants()]
+
+    def order():
+        return [w["_id"] for w in health.longest_waiting(db, db.watched())]
+
+    assert order() == ids
+    sweep.run(db, s, browser=lambda: Spent(lambda n: [ROW] if n == 1 else None))
+    assert order() == ids[::-1]  # the second search was refused
+    asked = []
+
+    class Asks(Browser):
+        def search(self, url):
+            asked.append(url)
+            return super().search(url)
+
+    sweep.run(db, s, browser=lambda: Asks(lambda _n: [ROW]))
+    assert "gogeta" in asked[0]
+    assert order() == ids
 
 
 def test_a_run_of_failed_sweeps_sends_one_quiet_alert(env, monkeypatch):
@@ -206,9 +281,6 @@ def test_a_run_of_failed_sweeps_sends_one_quiet_alert(env, monkeypatch):
         if a[1].startswith("Problem"):
             told.append((a[1], a[2], a[5]))
         return answer[0]
-
-    class Spent(Browser):
-        why = "eBay's daily limit is reached"
 
     def refused(**k):
         sweep.run(db, s, browser=lambda: Spent(lambda _n: None), **k)

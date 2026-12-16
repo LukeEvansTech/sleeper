@@ -15,7 +15,7 @@ import threading
 from fieldkit import design, images, mail, notify
 from fieldkit import runs as ledger
 
-from . import sweep
+from . import fresh, sweep
 from .config import Settings
 from .db import DB
 
@@ -107,13 +107,17 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         ),
         key=lambda r: r["ends"],
     )
-    runs = db.all(
-        "SELECT status, searches, failed, alerts FROM runs WHERE id > ? AND id <= ?",
+    runs = db.all(  # a sweep for one new slab reads a few wants only
+        "SELECT status FROM runs WHERE id > ? AND id <= ? AND trigger != ?",
         after,
         last_run,
+        fresh.TRIGGER,
     )
-    # a broken sweep or alert is a problem; a few failed searches are noise, retried next sweep
-    bad = sum(1 for r in runs if r["status"] != "success" or "failed" in r["alerts"])
+    unread = ""
+    if not runs:
+        unread = "No sweeps ran since the last summary."
+    elif not any(r["status"] in ("success", "partial") for r in runs):
+        unread = "No sweep could read eBay since the last summary."
     return {
         "now": now,
         "new_graded": [r for r in new if r["kind"] == "psa"],
@@ -124,10 +128,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         "live": len(live),
         "live_graded": sum(1 for r in live if r["kind"] == "psa"),
         "live_raw": sum(1 for r in live if r["kind"] == "raw"),
-        "runs": len(runs),
-        "bad_runs": bad,
-        "searches": sum(r["searches"] for r in runs),
-        "failed_searches": sum(len(json.loads(r["failed"] or "[]")) for r in runs),
+        "unread": unread,  # why this summary knows of nothing new; "" when a sweep worked
         "last_run": last_run,
     }
 
@@ -135,7 +136,8 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
 def subject(g: dict) -> str:
     if not g["new_count"]:
         more = f", {len(g['new_other'])} other new listings" if g.get("new_other") else ""
-        return f"Sleeper: no new deals, {g['live']} still live{more}"
+        what = "nothing checked" if g["unread"] else "no new deals"
+        return f"Sleeper: {what}, {g['live']} still live{more}"
     parts = [
         f"{len(g[k])} {label}"
         for k, label in (("new_graded", "graded"), ("new_raw", "raw"))

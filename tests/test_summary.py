@@ -129,9 +129,9 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
         (msg["Subject"], "https://sleeper.example/summary/last")
     ]
 
-    # nothing new since: the next summary says so
+    # no sweep since: the next summary says so
     client.post("/summary/send")
-    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: no new deals")
+    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: nothing checked")
 
 
 def test_failed_send_keeps_the_deals_for_next_time(env):
@@ -168,11 +168,27 @@ def test_running_sweeps_and_photo_mismatches_are_left_out(env):
     assert g["last_run"] < running
 
 
-def test_a_failed_baseline_alert_counts_as_a_problem(env):
-    s, db, _ = env
-    baseline(db, s, [row("1", 700)])
-    db.run("INSERT INTO runs (status, alerts) VALUES ('success', 'baseline failed: TimeoutError')")
-    assert summary.gather(db, s)["bad_runs"] == 1
+def test_a_mail_never_reads_as_no_news_when_nothing_was_checked(env):
+    s, db, client = env
+    for before, why in (
+        ((), "No sweeps ran since the last summary."),
+        (("failed", "interrupted"), "No sweep could read eBay since the last summary."),
+        (("failed", "partial"), ""),
+    ):
+        db.run("DELETE FROM runs")
+        db.put(summary.LAST_RUN, 0)
+        for status in before:
+            db.run("INSERT INTO runs (status) VALUES (?)", status)
+        # a sweep for one new slab reads a few wants only, so it does not count
+        db.run("INSERT INTO runs (status, trigger) VALUES ('success', 'new slab')")
+        g = summary.gather(db, s)
+        assert g["unread"] == why
+        assert ("nothing checked" in summary.subject(g)) is bool(why)
+        client.post("/summary/send")
+        for kind in ("html", "plain"):
+            body = FakeSMTP.sent[-1].get_body((kind,)).get_content()
+            assert why in body and "had a problem" not in body
+            assert ("no new deals" in body.lower()) is not bool(why)
 
 
 def test_first_window_survives_a_failed_send(env):
@@ -204,15 +220,6 @@ def test_summary_needs_an_absolute_public_url(monkeypatch):
     assert config.load().common.mail_on
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "")
     assert not config.load().common.mail_on
-
-
-def test_plain_text_carries_sweep_health(env):
-    s, db, client = env
-    baseline(db, s, [row("1", 700)])
-    db.run("INSERT INTO runs (status, alerts) VALUES ('success', 'failed: TimeoutError')")
-    client.post("/summary/send")
-    text = FakeSMTP.sent[-1].get_body(("plain",)).get_content()
-    assert "1 of 1 sweeps had a problem" in text
 
 
 def test_sent_email_has_a_web_copy_and_ended_auctions_drop_out(env):

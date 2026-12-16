@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
-from fieldkit import notify, scheduler
+from fieldkit import notify, runs, scheduler
 
-from . import match, photos
+from . import match, photos, tcgplayer
 from .config import Settings
 from .db import DB
 
@@ -43,6 +44,46 @@ def cut_short(why: str, searches: int, failed: int, listings: int) -> str:
         f"Stopped early: {why}. {searches - failed:,} of {searches:,} searches done, "
         f"{listings:,} listing{'' if listings == 1 else 's'} checked."
     )
+
+
+def ebay_read(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    db: DB,
+    run_id: int,
+    items: Iterable[tuple[str, str]],
+    failed: list[str],
+    down: str,
+    cut: bool,
+    seconds: float,
+) -> None:
+    """Record eBay as a source of a sweep; ``down`` says why it answered nothing, "" if it did."""
+    if down:
+        runs.source(db, run_id, "eBay", error=down, seconds=seconds)
+        return
+    count = sum(not i.startswith(tcgplayer.PREFIX) for i, _ in items)
+    lost = any(not x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
+    runs.source(db, run_id, "eBay", count, partial=lost or cut, seconds=seconds)
+
+
+def tcgplayer_read(
+    db: DB,
+    run_id: int,
+    items: Iterable[tuple[str, str]],
+    searched: list[tuple[int, str]],
+    failed: list[str],
+) -> None:
+    """Record TCGplayer as a source of a sweep: ``items`` is the (id, kind) of each listing. A sweep
+    with no want that uses it records nothing."""
+    lost = any(x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
+    if any(kind == tcgplayer.PREFIX for _, kind in searched):
+        count = sum(i.startswith(tcgplayer.PREFIX) for i, _ in items)
+        runs.source(db, run_id, "TCGplayer", count, partial=lost)
+        db.run(  # the total, for a run that was closed before this
+            "UPDATE runs SET listings = "
+            "(SELECT sum(count) FROM run_sources WHERE run_id = runs.id) WHERE id = ?",
+            run_id,
+        )
+    elif lost:
+        runs.source(db, run_id, "TCGplayer", error="every read failed")
 
 
 def note(s: Settings, run: Any) -> str:

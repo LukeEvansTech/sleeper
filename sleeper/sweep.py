@@ -918,14 +918,15 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
-                answered |= any(rows is not None for rows in rows_for.values())
+                answered |= any(v is not None for v in rows_for.values())  # eBay's, not TCGplayer's
                 n += len(ok) + len(bad)
                 found += f
                 sold += so
                 searched += [(w["_id"], k) for k in ok]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
-            found.sort(key=lambda f: f["want_id"])  # a tie between two prints goes to the first
+            for x in (found, sold):  # a tie between two prints goes to the first
+                x.sort(key=lambda f: f["want_id"])
             uniq = assign(db, found, by_id)
             store(db, run_id, list(uniq.values()), sold, searched)
             for w in wants:
@@ -960,7 +961,6 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         else:
             sent, status = 0, "off for this run"
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
-        # answered is eBay's searches only: a TCGplayer read works whatever eBay says
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.
         db.run(

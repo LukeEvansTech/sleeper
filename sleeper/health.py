@@ -141,7 +141,11 @@ def record(db: DB, run_id: int, want_id: int, tallies: list[dict]) -> None:
 
 
 def prune(db: DB, run_id: int) -> None:
-    db.run("DELETE FROM want_runs WHERE run_id <= ?", run_id - KEEP_RUNS)
+    db.run(  # each search keeps its newest row: longest_waiting reads it
+        "DELETE FROM want_runs WHERE run_id <= ? AND (want_id, kind, run_id) NOT IN "
+        "(SELECT want_id, kind, max(run_id) FROM want_runs GROUP BY want_id, kind)",
+        run_id - KEEP_RUNS,
+    )
 
 
 def never_matches(db: DB) -> list[dict[str, Any]]:

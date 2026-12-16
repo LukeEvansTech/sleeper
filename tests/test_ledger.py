@@ -261,6 +261,17 @@ def test_a_want_whose_raw_search_never_worked_goes_first(env):
     assert order == [gogeta["_id"], vegito["_id"]]
 
 
+def test_old_tallies_go_but_not_the_last_of_a_want(env):
+    _s, db = env
+    vegito, gogeta = (w["_id"] for w in db.wants())
+    tally = {"kind": "psa", "returned": 1, "kept": 1, "reasons": {}}
+    for run_id, want_id in ((1, vegito), (2, vegito), (3, gogeta), (90, gogeta)):
+        health.record(db, run_id, want_id, [tally])
+    health.prune(db, 90)
+    kept = db.all("SELECT run_id, want_id FROM want_runs ORDER BY run_id")
+    assert [tuple(r) for r in kept] == [(2, vegito), (90, gogeta)]
+
+
 def test_a_want_edited_during_a_sweep_does_not_make_it_a_failure(env, monkeypatch):
     s, db = env
     monkeypatch.setattr(sweep, "photo_check", lambda *_a: db.run("DELETE FROM want_runs"))

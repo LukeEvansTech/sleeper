@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS blocked (
 CREATE TABLE IF NOT EXISTS printing_checks (  -- photos compared with the card's other printings
     item_id TEXT NOT NULL,
     want_id INTEGER NOT NULL,
+    key TEXT NOT NULL,  -- the photo and the art it was compared with
+    other TEXT NOT NULL,  -- the other printing it shows, '' for none
     PRIMARY KEY (item_id, want_id)
 );
 """

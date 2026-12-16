@@ -49,6 +49,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(printings, "PAUSE", 0)
     monkeypatch.setattr(photos, "_get", get)
     monkeypatch.setattr(photos, "_save", lambda url, f: True)
+    monkeypatch.setattr(photos, "download", lambda src, dest: None)
     db.save_want(dict(TERRA))
     return db, s, asked
 
@@ -82,9 +83,10 @@ def test_scryfall_names_the_numbers_and_only_the_other_drawings(env):
     assert len(asked) == 2  # kept
 
 
-@pytest.mark.usefixtures("env")
-def test_a_number_that_is_another_card_tells_nothing():
-    assert printings.fetch("fic", "212", "Cloud FIC #212") == printings.NONE
+def test_a_number_that_is_another_card_tells_nothing(env):
+    db, _, _ = env
+    assert printings.others(db, TERRA | {"who": "Cloud FIC #212"}) == printings.NONE
+    assert printings.others(db, TERRA)["numbers"]  # the same answer, kept, for the right name
 
 
 def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):
@@ -145,14 +147,66 @@ def test_a_photo_of_another_drawing_is_blocked_and_each_photo_is_read_once(env, 
     assert printings.check(db, s, deals=False) == 0
 
 
-def test_a_listing_another_want_would_take_is_left_alone(env):
+def test_a_listing_of_another_wanted_printing_goes_to_that_want(env, monkeypatch):
     db, s, _ = env
-    db.save_want(TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil", "need": "surge"})
+    db.save_want(
+        {"set": "FIN", "who": "Cloud FIN #1", "q": "surge", "rawq": "surge", "nostar": True}
+    )
+    db.save_want(
+        TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil", "need": "surge", "raw_max": 5}
+    )
     listing(db, "111", "Terra Surge Foil #223")
-    assert printings.check(db, s, deals=False) == 0 and live(db) == ["111"]
+    assert printings.check(db, s, deals=False) == 1
+    row = db.one("SELECT want_id, cap, deal FROM listings WHERE active = 1")
+    assert (row["want_id"], row["cap"], row["deal"]) == (3, 5, 1)
+    assert printings.check(db, s, deals=False) == 0  # it stays there
+
+
+def test_one_failed_card_or_picture_is_asked_again_later_and_stops_nothing(env, monkeypatch):
+    db, s, asked = env
+    listing(db, "111", "Terra Surge Foil", deal=1)
+    listing(db, "222", "Terra Surge Foil", deal=1)
+
+    def broken(*_):
+        asked.append("x")
+        raise TimeoutError
+
+    get = photos._get  # pylint: disable=protected-access
+    monkeypatch.setattr(photos, "_get", broken)
+    assert printings.check(db, s, deals=True) == 0 and len(asked) == 1  # once, not per listing
+    db.run("DELETE FROM kv WHERE key LIKE 'printings:%'")
+    monkeypatch.setattr(photos, "_get", get)
+    shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
+    monkeypatch.setattr(photos, "_save", broken)
+    assert printings.check(db, s, deals=True) == 0 and len(live(db)) == 2
+    monkeypatch.setattr(photos, "_save", lambda url, f: True)
+    shows(monkeypatch, {"own.jpg": -1, "print-fic-4.jpg": 385})  # the wanted art is unreadable
+    assert printings.check(db, s, deals=True) == 0
+    shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
+    assert printings.check(db, s, deals=True) == 2
+
+
+def test_a_changed_photo_is_compared_again(env, monkeypatch):
+    db, s, _ = env
+    listing(db, "111", "Terra Surge Foil")
+    shows(monkeypatch, {"own.jpg": 300})
+    assert printings.check(db, s, deals=False) == 0
+    shows(monkeypatch, {"print-fic-4.jpg": 385})
+    assert printings.check(db, s, deals=False) == 0  # the same photo is not read again
+    db.run("UPDATE listings SET img = 'https://i.example/new/s-l225.jpg'")
+    assert printings.check(db, s, deals=False) == 1
 
 
 def test_only_magic_wants_are_checked():
     assert printings.own({"set": "PKM", "who": "Pikachu SVP #85"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud FIN #0564"}) == ("fin", "564")
+    assert printings.own({"set": "FIN", "who": "Aerith PPRO #2025-3"}) == ("ppro", "2025-3")
+
+
+def test_a_letter_is_part_of_the_number_and_the_id_pattern_names_wanted_ones():
+    chocobo = {"set": "FIN", "who": "Traveling Chocobo FIN #551a", "id": "chocobo"}
+    assert printings.named(chocobo, "Traveling Chocobo #551b", ["551", "551b"]) == "551b"
+    assert printings.named(chocobo, "Traveling Chocobo #551A", ["551", "551b"]) == ""
+    both = TERRA | {"id": "terra.*(204|212)"}
+    assert printings.named(both, "Terra #204", ["204"]) == ""

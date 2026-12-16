@@ -2,6 +2,7 @@
 
 import json
 import urllib.error
+from email.message import Message
 
 import pytest
 from sleeper import config
@@ -238,7 +239,7 @@ def test_rejected_listings_and_deleted_wants_add_no_sale(env):
 
 
 @pytest.mark.parametrize(
-    "broken", [urllib.error.HTTPError("x", 404, "no", {}, None), TimeoutError()]
+    "broken", [urllib.error.HTTPError("x", 404, "no", Message(), None), TimeoutError()]
 )
 def test_one_broken_page_keeps_the_sales_of_the_other(env, broken):
     _, db, _ = env

@@ -105,6 +105,16 @@ def test_new_psa_10s_alert_until_five_of_the_card_have_turned_up(env):
     assert fresh.turned_up(db)(db.want(2), "-") == set("124567")
 
 
+def test_a_listing_counts_for_its_own_print_and_a_sale_once(env):
+    s, db, _ = env
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))
+    db.run("UPDATE wants SET spec = json_set(spec, '$.family', 1) WHERE id = 2")
+    db.run("INSERT INTO sold VALUES ('7', 1, 'psa', '-', 300, '2026-01-01', 't')")
+    of = fresh.turned_up(db)
+    assert of(db.want(2), "1") == {"7"} and not of(db.want(1), "1")
+    assert of(db.want(2), "-", ["7"]) == {"7"}  # new to the listings, but sold before
+
+
 def test_what_was_listed_before_the_rule_is_not_news(env):
     s, db, sent = env
     old = slab("7", "Zenos MTG PSA 10", 900)
@@ -166,8 +176,8 @@ def test_a_first_psa_10_whose_alert_failed_is_told_next_time(env, monkeypatch):
     said = []
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: said.append(a[1]) or "failed")
     run(db, s, slab("7", "Zenos MTG PSA 10", 900))
-    run(db, s, slab("7", "Zenos MTG PSA 10", 900))
-    assert len(said) == 2
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900), slab("8", "Zenos MTG PSA 10", 800))
+    assert len(said) == 2 and all(t.endswith("$900") for t in said)  # not lost to the cheaper one
 
 
 class Newest:

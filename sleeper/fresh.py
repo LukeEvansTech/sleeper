@@ -8,7 +8,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from fieldkit import scheduler
 
@@ -46,24 +46,22 @@ START = "scarce_from"  # kv: the first sweep with that rule
 WANTS = 10  # wants swept after one look, two searches each and up to 25 photo reads in all
 
 
-def turned_up(db: DB) -> Callable[[dict, str], set[str]]:
-    """The PSA 10s of a want that have turned up so far, listed or sold, each eBay item once.
-    Prints split from one want share their sales, so for those only the star bucket counts."""
-    wants = {w["_id"]: w for w in db.wants()}
-    items: dict[tuple[int, str], set[str]] = {}
-    for r in db.all(
-        f"SELECT l.item_id, l.want_id, l.star FROM listings l WHERE {REAL} "  # nosec B608
-        "UNION ALL SELECT item_id, want_id, star FROM sold WHERE kind = 'psa' AND star NOT LIKE 'g%'"
-    ):
-        comp = match.comp_id(wants[r["want_id"]]) if r["want_id"] in wants else r["want_id"]
-        items.setdefault((comp, r["star"]), set()).add(r["item_id"])
-    prints = Counter(match.comp_id(w) for w in wants.values())
+def turned_up(db: DB) -> Callable[..., set[str]]:
+    """The PSA 10s of a want that have turned up so far, listed (but for the ``new`` ones) or sold,
+    each eBay item once. Prints split from one want share their sales, so for those only a sale in
+    the star bucket counts."""
+    listed: dict[int, set[str]] = {}
+    for r in db.all(f"SELECT l.item_id, l.want_id FROM listings l WHERE {REAL}"):  # nosec B608
+        listed.setdefault(r["want_id"], set()).add(r["item_id"])
+    sales: dict[int, list] = {}
+    for r in db.all("SELECT * FROM sold WHERE kind = 'psa' AND star NOT LIKE 'g%'"):
+        sales.setdefault(r["want_id"], []).append(r)
+    prints = Counter(match.comp_id(w) for w in db.wants())
 
-    def of(w: dict, star: str) -> set[str]:
+    def of(w: dict, star: str, new: Iterable[str] = ()) -> set[str]:
         comp = match.comp_id(w)
-        if prints[comp] > 1:
-            return items.get((comp, star), set())
-        return set().union(*(ids for (c, _), ids in items.items() if c == comp))
+        sold = {r["item_id"] for r in sales.get(comp, []) if prints[comp] < 2 or r["star"] == star}
+        return listed.get(w["_id"], set()) - set(new) | sold
 
     return of
 
@@ -96,23 +94,24 @@ def candidates(db: DB, run_id: int) -> dict[int, list]:
             if r["first_run"] >= start and r["settled"] and r["first_seen"] >= since
         ]
         ids = {r["item_id"] for r in new}
-        new = [r for r in new if len(known(w, r["star"]) - ids) < SCARCE]
+        new = [r for r in new if len(known(w, r["star"], ids)) < SCARCE]
         if new:
             out[w["_id"]] = new
     return out
 
 
 def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
-    """The listings of this sweep to tell of because few PSA 10s of their card have turned up, the
-    cheapest where several came at once, and what to call each."""
+    """The listings of this sweep to tell of because few PSA 10s of their card have turned up, and
+    what to call each: the cheapest where several came at once, an earlier one (its alert failed)
+    before a later one."""
     wants = {w["_id"]: w for w in db.wants()}
     known = turned_up(db)
     out = {}
     for wid, rows in candidates(db, run_id).items():
         new = [r for r in rows if _photo_ok(r) and _label_ok(r, wants[wid], s)]
         if new:
-            r = min(new, key=lambda r: r["usd"] + (r["ship"] or 0))
-            before = known(wants[wid], r["star"]) - {x["item_id"] for x in rows}
+            r = min(new, key=lambda r: (r["first_run"], r["usd"] + (r["ship"] or 0)))
+            before = known(wants[wid], r["star"], [x["item_id"] for x in rows])
             out[r["item_id"]] = "rare PSA 10" if before else "first PSA 10"
     return out
 

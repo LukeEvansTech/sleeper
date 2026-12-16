@@ -70,7 +70,8 @@ def fetch(code: str, number: str, who: str) -> dict:
     every = json.loads(photos._get(card["prints_search_uri"]))["data"]
     time.sleep(PAUSE)
     mine = _drawing(card)[0]
-    numbers, art = set(), {}
+    numbers: set[str] = set()
+    art: dict[str, list[str]] = {}
     for c in sorted(every, key=lambda c: c["set"] != code):  # the wanted set's own first
         if c["set"] == code and c["collector_number"].lower() != number:
             numbers.add(c["collector_number"].lower())

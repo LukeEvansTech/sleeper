@@ -74,6 +74,10 @@ holds what the code does not say.
   until retention and the volume's size are settled.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
+- **TCGplayer is a source of its own in the run ledger. When eBay is down it is recorded after
+  `runs.finish`, not before.** That sweep has failed and says so at once; with a second source read
+  by then, fieldkit would also send its alert about a source failing for three days, for the same
+  fault.
 
 ## Different from fieldkit's APP.md, on purpose
 

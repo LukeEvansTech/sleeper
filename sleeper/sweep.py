@@ -37,7 +37,6 @@ class Source(Protocol):
 
 log = logging.getLogger(__name__)
 ITEM_PAGES_PER_RUN = 25
-SOURCE = "eBay"  # the one source a sweep reads, as the run ledger names it
 
 
 def collect(
@@ -967,12 +966,10 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             "UPDATE runs SET searches = ?, failed = ?, deals = ?, new_deals = ? WHERE id = ?",
             *(n, json.dumps(failed), deals, sent, run_id),
         )
-        got = (
-            {"count": len(uniq), "partial": bool(failed or cut)}
-            if answered
-            else {"error": why or ("every search failed" if n else "nothing searched")}
-        )
-        runs.source(db, run_id, SOURCE, seconds=time.monotonic() - began, **got)
+        down = "" if answered else why or ("every search failed" if n else "nothing searched")
+        health.ebay_read(db, run_id, uniq, failed, down, bool(cut), time.monotonic() - began)
+        if answered:
+            health.tcgplayer_read(db, run_id, uniq, searched, failed)
         full = not only and not want_ids
         runs.finish(
             db,
@@ -984,6 +981,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             noun="sweep" if full and not cut else "part sweep",  # only a whole one clears the mark
             open="runs",
         )
+        if not answered:  # only now: a failed run that read something alerts twice for eBay
+            health.tcgplayer_read(db, run_id, uniq, searched, failed)
         if full and answered:
             health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")

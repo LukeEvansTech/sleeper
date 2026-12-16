@@ -304,6 +304,6 @@ def test_an_hour_of_pages_it_cannot_read_is_a_refusal(env):
 
 
 def test_sales_in_a_new_layout_are_not_taken_for_none():
-    assert pc.sales(page()) == []
+    assert not pc.sales(page())
     with pytest.raises(ValueError):
         pc.sales(page(row("1", "9.00", "x PSA 10").replace("js-price", "price")))

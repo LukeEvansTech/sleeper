@@ -25,9 +25,10 @@ from .db import DB
 
 log = logging.getLogger(__name__)
 SITE = "https://www.pricecharting.com"
-EVERY = "1-58/3 * * * *"  # 480 pages a day, one each for that many cards
-PAUSE = 10  # seconds between the parts of one set's list
+EVERY = "1-58/3 * * * *"  # 480 reads a day, one each for that many cards
+PAUSE = 10  # seconds between the parts of one read: a long set list, a card listed twice
 REFUSED = "pricecharting_refused"  # kv: when the site last refused, until a read works again
+TOLD = "pricecharting_told"  # kv: that refusal was told
 SETS_MTG = {
     "FIN": "magic-final-fantasy",
     "FIC": "magic-final-fantasy-commander",
@@ -86,6 +87,7 @@ def card_of(w: dict) -> tuple[str, str] | None:
         if not m:
             return None
         lang = next((v for k, v in LANGS.items() if k in who), "")
+        lang = lang or (f"{w['lang']}-" if w.get("lang") in match.LANG_PLACES else "")
         name = re.sub(r"\s*\([^)]*\)", "", m[2]).replace(":", "").strip().lower()
         slug = "promo" if "promo" in name else SETS_PKM.get(lang + name) or name.replace(" ", "-")
         return f"pokemon-{lang}{slug}", _number(m[1])
@@ -99,7 +101,7 @@ def card_of(w: dict) -> tuple[str, str] | None:
 
 
 def _words(s: str) -> set[str]:
-    return set(re.findall(r"[a-zé]{3,}", s.lower().replace("'", ""))) - {"the", "and", "summon"}
+    return set(re.findall(r"\w+", s.lower().replace("'", "")))
 
 
 def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
@@ -112,20 +114,22 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
     for name, uri in products:
         base, _, no = name.rpartition("#")
         kind = " ".join(re.findall(r"\[([^\]]*)\]", base)).lower()
-        title = _words(re.sub(r"\[[^\]]*\]", "", base))
         if _number(no.strip()) != card[1]:
             continue
-        if card[0].startswith("pokemon") and not title & _words(who):
+        # the promo series share their numbers, so there the whole name must be the want's
+        title = _words(re.sub(r"\[[^\]]*\]", "", base))
+        whole = card[0].endswith("promo")
+        if w.get("set") == "PKM" and not (title <= _words(who) if whole else title & _words(who)):
             continue
-        if card[0].endswith("promo") and not title <= _words(who):
-            continue  # several promo series share their numbers
         found.append((name, uri, kind))
     if w.get("set") == "PKM":
-        first = "1st edition" in who
-        found = [f for f in found if ("1st" in f[2]) == first and "reverse" not in f[2]]
+        for mark, asked in (("1st", "1st edition" in who), ("reverse", "reverse" in who)):
+            found = [f for f in found if (mark in f[2]) == asked]
         found = [f for f in found if not f[2]] or found
     elif w.get("set") == "DBS":
         found = [f for f in found if ("spr" in f[2]) == ("(sr)" not in who)]
+    elif re.search(r"non-?foil", who):
+        found = [f for f in found if "foil" not in f[2]]
     else:
         surge = [f for f in found if "surge" in f[2]]
         if "surge" in who:  # some sets' surge foils are listed as plain "Foil"
@@ -176,6 +180,13 @@ def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
 
 
 def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
+    """Keep a set's list of cards. One that fails part way keeps the list of last week, and is
+    tried again later; a set the site does not have is kept as empty."""
+    db.run(
+        "INSERT INTO price_sets (slug, tried_at) VALUES (?, datetime('now')) "
+        "ON CONFLICT (slug) DO UPDATE SET tried_at = excluded.tried_at",
+        slug,
+    )
     products: list[list[str]] = []
     cursor = "0"
     path = f"/console/{urllib.parse.quote(slug, safe='&')}?sort=&when=none&format=json&cursor="
@@ -188,50 +199,66 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
                 break
             cursor = after
             time.sleep(PAUSE)
-    except (ValueError, KeyError, urllib.error.HTTPError) as e:
-        if isinstance(e, urllib.error.HTTPError) and e.code != 404:
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
             raise
-        log.warning("PriceCharting has no set %s", slug)  # kept as empty: asked again in a week
+        log.warning("PriceCharting has no set %s", slug)
     db.run(
-        "INSERT OR REPLACE INTO price_sets (slug, products, read_at) VALUES (?, ?, datetime('now'))",
-        slug,
+        "UPDATE price_sets SET products = ?, read_at = datetime('now') WHERE slug = ?",
         json.dumps(products),
+        slug,
     )
 
 
-def _read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
-    rows = []
-    for n, (name, uri) in enumerate(pages):
-        if n:
-            time.sleep(PAUSE)
-        path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
-        rows += keep(w, name, sales(get(path)))
+def _store(db: DB, w: dict, rows: list[dict]) -> int:
+    """Add the sales not there yet, unless the want was deleted meanwhile. A listing that was
+    rejected (blocked, another card's photo, not the slab it claims) is no sale of this card."""
     with db.tx() as c:
+        if not c.execute("SELECT 1 FROM wants WHERE id = ?", (w["_id"],)).fetchone():
+            return 0
         before = c.total_changes
         c.executemany(
-            "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "
-            "VALUES (:item_id, :want_id, 'psa', :star, :usd, :date, :title)",
+            """INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title)
+               SELECT :item_id, :want_id, 'psa', :star, :usd, :date, :title
+               WHERE NOT EXISTS (SELECT 1 FROM blocked WHERE item_id = :item_id)
+               AND NOT EXISTS (SELECT 1 FROM listings WHERE item_id = :item_id AND (
+                   coalesce(json_extract(art, '$.verdict'), '') IN ('differs', 'unwanted')
+                   OR coalesce(json_extract(slab, '$.hold'), 0)
+                   OR (coalesce(json_extract(slab, '$.grader'), '') = 'NONE'
+                       AND coalesce(json_extract(slab, '$.sure'), 0))))""",
             [r | {"want_id": match.comp_id(w)} for r in rows],
         )
         return c.total_changes - before
 
 
+def _read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
+    new = 0
+    for n, (name, uri) in enumerate(pages):
+        if n:
+            time.sleep(PAUSE)
+        path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
+        new += _store(db, w, keep(w, name, sales(get(path))))
+    return new
+
+
 def step(db: DB, get: Callable[[str], str] = _get) -> str:
     """Read the one thing most due, and say what. "" when all is read for now."""
-    wants = [(w, card) for w in db.wants() if (card := card_of(w))]
-    fresh = {
-        r["slug"]: r["products"]
-        for r in db.all("SELECT * FROM price_sets WHERE read_at > datetime('now', '-7 days')")
-    }
-    for _, (slug, _no) in wants:
-        if slug not in fresh:
+    wants = [(w, card[0]) for w in db.wants() if (card := card_of(w))]
+    sets = {r["slug"]: r for r in db.all("SELECT * FROM price_sets")}
+    now = dt.datetime.now(dt.UTC)
+
+    def since(**ago: int) -> str:
+        return (now - dt.timedelta(**ago)).strftime("%Y-%m-%d %H:%M:%S")
+
+    for slug in dict.fromkeys(slug for _, slug in wants):
+        r = sets.get(slug)
+        if not r or (r["read_at"] < since(days=7) and r["tried_at"] < since(hours=6)):
             _read_set(db, slug, get)
             return f"set {slug}"
     done = {r["want_id"]: r["read_at"] for r in db.all("SELECT want_id, read_at FROM price_reads")}
-    lists = {slug: json.loads(products) for slug, products in fresh.items()}
-    day_ago = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=20)).strftime("%Y-%m-%d %H:%M:%S")
-    for w, (slug, _no) in sorted(wants, key=lambda x: done.get(x[0]["_id"], "")):
-        if done.get(w["_id"], "") > day_ago:
+    lists = {slug: json.loads(r["products"]) for slug, r in sets.items()}
+    for w, slug in sorted(wants, key=lambda x: done.get(x[0]["_id"], "")):
+        if done.get(w["_id"], "") > since(hours=20):
             return ""
         pages = pages_of(w, lists[slug])
         if not pages:
@@ -248,7 +275,7 @@ def step(db: DB, get: Callable[[str], str] = _get) -> str:
 
 
 def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
-    """One read, unless the site refused one in the last day. The first refusal sends an alert."""
+    """One read, unless the site refused one in the last day. A refusal sends one alert."""
     refused = db.get(REFUSED, None)
     now = dt.datetime.now(dt.UTC)
     if refused and now - dt.datetime.fromisoformat(refused) < dt.timedelta(days=1):
@@ -256,21 +283,10 @@ def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
     try:
         did = step(db, get)
     except urllib.error.HTTPError as e:
-        if e.code not in (403, 429):
-            log.warning("PriceCharting: HTTP %d", e.code)
-            return
-        db.put(REFUSED, now.isoformat())
-        log.warning("PriceCharting refused a read (HTTP %d): stopped for a day", e.code)
-        if not refused:
-            notify.send(
-                s.common.apprise_urls,
-                "Problem: no new sold prices",
-                "PriceCharting refused Sleeper. It tries again once a day.",
-                s.common.link("/runs"),
-                "Open Runs",
-                db=db,
-                common=s.common,
-            )
+        log.warning("PriceCharting: HTTP %d", e.code)
+        if e.code in (403, 429):
+            db.put(REFUSED, now.isoformat())
+            _tell(db, s)
         return
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.warning("PriceCharting: %s", type(e).__name__)
@@ -279,6 +295,23 @@ def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
         log.info("PriceCharting: %s", did)
         if refused:
             db.put(REFUSED, None)
+            db.put(TOLD, None)
+
+
+def _tell(db: DB, s: Settings) -> None:
+    if db.get(TOLD, None):
+        return
+    sent = notify.send(
+        s.common.apprise_urls,
+        "Problem: no new sold prices",
+        "PriceCharting refused Sleeper. It tries again once a day.",
+        s.common.link("/runs"),
+        "Open Runs",
+        db=db,
+        common=s.common,
+    )
+    if sent == "sent":  # marked only once it is, so a failed send is tried at the next refusal
+        db.put(TOLD, True)
 
 
 def watch(db: DB, s: Settings) -> None:

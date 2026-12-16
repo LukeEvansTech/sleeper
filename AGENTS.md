@@ -39,8 +39,8 @@ holds what the code does not say.
   are all allowed for a source that refuses a plain fetch. Use the lightest one that works. As
   built: a blocked eBay load is retried as is, and sold prices come from a signed-in browser
   through `/api/sold`.
-- **PriceCharting is read slowly and as itself** (`pricecharting.py`): one page every three minutes,
-  sent as `sleeper`. Its search page refuses apps, so a card's page comes from its set's list by
+- **PriceCharting is read slowly and as itself** (`pricecharting.py`): one card every three minutes
+  (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses apps, so a card's page comes from its set's list by
   number and finish. On a 403 or 429 it stops for a day and says so once; do not work round that one.
 - **TCGplayer is read with a browser's User-Agent** (owner's decision, 2026-12-10): its listings
   feed answers 403 to any other client, and `tcgplayer.py` sends that one header. Like an eBay

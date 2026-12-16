@@ -72,10 +72,22 @@ def test_the_foil_page_of_the_number():
     assert [u for _, u in pc.pages_of(want("Tidus FIC #213 Borderless", "FIN"), both)] == ["x"]
 
 
-def test_a_promo_number_needs_the_name():
+def test_a_promo_number_needs_the_whole_name():
     w = want("Eevee 173 · Scarlet & Violet Promo")
-    found = pc.pages_of(w, [["Pikachu #173", "a"], ["Eevee #173", "b"], ["Eevee V #173 ", "c"]])
-    assert ("Pikachu #173", "a") not in found and ("Eevee #173", "b") in found
+    assert pc.pages_of(w, [["Pikachu #173", "a"], ["Eevee #173", "b"], ["Eevee V #173", "c"]]) == [
+        ("Eevee #173", "b")
+    ]
+
+
+def test_the_finish_and_language_asked_for():
+    plain = want("Buster Sword FIN #351 Non-foil", "FIN")
+    assert [u for _, u in pc.pages_of(plain, PRODUCTS)] == ["buster-sword-borderless-351"]
+    both = [["Pikachu #25", "a"], ["Pikachu [Reverse Holo] #25", "b"]]
+    assert pc.pages_of(want("Pikachu 025/165 · SV: 151 (Reverse Holo)"), both)[0][1] == "b"
+    assert pc.pages_of(want("Pikachu 025/165 · SV: 151"), both) == [("Pikachu #25", "a")]
+    assert pc.card_of(want("Eevee 210/184 · VMAX Climax", lang="japanese"))[0] == (
+        "pokemon-japanese-vmax-climax"
+    )
 
 
 def test_only_the_psa_10_tab_and_this_print():
@@ -155,6 +167,7 @@ def test_a_refusal_stops_it_for_a_day_and_says_so_once(env):
     pc.tick(db, s, refuse)
     assert len(asked) == 1 and sent == ["Problem: no new sold prices"]
     db.put(pc.REFUSED, "2026-01-01T00:00:00+00:00")
+    db.run("UPDATE price_sets SET tried_at = '2026-01-01 00:00:00'")
     pc.tick(db, s, refuse)
     assert len(asked) == 2 and len(sent) == 1
 
@@ -168,3 +181,81 @@ def test_an_unknown_set_is_kept_as_empty(env):
     pc.tick(db, s, get)
     assert db.one("SELECT products FROM price_sets")["products"] == "[]"
     assert pc.step(db, get) == "" and not sent
+
+
+def test_a_set_that_fails_does_not_hold_up_the_cards(env):
+    s, db, sent = env
+    db.save_want(want("Mewtwo GX 78 · Shining Legends"))
+    asked = []
+
+    def get(path):
+        asked.append(path)
+        if "final-fantasy" in path:
+            raise urllib.error.HTTPError(path, 503, "busy", {}, None)
+        if path.startswith("/console/"):
+            return json.dumps(
+                {"products": [{"productName": "Mewtwo GX #78", "productUri": "m-78"}]}
+            )
+        return page(row("1", "6,300.00", "Mewtwo GX 78 PSA 10"))
+
+    for _ in range(4):
+        pc.tick(db, s, get)
+    assert len(asked) == 3 and asked[-1] == "/game/pokemon-shining-legends/m-78" and not sent
+
+
+def test_a_broken_list_keeps_last_weeks(env):
+    s, db, _ = env
+    db.run(
+        "INSERT INTO price_sets VALUES ('magic-final-fantasy', ?, '2026-01-01 00:00:00', "
+        "'2026-01-01 00:00:00')",
+        json.dumps(PRODUCTS),
+    )
+    pc.tick(db, s, lambda path: "<html>")
+    assert json.loads(db.one("SELECT products FROM price_sets")["products"]) == PRODUCTS
+    asked = []
+    pc.tick(db, s, lambda path: asked.append(path) or page())
+    assert asked == ["/game/magic-final-fantasy/buster-sword-borderless-foil-351"]
+
+
+def test_rejected_listings_and_deleted_wants_add_no_sale(env):
+    _, db, _ = env
+    rows = [
+        {"item_id": i, "star": "-", "usd": 9.0, "date": "2026-12-01", "title": "t"} for i in "123"
+    ]
+    db.run("INSERT INTO blocked (item_id, reason) VALUES ('1', 'x')")
+    db.run(
+        "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, art) "
+        "VALUES ('2', 'psa', 1, 't', 9, '-', '', '', ?)",
+        json.dumps({"verdict": "differs"}),
+    )
+    assert pc._store(db, FOIL | {"_id": 1}, rows) == 1
+    assert [r["item_id"] for r in db.all("SELECT item_id FROM sold")] == ["3"]
+    assert pc._store(db, FOIL | {"_id": 99}, [rows[0] | {"item_id": "4"}]) == 0
+
+
+def test_one_broken_page_keeps_the_sales_of_the_other(env):
+    _, db, _ = env
+
+    def get(path):
+        if path.endswith("/b"):
+            raise urllib.error.HTTPError(path, 404, "no", {}, None)
+        return page(row("1", "240.00", "Buster Sword 351 Foil PSA 10"))
+
+    with pytest.raises(urllib.error.HTTPError):
+        pc._read_card(db, FOIL | {"_id": 1}, "x", [("a [Foil] #1", "a"), ("b [Foil] #1", "b")], get)
+    assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
+
+
+def test_a_failed_alert_is_tried_at_the_next_refusal(env, monkeypatch):
+    s, db, _ = env
+    sends = []
+    monkeypatch.setattr(pc.notify, "send", lambda *a, **k: sends.append(1) or "failed")
+
+    def refuse(path):
+        raise urllib.error.HTTPError(path, 429, "no", {}, None)
+
+    for _ in range(2):
+        pc.tick(db, s, refuse)
+        db.put(pc.REFUSED, "2026-01-01T00:00:00+00:00")
+        db.run("DELETE FROM price_sets")
+    assert len(sends) == 2

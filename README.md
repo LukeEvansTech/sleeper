@@ -73,7 +73,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   raw copies against the flat raw ceiling of the want (`raw_max`), with no photo to check, and the deal
   page opens the product on TCGplayer.
 - **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so PSA 10 sales are read
-  from PriceCharting: one page every three minutes, each card about once a day, its latest 30 eBay
+  from PriceCharting: one read every three minutes, each card about once a day, its latest 30 eBay
   sales with the price paid. It has no Union Arena, and a refused read stops it for a day. Sales
   can also be posted to `POST /api/sold`.
 - **At once**: a PSA 10 under $50 with delivery to buy now, and the first PSA 10 ever seen of a card,

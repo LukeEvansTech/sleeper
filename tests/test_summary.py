@@ -343,3 +343,15 @@ def test_an_unsent_mail_sends_one_quiet_alert_until_one_goes_out(env, monkeypatc
     assert told[1:] == [
         ("Problem: the mail failed", f"Reason: a sweep ran for over an hour. {after}")
     ]
+
+
+def test_a_new_listing_means_something_was_checked(env):
+    s, db, client = env
+    baseline(db, s, [])
+    sweep.run(db, s, trigger="new slab", browser=lambda: Browser([row("7", 5000)]))
+    g = summary.gather(db, s)
+    assert g["unread"] and len(g["new_other"]) == 1
+    client.post("/summary/send")
+    mail = FakeSMTP.sent[-1]
+    assert "no new deals" in mail["Subject"] and "1 other new listing" in mail["Subject"]
+    assert "Nothing checked" not in mail.get_body(("html",)).get_content()

@@ -910,7 +910,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         defaults, blocked = db.defaults(), db.blocked()
         today = dt.date.today().isoformat()
         found, sold, searched, failed = [], [], [], []
-        n = 0
+        n, answered = 0, False
         say(f"source: {'eBay Browse API' if s.ebay_api and not browser else 'browser'}")
         cache: dict = {}
         with (browser or (lambda: default_source(s)))() as b:
@@ -918,6 +918,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
+                answered |= any(rows is not None for rows in rows_for.values())
                 n += len(ok) + len(bad)
                 found += f
                 sold += so
@@ -959,8 +960,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         else:
             sent, status = 0, "off for this run"
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
-        # its tallies are of eBay's searches only: a TCGplayer read works whatever eBay says
-        answered = db.one("SELECT 1 FROM want_runs WHERE run_id = ? LIMIT 1", run_id)
+        # answered is eBay's searches only: a TCGplayer read works whatever eBay says
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.
         db.run(

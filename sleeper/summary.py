@@ -136,7 +136,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
 def subject(g: dict) -> str:
     if not g["new_count"]:
         more = f", {len(g['new_other'])} other new listings" if g.get("new_other") else ""
-        what = "nothing checked" if g["unread"] else "no new deals"
+        what = "nothing checked" if g["unread"] and not g.get("new_other") else "no new deals"
         return f"Sleeper: {what}, {g['live']} still live{more}"
     parts = [
         f"{len(g[k])} {label}"

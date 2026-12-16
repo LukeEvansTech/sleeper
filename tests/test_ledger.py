@@ -251,6 +251,24 @@ def test_a_tcgplayer_read_does_not_make_a_refused_sweep_look_cut_short(env, monk
         assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "failed"
 
 
+def test_a_want_whose_raw_search_never_worked_goes_first(env):
+    s, db = env
+    vegito, gogeta = db.wants()
+    raw = {k: v for k, v in gogeta.items() if not k.startswith("_")} | {"rawq": "gogeta"}
+    db.save_want(raw, gogeta["_id"])
+    sweep.run(db, s, browser=lambda: Spent(lambda n: [ROW] if n < 3 else None))
+    order = [w["_id"] for w in health.longest_waiting(db, db.watched())]
+    assert order == [gogeta["_id"], vegito["_id"]]
+
+
+def test_a_want_edited_during_a_sweep_does_not_make_it_a_failure(env, monkeypatch):
+    s, db = env
+    monkeypatch.setattr(sweep, "photo_check", lambda *_a: db.run("DELETE FROM want_runs"))
+    run_id = sweep_with(db, s, lambda _n: [ROW])
+    row = db.one("SELECT * FROM runs WHERE id = ?", run_id)
+    assert (row["status"], row["listings"]) == ("success", 1)
+
+
 def test_the_next_sweep_starts_with_what_the_last_one_did_not_reach(env):
     s, db = env
     ids = [w["_id"] for w in db.wants()]

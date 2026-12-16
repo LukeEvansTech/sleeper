@@ -84,13 +84,16 @@ def longest_waiting(db: DB, wants: list[dict]) -> list[dict]:
     """The wants in the order to search them: first those eBay answered for longest ago, so a
     sweep that is cut off does not miss the same cards as the last one."""
     last = {
-        r["want_id"]: r["run"]
-        for r in db.all(  # a want counts as of its older search: graded may have worked, raw not
-            "SELECT want_id, min(run) AS run FROM (SELECT want_id, max(run_id) AS run "
-            "FROM want_runs GROUP BY want_id, kind) GROUP BY want_id"
+        (r["want_id"], r["kind"]): r["run"]
+        for r in db.all(
+            "SELECT want_id, kind, max(run_id) AS run FROM want_runs GROUP BY want_id, kind"
         )
     }
-    return sorted(wants, key=lambda w: last.get(w["_id"], 0))
+
+    def oldest(w: dict) -> int:  # graded may have worked and raw not, or never
+        return min((last.get((w["_id"], kind), 0) for kind, _ in match.searches(w)), default=0)
+
+    return sorted(wants, key=oldest)
 
 
 def drop_reason(w: dict, kind: str, r: dict) -> str | None:

@@ -57,7 +57,9 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))  # nosec B104
         return 0
     if a.cmd == "sweep":
-        run_id = sweep.run(db, s, trigger="cli", only=a.only, notify_on=not a.no_notify)
+        run_id = sweep.run(
+            db, s, trigger="some cards" if a.only else "cli", only=a.only, notify_on=not a.no_notify
+        )
         row = db.one("SELECT status FROM runs WHERE id = ?", run_id)
         return 0 if row and row["status"] == "success" else 1
     if a.cmd == "push-test":

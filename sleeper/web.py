@@ -838,7 +838,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         w = db.want(want_id)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        start("manual", want_ids=[want_id])
+        start("one card", want_ids=[want_id])
         return RedirectResponse("/runs", status_code=303)
 
     def runs_context(_request: Request) -> dict:

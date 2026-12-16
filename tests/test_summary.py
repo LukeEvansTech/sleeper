@@ -3,6 +3,7 @@
 import html
 import re
 import smtplib
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -131,7 +132,7 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
 
     # no sweep since: the next summary says so
     client.post("/summary/send")
-    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: nothing checked")
+    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: wants not checked")
 
 
 def test_failed_send_keeps_the_deals_for_next_time(env):
@@ -168,27 +169,52 @@ def test_running_sweeps_and_photo_mismatches_are_left_out(env):
     assert g["last_run"] < running
 
 
-def test_a_mail_never_reads_as_no_news_when_nothing_was_checked(env):
+def test_a_mail_never_reads_as_no_news_when_the_wants_were_not_checked(env):
     s, db, client = env
+    full, card = "schedule", "one card"
     for before, why in (
         ((), "No sweeps ran since the last summary."),
-        (("failed", "interrupted"), "No sweep could read eBay since the last summary."),
-        (("failed", "partial"), ""),
+        (
+            (("success", card), ("success", "new slab"), ("success", "some cards")),
+            "No full sweep ran since the last summary.",
+        ),
+        (
+            (("failed", full), ("interrupted", "manual"), ("success", card)),
+            "No full sweep could read eBay since the last summary.",
+        ),
+        ((("failed", full), ("partial", full)), ""),
     ):
         db.run("DELETE FROM runs")
         db.put(summary.LAST_RUN, 0)
-        for status in before:
-            db.run("INSERT INTO runs (status) VALUES (?)", status)
-        # a sweep for one new slab reads a few wants only, so it does not count
-        db.run("INSERT INTO runs (status, trigger) VALUES ('success', 'new slab')")
+        for run in before:
+            db.run("INSERT INTO runs (status, trigger) VALUES (?, ?)", *run)
         g = summary.gather(db, s)
         assert g["unread"] == why
-        assert ("nothing checked" in summary.subject(g)) is bool(why)
+        assert ("wants not checked" in summary.subject(g)) is bool(why)
         client.post("/summary/send")
         for kind in ("html", "plain"):
             body = FakeSMTP.sent[-1].get_body((kind,)).get_content()
             assert why in body and "had a problem" not in body
             assert ("no new deals" in body.lower()) is not bool(why)
+
+
+def test_a_card_swept_by_hand_is_not_a_check_of_the_wants(env):
+    s, db, client = env
+    baseline(db, s, [])
+    asked = []
+    want = db.wants()[0]["_id"]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(sweep, "run", lambda *_a, **k: asked.append((k["trigger"], k["want_ids"])))
+        client.post(f"/wants/{want}/sweep")
+        for _ in range(100):
+            if asked:
+                break
+            time.sleep(0.02)
+    assert asked == [("one card", [want])]
+    sweep.run(db, s, trigger="one card", browser=lambda: Browser([row("7", 5000)]))
+    client.post("/summary/send")
+    subject = FakeSMTP.sent[-1]["Subject"]
+    assert "wants not checked" in subject and "1 other new listing" in subject
 
 
 def test_first_window_survives_a_failed_send(env):
@@ -343,15 +369,3 @@ def test_an_unsent_mail_sends_one_quiet_alert_until_one_goes_out(env, monkeypatc
     assert told[1:] == [
         ("Problem: the mail failed", f"Reason: a sweep ran for over an hour. {after}")
     ]
-
-
-def test_a_new_listing_means_something_was_checked(env):
-    s, db, client = env
-    baseline(db, s, [])
-    sweep.run(db, s, trigger="new slab", browser=lambda: Browser([row("7", 5000)]))
-    g = summary.gather(db, s)
-    assert g["unread"] and len(g["new_other"]) == 1
-    client.post("/summary/send")
-    mail = FakeSMTP.sent[-1]
-    assert "no new deals" in mail["Subject"] and "1 other new listing" in mail["Subject"]
-    assert "Nothing checked" not in mail.get_body(("html",)).get_content()

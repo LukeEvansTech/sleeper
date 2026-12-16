@@ -22,6 +22,7 @@ from .db import DB
 log = logging.getLogger(__name__)
 
 RATING_ORDER = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
+PART = (fresh.TRIGGER, "one card", "some cards")  # triggers of sweeps that read a few wants only
 LAST_RUN = "summary_last_run"  # kv: the newest run the last sent summary covered
 FIRST_FROM = "summary_first_from"  # kv: where the first summary starts, until one is sent
 LAST_HTML = "summary_last_html"  # kv: the last sent email, with web photos
@@ -107,17 +108,19 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         ),
         key=lambda r: r["ends"],
     )
-    runs = db.all(  # a sweep for one new slab reads a few wants only
-        "SELECT status FROM runs WHERE id > ? AND id <= ? AND trigger != ?",
+    runs = db.all(
+        "SELECT status, trigger FROM runs WHERE id > ? AND id <= ?",
         after,
         last_run,
-        fresh.TRIGGER,
     )
+    full = [r["status"] for r in runs if r["trigger"] not in PART]
     unread = ""
     if not runs:
         unread = "No sweeps ran since the last summary."
-    elif not any(r["status"] in ("success", "partial") for r in runs):
-        unread = "No sweep could read eBay since the last summary."
+    elif not full:
+        unread = "No full sweep ran since the last summary."
+    elif not {"success", "partial"} & set(full):
+        unread = "No full sweep could read eBay since the last summary."
     return {
         "now": now,
         "new_graded": [r for r in new if r["kind"] == "psa"],
@@ -128,7 +131,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         "live": len(live),
         "live_graded": sum(1 for r in live if r["kind"] == "psa"),
         "live_raw": sum(1 for r in live if r["kind"] == "raw"),
-        "unread": unread,  # why this summary knows of nothing new; "" when a sweep worked
+        "unread": unread,  # why it cannot say nothing is new; "" when a full sweep worked
         "last_run": last_run,
     }
 
@@ -136,7 +139,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
 def subject(g: dict) -> str:
     if not g["new_count"]:
         more = f", {len(g['new_other'])} other new listings" if g.get("new_other") else ""
-        what = "nothing checked" if g["unread"] and not g.get("new_other") else "no new deals"
+        what = "wants not checked" if g["unread"] else "no new deals"
         return f"Sleeper: {what}, {g['live']} still live{more}"
     parts = [
         f"{len(g[k])} {label}"

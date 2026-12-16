@@ -28,6 +28,7 @@ SITE = "https://www.pricecharting.com"
 EVERY = "1-58/3 * * * *"  # 480 reads a day, one each for that many cards
 PAUSE = 10  # seconds between the parts of one read: a long set list, a card listed twice
 REFUSED = "pricecharting_refused"  # kv: when the site last refused, until a read works again
+REFUSALS = (403, 429)
 TOLD = "pricecharting_told"  # kv: that refusal was told
 SETS_MTG = {
     "FIN": "magic-final-fantasy",
@@ -63,7 +64,7 @@ SETS_PKM = {
 MTG_NO = re.compile(r"\b([A-Z]{3}) #([\w-]+)", re.I)
 PKM_NO = re.compile(r"\b([A-Z]{0,4}\d+[a-z]?)(?:/[\w-]+)?(?: 1st Edition)? · (.+)$")
 DBS_NO = re.compile(r"^((?:BT|TB)\d+)-\d+")
-LANGS = {"(JP)": "japanese-", "(Japanese)": "japanese-", "(CN)": "chinese-", "(KR)": "korean-"}
+LANGS = {"(JP)": "japanese", "(Japanese)": "japanese", "(CN)": "chinese", "(KR)": "korean"}
 TAB = re.compile(r'<div[^>]*class="[^"]*completed-auctions-([\w-]+)')
 ROW = re.compile(r'<tr[^>]*id="ebay-(\d+)"(.*?)</tr>', re.S)
 
@@ -78,6 +79,12 @@ def _number(no: str) -> str:
     return re.sub(r"(?<![0-9])0+(?=\d)", "", no.lower())
 
 
+def lang_of(w: dict) -> str:
+    """The language of a print, from the want's setting or the mark in its name; "" for English."""
+    lang = w.get("lang") or next((v for k, v in LANGS.items() if k in w["who"]), "")
+    return "" if lang == "english" else lang
+
+
 def card_of(w: dict) -> tuple[str, str] | None:
     """(PriceCharting's set, card number) of a want, or None for a card it does not list by set
     (Union Arena, and Magic promos)."""
@@ -86,8 +93,7 @@ def card_of(w: dict) -> tuple[str, str] | None:
         m = PKM_NO.search(who)
         if not m:
             return None
-        lang = next((v for k, v in LANGS.items() if k in who), "")
-        lang = lang or (f"{w['lang']}-" if w.get("lang") in match.LANG_PLACES else "")
+        lang = f"{lang_of(w)}-".lstrip("-")
         name = re.sub(r"\s*\([^)]*\)", "", m[2]).replace(":", "").strip().lower()
         slug = "promo" if "promo" in name else SETS_PKM.get(lang + name) or name.replace(" ", "-")
         return f"pokemon-{lang}{slug}", _number(m[1])
@@ -116,11 +122,12 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         kind = " ".join(re.findall(r"\[([^\]]*)\]", base)).lower()
         if _number(no.strip()) != card[1]:
             continue
-        # the promo series share their numbers, so there the whole name must match
         title = _words(re.sub(r"\[[^\]]*\]", "", base))
-        whole = card[0].endswith("promo")
-        if w.get("set") == "PKM" and not (title <= _words(who) if whole else title & _words(who)):
-            continue
+        if w.get("set") == "PKM":
+            # the promo series share their numbers, so there the whole name must match
+            mine = _words(re.sub(r"\([^)]*\)", "", who[: PKM_NO.search(w["who"]).start()]))
+            if not (title == mine if card[0].endswith("promo") else title & mine):
+                continue
         found.append((name, uri, kind))
     if w.get("set") == "PKM":
         for mark, asked in (("1st", "1st edition" in who), ("reverse", "reverse" in who)):
@@ -128,14 +135,14 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         found = [f for f in found if not f[2]] or found
     elif w.get("set") == "DBS":
         found = [f for f in found if ("spr" in f[2]) == ("(sr)" not in who)]
-    elif re.search(r"non-?foil", who):
+    elif re.search(r"\bno[nt]?\W*foil", who):
         found = [f for f in found if "foil" not in f[2]]
     else:
         surge = [f for f in found if "surge" in f[2]]
         if "surge" in who:  # some sets' surge foils are listed as plain "Foil"
             found = surge or found
         else:
-            found = [f for f in found if f not in surge]
+            found = [f for f in found if f not in surge] or found
         found = [f for f in found if "foil" in f[2]] or found
     return [f[:2] for f in found]
 
@@ -168,6 +175,7 @@ def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
     """The sales that are this print, by the rules its listings go by. Where the page does not say
     foil and the print also exists without, a title must. One far below the rest is another thing
     sold under the card's name."""
+    w = w | ({"lang": lang_of(w)} if lang_of(w) else {})
     unsure = w.get("foil") and "foil" not in page_name.lower()
     out = [
         r | {"star": match.bucket(w, "psa", r["title"])}
@@ -200,7 +208,7 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
             cursor = after
             time.sleep(PAUSE)
     except urllib.error.HTTPError as e:
-        if e.code != 404:
+        if e.code != 404 or products:
             raise
         log.warning("PriceCharting has no set %s", slug)
     db.run(
@@ -237,7 +245,12 @@ def read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Cal
         if n:
             time.sleep(PAUSE)
         path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
-        new += store(db, w, keep(w, name, sales(get(path))))
+        try:
+            new += store(db, w, keep(w, name, sales(get(path))))
+        except urllib.error.HTTPError as e:
+            if e.code in REFUSALS:
+                raise
+            log.warning("PriceCharting page %s: HTTP %d", path, e.code)  # the other may work
     return new
 
 
@@ -284,8 +297,8 @@ def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
         did = step(db, get)
     except urllib.error.HTTPError as e:
         log.warning("PriceCharting: HTTP %d", e.code)
-        if e.code in (403, 429):
-            db.put(REFUSED, now.isoformat())
+        if e.code in REFUSALS:
+            db.put(REFUSED, dt.datetime.now(dt.UTC).isoformat())
             _tell(db, s)
         return
     except Exception as e:  # pylint: disable=broad-exception-caught

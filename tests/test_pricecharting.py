@@ -77,11 +77,15 @@ def test_a_promo_number_needs_the_whole_name():
     assert pc.pages_of(w, [["Pikachu #173", "a"], ["Eevee #173", "b"], ["Eevee V #173", "c"]]) == [
         ("Eevee #173", "b")
     ]
+    assert not pc.pages_of(want("Eevee V 173 · Sword & Shield Promo"), [["Eevee #173", "b"]])
 
 
 def test_the_finish_and_language_asked_for():
-    plain = want("Buster Sword FIN #351 Non-foil", "FIN")
-    assert [u for _, u in pc.pages_of(plain, PRODUCTS)] == ["buster-sword-borderless-351"]
+    for said in ("Non-foil", "Non - Foil", "Not Foil"):
+        plain = want(f"Buster Sword FIN #351 {said}", "FIN")
+        assert [u for _, u in pc.pages_of(plain, PRODUCTS)] == ["buster-sword-borderless-351"]
+    japanese = {"item_id": "1", "usd": 9.0, "title": "Eevee 210 Japanese PSA 10", "date": ""}
+    assert pc.keep(want("Eevee (JP) 210/184 · VMAX Climax"), "Eevee #210", [japanese])
     both = [["Pikachu #25", "a"], ["Pikachu [Reverse Holo] #25", "b"]]
     assert pc.pages_of(want("Pikachu 025/165 · SV: 151 (Reverse Holo)"), both)[0][1] == "b"
     assert pc.pages_of(want("Pikachu 025/165 · SV: 151"), both) == [("Pikachu #25", "a")]
@@ -241,9 +245,8 @@ def test_one_broken_page_keeps_the_sales_of_the_other(env):
             raise urllib.error.HTTPError(path, 404, "no", {}, None)
         return page(row("1", "240.00", "Buster Sword 351 Foil PSA 10"))
 
-    with pytest.raises(urllib.error.HTTPError):
-        pc.read_card(db, FOIL | {"_id": 1}, "x", [("a [Foil] #1", "a"), ("b [Foil] #1", "b")], get)
-    assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
+    pages = [("b [Foil] #1", "b"), ("a [Foil] #1", "a")]
+    assert pc.read_card(db, FOIL | {"_id": 1}, "x", pages, get) == 1
 
 
 def test_a_failed_alert_is_tried_at_the_next_refusal(env, monkeypatch):

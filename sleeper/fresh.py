@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from fieldkit import scheduler
 
-from . import match, quota, slab, value
+from . import match, pricecharting, quota, slab, value
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -179,7 +179,9 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
 
 
 def watch(db: DB, s: Settings, start: Callable[..., object]) -> None:
-    """Start looking; nothing without eBay's API, whose newest-first search this needs."""
+    """Start what runs between sweeps: the sold prices, and the look at eBay's newest, which needs
+    its API's newest-first search."""
+    pricecharting.watch(db, s)
     tried: Counter = Counter()
     if s.ebay_api:
         scheduler.start(

@@ -36,7 +36,6 @@ from . import (
     owned,
     photos,
     pictures,
-    pricecharting,
     quota,
     summary,
     sweep,
@@ -266,7 +265,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start("catch-up")
         fresh.watch(db, s, start)
-        pricecharting.watch(db, s)
         if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,

@@ -1,7 +1,7 @@
 """PSA 10 sales of every card, read from PriceCharting: eBay's sold search is closed to apps.
 
-One page every few minutes: the list of a set's cards once a week, which says which page is a
-want's, then each want's own page once a day. A page shows its latest 30 PSA 10 sales with the eBay
+One page every few minutes: the list of a set's cards once a week, which says which page belongs
+to which want, then the page of each want once a day. A page shows its latest 30 PSA 10 sales with the eBay
 item and the price paid, best offers included. A refused read stops everything for a day.
 """
 
@@ -44,7 +44,7 @@ SETS_DBS = {
     "BT7": "dragon-ball-super-assault-of-the-saiyans",
     "TB1": "dragon-ball-super-the-tournament-of-power",
 }
-# Pokémon sets PriceCharting files under another name than the want's
+# Pokémon sets PriceCharting files under another name than the want does
 SETS_PKM = {
     "sv 151": "scarlet-&-violet-151",
     "scarlet & violet base set": "scarlet-&-violet",
@@ -103,7 +103,7 @@ def _words(s: str) -> set[str]:
 
 
 def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
-    """(name, page) of each product that is this want's print: the site lists some cards twice."""
+    """(name, page) of each product that is the print of this want: the site lists some cards twice."""
     card = card_of(w)
     if not card:
         return []

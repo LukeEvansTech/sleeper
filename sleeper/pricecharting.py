@@ -161,7 +161,8 @@ def sales(page: str) -> list[dict]:
         raise ValueError("no PSA 10 tab on the page")
     end = tabs[at[-1] + 1].start() if at[-1] + 1 < len(tabs) else len(page)
     out = []
-    for item, row in ROW.findall(page[tabs[at[-1]].start() : end]):
+    rows = ROW.findall(page[tabs[at[-1]].start() : end])
+    for item, row in rows:
         date = re.search(r'class="date">\s*(\d{4}-\d\d-\d\d)', row)
         usd = re.search(r'class="js-price"[^>]*>\s*\$([\d,.]+)', row)
         title = re.search(r"js-ebay-completed-sale.*?>(.*?)</a>", row, re.S)
@@ -174,6 +175,8 @@ def sales(page: str) -> list[dict]:
                     "title": re.sub(r"\s+", " ", html.unescape(title[1])).strip()[:200],
                 }
             )
+    if rows and not out:
+        raise ValueError("no sale on the page can be read")
     return out
 
 
@@ -190,7 +193,7 @@ def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
         for r in rows
         if match.keep(w, "psa", r["title"], "")
         if match.says_foil(r["title"]) or not unsure
-        if not (NOT_FOIL.search(r["title"]) and w.get("foil"))
+        if not (NOT_FOIL.search(r["title"]) and (w.get("foil") or match.says_foil(w["who"])))
         if not (match.says_foil(r["title"]) and plain)
         if not (drop and re.search(rf"\b({drop})\b", r["title"], re.I))
     ]

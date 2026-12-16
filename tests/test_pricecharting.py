@@ -120,6 +120,7 @@ def test_a_sale_of_the_other_finish_or_an_excluded_word_is_dropped():
     assert kept(w, "Buster Sword 351 Foil PSA 10")
     assert not kept(w, "Buster Sword 351 Non-Foil PSA 10")
     assert not kept(w, "Buster Sword 351 Foil PSA 10 Lot of 2")
+    assert not kept(want("Tidus FIC #213 Surge Foil", "FIN"), "Tidus 213 Non-Foil PSA 10")
     plain = want("Buster Sword FIN #351 Non-foil", "FIN")
     assert kept(plain, "Buster Sword 351 PSA 10") and not kept(plain, "Buster Sword Foil PSA 10")
 
@@ -300,3 +301,9 @@ def test_an_hour_of_pages_it_cannot_read_is_a_refusal(env):
     db.put(pc.REFUSED, "2026-01-01T00:00:00+00:00")
     pc.tick(db, s, lambda path: page())  # no sales, but a page it can read
     assert not any(db.get(k, None) for k in (pc.REFUSED, pc.TOLD, pc.FAILED))
+
+
+def test_sales_in_a_new_layout_are_not_taken_for_none():
+    assert pc.sales(page()) == []
+    with pytest.raises(ValueError):
+        pc.sales(page(row("1", "9.00", "x PSA 10").replace("js-price", "price")))

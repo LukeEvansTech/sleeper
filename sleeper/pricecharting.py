@@ -201,7 +201,7 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
     try:
         while True:
             part = json.loads(get(path + cursor))
-            products += [[p["productName"], p["productUri"]] for p in part["products"]]
+            products += [[str(p["productName"]), str(p["productUri"])] for p in part["products"]]
             after = str(part.get("cursor") or "")
             if not part["products"] or after in ("", cursor):
                 break
@@ -247,10 +247,10 @@ def read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Cal
         path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
         try:
             new += store(db, w, keep(w, name, sales(get(path))))
-        except urllib.error.HTTPError as e:
-            if e.code in REFUSALS:
+        except OSError as e:  # an HTTP error or a timeout: the other page may work
+            if getattr(e, "code", 0) in REFUSALS:
                 raise
-            log.warning("PriceCharting page %s: HTTP %d", path, e.code)  # the other may work
+            log.warning("PriceCharting page %s: %s", path, e)
     return new
 
 

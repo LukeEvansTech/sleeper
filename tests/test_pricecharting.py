@@ -237,12 +237,15 @@ def test_rejected_listings_and_deleted_wants_add_no_sale(env):
     assert pc.store(db, FOIL | {"_id": 99}, [rows[0] | {"item_id": "4"}]) == 0
 
 
-def test_one_broken_page_keeps_the_sales_of_the_other(env):
+@pytest.mark.parametrize(
+    "broken", [urllib.error.HTTPError("x", 404, "no", {}, None), TimeoutError()]
+)
+def test_one_broken_page_keeps_the_sales_of_the_other(env, broken):
     _, db, _ = env
 
     def get(path):
         if path.endswith("/b"):
-            raise urllib.error.HTTPError(path, 404, "no", {}, None)
+            raise broken
         return page(row("1", "240.00", "Buster Sword 351 Foil PSA 10"))
 
     pages = [("b [Foil] #1", "b"), ("a [Foil] #1", "a")]

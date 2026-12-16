@@ -32,5 +32,5 @@
   {{ group('New graded deals', g.new_graded) }}
   {{ group('New raw deals', g.new_raw) }}
   {{ group('Other new listings on your wants (not deals)', g.new_other) }}
-  {{ m.end(d, [], link('/summary/last'), 'Latest summary on the web') }}
+  {{ m.end(d, web=link('/summary/last'), label='Latest summary on the web') }}
 {% endcall %}

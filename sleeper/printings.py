@@ -1,10 +1,12 @@
 """A Magic listing of another printing of the wanted card, found by the number in its title or by
 the drawing in its photo, and blocked.
 
-A want's words often fit every printing of its card: "Surge Foil" sells the $4 Terra #223 beside the
+The words of a want often fit every printing of its card: "Surge Foil" sells the $4 Terra #223 beside the
 $400 borderless #212. Scryfall says which numbers a card has in the set and which drawing each
 printing carries. Printings that share a drawing cannot be told apart in a photo, so only the title's
 number parts those."""
+
+# pylint: disable=protected-access  # it fetches and saves art the way photos does
 
 from __future__ import annotations
 
@@ -161,7 +163,7 @@ def _spare(db: DB, x: dict, r: dict, other: str) -> bool:
 def check(db: DB, s: Settings, deals: bool) -> int:
     """Block the live listings that are another printing; returns how many. With ``deals``, only
     deals and slabs, which can send an alert. Every title is read each time, a photo once. A
-    listing another want would take is left alone: it is that want's."""
+    listing another want would take is left alone: it belongs there."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
     rows = db.all(
         "SELECT item_id, kind, want_id, title, img FROM listings l WHERE active = 1 "

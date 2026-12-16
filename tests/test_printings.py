@@ -82,7 +82,8 @@ def test_scryfall_names_the_numbers_and_only_the_other_drawings(env):
     assert len(asked) == 2  # kept
 
 
-def test_a_number_that_is_another_card_tells_nothing(env):
+@pytest.mark.usefixtures("env")
+def test_a_number_that_is_another_card_tells_nothing():
     assert printings.fetch("fic", "212", "Cloud FIC #212") == printings.NONE
 
 
@@ -151,7 +152,7 @@ def test_a_listing_another_want_would_take_is_left_alone(env):
     assert printings.check(db, s, deals=False) == 0 and live(db) == ["111"]
 
 
-def test_only_magic_wants_are_checked(env):
+def test_only_magic_wants_are_checked():
     assert printings.own({"set": "PKM", "who": "Pikachu SVP #85"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud FIN #0564"}) == ("fin", "564")

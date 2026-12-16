@@ -3,6 +3,7 @@
 import html
 import re
 import smtplib
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -129,9 +130,9 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
         (msg["Subject"], "https://sleeper.example/summary/last")
     ]
 
-    # nothing new since: the next summary says so
+    # no sweep since: the next summary says so
     client.post("/summary/send")
-    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: no new deals")
+    assert FakeSMTP.sent[-1]["Subject"].startswith("Sleeper: wants not checked")
 
 
 def test_failed_send_keeps_the_deals_for_next_time(env):
@@ -168,11 +169,52 @@ def test_running_sweeps_and_photo_mismatches_are_left_out(env):
     assert g["last_run"] < running
 
 
-def test_a_failed_baseline_alert_counts_as_a_problem(env):
-    s, db, _ = env
-    baseline(db, s, [row("1", 700)])
-    db.run("INSERT INTO runs (status, alerts) VALUES ('success', 'baseline failed: TimeoutError')")
-    assert summary.gather(db, s)["bad_runs"] == 1
+def test_a_mail_never_reads_as_no_news_when_the_wants_were_not_checked(env):
+    s, db, client = env
+    full, card = "schedule", "one card"
+    for before, why in (
+        ((), "No sweeps ran since the last summary."),
+        (
+            (("success", card), ("success", "new slab"), ("success", "some cards")),
+            "No full sweep ran since the last summary.",
+        ),
+        (
+            (("failed", full), ("interrupted", "manual"), ("success", card)),
+            "No full sweep could read eBay since the last summary.",
+        ),
+        ((("failed", full), ("partial", full)), ""),
+    ):
+        db.run("DELETE FROM runs")
+        db.put(summary.LAST_RUN, 0)
+        for run in before:
+            db.run("INSERT INTO runs (status, trigger) VALUES (?, ?)", *run)
+        g = summary.gather(db, s)
+        assert g["unread"] == why
+        assert ("wants not checked" in summary.subject(g)) is bool(why)
+        client.post("/summary/send")
+        for kind in ("html", "plain"):
+            body = FakeSMTP.sent[-1].get_body((kind,)).get_content()
+            assert why in body and "had a problem" not in body
+            assert ("no new deals" in body.lower()) is not bool(why)
+
+
+def test_a_card_swept_by_hand_is_not_a_check_of_the_wants(env):
+    s, db, client = env
+    baseline(db, s, [])
+    asked = []
+    want = db.wants()[0]["_id"]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(sweep, "run", lambda *_a, **k: asked.append((k["trigger"], k["want_ids"])))
+        client.post(f"/wants/{want}/sweep")
+        for _ in range(100):
+            if asked:
+                break
+            time.sleep(0.02)
+    assert asked == [("one card", [want])]
+    sweep.run(db, s, trigger="one card", browser=lambda: Browser([row("7", 5000)]))
+    client.post("/summary/send")
+    subject = FakeSMTP.sent[-1]["Subject"]
+    assert "wants not checked" in subject and "1 other new listing" in subject
 
 
 def test_first_window_survives_a_failed_send(env):
@@ -204,15 +246,6 @@ def test_summary_needs_an_absolute_public_url(monkeypatch):
     assert config.load().common.mail_on
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", "")
     assert not config.load().common.mail_on
-
-
-def test_plain_text_carries_sweep_health(env):
-    s, db, client = env
-    baseline(db, s, [row("1", 700)])
-    db.run("INSERT INTO runs (status, alerts) VALUES ('success', 'failed: TimeoutError')")
-    client.post("/summary/send")
-    text = FakeSMTP.sent[-1].get_body(("plain",)).get_content()
-    assert "1 of 1 sweeps had a problem" in text
 
 
 def test_sent_email_has_a_web_copy_and_ended_auctions_drop_out(env):
@@ -264,8 +297,12 @@ def test_the_mail_has_one_button_that_opens_deals_and_records_nothing(env):
     page = client.get("/summary/next").text
     assert page.count("Open in Sleeper") == 1 and "/mail/" not in page and "Open deal" in page
     path = html.unescape(re.search(r'href="https://sleeper\.example(/open\?[^"]*)"', page).group(1))
-    phone = client.get(path, headers={"User-Agent": "iPhone"}, follow_redirects=False)
-    assert phone.headers["location"] == "sleeper://open?path=deals"
+    # the web page until a phone app that opens the link has called
+    for app, to in ((None, "/"), ("0.9.1", "/"), ("0.10.0", "sleeper://open?path=deals")):
+        if app:
+            client.get("/api/v1/status", headers={"User-Agent": f"Sleeper/{app} (1; iOS 27.2)"})
+        phone = client.get(path, headers={"User-Agent": "iPhone"}, follow_redirects=False)
+        assert phone.headers["location"] == to
     desk = client.get(path, headers={"User-Agent": "Macintosh"}, follow_redirects=False)
     assert desk.headers["location"] == "/" and not db.blocked()
     assert client.get("/open?to=//evil.example&phone=deals").status_code == 400

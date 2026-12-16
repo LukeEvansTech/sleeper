@@ -352,6 +352,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "status": last["status"],
                     "started": utc(last["started"]),
                     "listings": last["listings"],
+                    # for a sweep cut short: what it still did and when the next one is
+                    "note": health.note(s, last) or None,
                 }
                 if last
                 else None

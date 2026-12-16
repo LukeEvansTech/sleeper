@@ -20,7 +20,7 @@
 {% else %}
 {{ fkp.page_head(heading, total, noun, level=1) }}
 {% endif %}
-{{ fkp.run_status(last, running, extra=[("", fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
+{{ fkp.run_status(last, running, extra=[("", cut_note or fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
 <form class="panel filters" method="get" action="/" aria-label="Filter listings">
     {{ fkp.select("show", "Show", [("deals", "Deals"), ("new", "New"), ("all", "All live")], show) }}
     {{ fkp.select("want", "Card", [(0, "Every card")], cur_want._id if cur_want else 0, groups=picker) }}

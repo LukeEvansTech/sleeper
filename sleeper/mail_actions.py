@@ -17,7 +17,7 @@ PATH = "/mail/block"
 
 def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], None]) -> None:
     """Add the button's route and the old link's, and give the mail template ``open_link``."""
-    mail.open_page(app, tpl)
+    mail.open_page(app, tpl, db=db, since="0.10.0")  # the first phone app that opens the link
     tpl.env.globals["open_link"] = mail.open_link(common, "/", "deals")  # as an alert's open=
 
     def told(fields: dict[str, str]) -> tuple[str, str, str]:

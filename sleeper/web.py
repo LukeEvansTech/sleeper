@@ -30,6 +30,7 @@ from . import (
     find,
     fresh,
     grading_web,
+    health,
     mail_actions,
     match,
     owned,
@@ -45,7 +46,6 @@ from . import (
 from .config import Settings
 from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
-from .health import DELIVERED, ops_panel
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
 from .wantform import remove_want, set_of, spec_from_form
@@ -255,14 +255,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                     )
                 lines.append("")
         lines.append(f"{g['live']} deals live. All deals: {s.common.link('/')}")
-        if g["runs"] == 0:
-            lines.append("No sweeps ran since the last summary.")
-        elif g["bad_runs"]:
-            lines.append(
-                f"{g['bad_runs']} of {g['runs']} sweeps had a problem: {s.common.link('/runs')}"
-            )
-        if g["failed_searches"]:
-            lines.append(f"{g['failed_searches']} of {g['searches']:,} searches failed.")
+        if g["unread"]:
+            lines.append(g["unread"])
         return html, "\n".join(lines)
 
     if start_scheduler:
@@ -429,7 +423,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         app,
         "sleeper",
         s.common.version,
-        lambda: ledger.last_success(db, DELIVERED),
+        lambda: ledger.last_success(db, health.DELIVERED),
         gauges,
         what="End of the last sweep that searched and alerted without a failure.",
         db=db,
@@ -547,6 +541,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             cur_want=cur_want,
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
+            cut_note=health.note(s, last),
             running=ledger.busy(db),
         )
 
@@ -843,7 +838,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         w = db.want(want_id)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        start("manual", want_ids=[want_id])
+        start("one card", want_ids=[want_id])
         return RedirectResponse("/runs", status_code=303)
 
     def runs_context(_request: Request) -> dict:
@@ -855,7 +850,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "public_url": s.common.public_url,
             "defaults": db.defaults(),
             "gem_rates": db.gem_rates(),
-            **ops_panel(db, s.refs_dir),
+            **health.ops_panel(db, s.refs_dir),
         }
 
     pages.runs_page(

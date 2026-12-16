@@ -900,7 +900,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     say = progress or (lambda m: log.info("%s", m))
     try:
         run_id = runs.start(db, trigger)
-        wants = db.watched()
+        wants = health.longest_waiting(db, db.watched())
         if only:
             subs = [o.strip().lower() for o in only.split(",") if o.strip()]
             wants = [w for w in wants if any(o in w["who"].lower() for o in subs)]
@@ -910,7 +910,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         defaults, blocked = db.defaults(), db.blocked()
         today = dt.date.today().isoformat()
         found, sold, searched, failed = [], [], [], []
-        n = 0
+        n, answered = 0, False
         say(f"source: {'eBay Browse API' if s.ebay_api and not browser else 'browser'}")
         cache: dict = {}
         with (browser or (lambda: default_source(s)))() as b:
@@ -918,12 +918,15 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
+                answered |= any(v is not None for v in rows_for.values())  # eBay's, not TCGplayer's
                 n += len(ok) + len(bad)
                 found += f
                 sold += so
                 searched += [(w["_id"], k) for k in ok]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
+            for x in (found, sold):  # a tie between two prints goes to the first
+                x.sort(key=lambda f: f["want_id"])
             uniq = assign(db, found, by_id)
             store(db, run_id, list(uniq.values()), sold, searched)
             for w in wants:
@@ -957,32 +960,32 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             sent, status = alert(db, s, run_id, by_id)
         else:
             sent, status = 0, "off for this run"
-        why = getattr(b, "why", "") or ("every search failed" if n else "nothing searched")
-        all_failed = n == len(failed) or bool(getattr(b, "why", ""))  # eBay cut it off
+        why = getattr(b, "why", "")  # set when eBay cut the sweep off
+        cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.
         db.run(
             "UPDATE runs SET searches = ?, failed = ?, deals = ?, new_deals = ? WHERE id = ?",
-            n,
-            json.dumps(failed),
-            deals,
-            sent,
-            run_id,
+            *(n, json.dumps(failed), deals, sent, run_id),
         )
-        if all_failed:
-            runs.source(db, run_id, SOURCE, error=why, seconds=time.monotonic() - began)
-        else:
-            took = time.monotonic() - began
-            runs.source(db, run_id, SOURCE, count=len(uniq), seconds=took, partial=bool(failed))
+        got = (
+            {"count": len(uniq), "partial": bool(failed or cut)}
+            if answered
+            else {"error": why or ("every search failed" if n else "nothing searched")}
+        )
+        runs.source(db, run_id, SOURCE, seconds=time.monotonic() - began, **got)
         full = not only and not want_ids
         runs.finish(
             db,
             run_id,
-            status="failed" if all_failed else "success",
+            status="partial" if cut else "success" if answered else "failed",
             alerts=status,
+            error=cut or None,
             common=s.common if full and notify_on else None,
-            noun="sweep" if full else "part sweep",  # its own mark: it says nothing of a full one
+            noun="sweep" if full and not cut else "part sweep",  # only a whole one clears the mark
             open="runs",
         )
+        if full and answered:
+            health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
     except Exception as e:

@@ -23,6 +23,12 @@ holds what the code does not say.
 - **A full sweep that failed without crashing says so once**, through `runs.finish`'s `common=`,
   and no more until a full sweep has worked. A sweep of some wants only has its own noun and no
   `common=`: it neither sends that alert nor clears its mark.
+- **A full sweep that eBay cut off after some searches is `partial`, not `failed`**, with what it
+  did as its `error` (`health.cut_short`): the pages, the phone and one quiet alert of its own
+  (`health.tell_cut`) all say it. It is no success either, so the cluster's alert still comes.
+  `failed` is for a sweep in which eBay answered no search at all.
+- **A sweep searches first the wants eBay answered for longest ago** (`health.longest_waiting`), so
+  one that is cut off does not miss the same cards as the last.
 - **A sweep that searched nothing is not a success.** `/metrics` reads `searches > 0` and the alert
   status as well as `status`.
 - **eBay pages fail at random.** `Browser.search` returns `None` after every try failed and `[]`

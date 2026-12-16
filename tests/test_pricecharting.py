@@ -117,6 +117,65 @@ def test_only_the_psa_10_tab_and_this_print():
     assert [r["item_id"] for r in pc.keep(FOIL, "Buster Sword [Borderless] #351", rows)] == ["1"]
 
 
+def test_raw_sales_come_from_the_same_page_for_a_want_that_looks_for_them(env):
+    _, db, _ = env
+    asked = []
+    raw = [
+        row("21", "40.00", "Buster Sword 351 Foil NM"),
+        row("22", "35.00", "Buster Sword 351 NM"),  # no foil in its title
+        row("23", "90.00", "Buster Sword 351 Foil CGC 9"),
+        row("24", "30.00", "Buster Sword 351 Foil lot"),
+    ]
+
+    def get(path):
+        asked.append(path)
+        return page(row("1", "240.00", "Buster Sword 351 Foil PSA 10")).replace(
+            row("9", "1.00", "Buster Sword raw"), "".join(raw)
+        )
+
+    pages = [("Buster Sword [Borderless Foil] #351", "b")]
+    w = FOIL | {"_id": 1, "nostar": True}
+    assert pc.read_card(db, w, "x", pages, get) == 1  # it looks for slabs only
+    assert pc.read_card(db, w | {"rawq": "buster sword -lot"}, "x", pages, get) == 1
+    assert pc.read_card(db, w | {"rawq": "buster sword", "raw": False}, "x", pages, get) == 0
+    sold = db.all("SELECT item_id, kind, star, usd FROM sold ORDER BY usd")
+    assert [tuple(r) for r in sold] == [("21", "raw", "-", 40.0), ("1", "psa", "-", 240.0)]
+    assert len(asked) == 3
+
+    db.run("DELETE FROM sold")  # a want whose raw copies come from TCGplayer alone counts too
+    tcg = FOIL | {"_id": 1, "tcgplayer": 5}
+    assert pc.read_card(db, tcg, "x", pages, get) == 3  # no -lot to drop 24
+
+
+def test_a_raw_card_read_as_another_language_is_no_sale(env):
+    _, db, _ = env
+    for n in "123":
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, "
+            "slab) VALUES (?, 'raw', 1, 't', 9, '-', '', '', ?)",
+            n,
+            json.dumps({"card_lang": "JAPANESE", "sure": True}),
+        )
+    prices = {"1": 120, "2": 130, "3": 140, "4": 35, "5": 36}  # nor do they set the floor
+    raw = "".join(row(n, usd, "Buster Sword 351 Foil") for n, usd in prices.items())
+    html = page().replace(row("9", "1.00", "Buster Sword raw"), raw)
+    w = FOIL | {"_id": 1, "nostar": True, "rawq": "buster sword"}
+    assert pc.read_card(db, w, "x", [("a [Foil] #351", "a")], lambda _p: html) == 2
+    assert [r["item_id"] for r in db.all("SELECT item_id FROM sold ORDER BY item_id")] == ["4", "5"]
+
+
+def test_one_unreadable_tab_keeps_the_sales_of_the_other(env):
+    _, db, _ = env
+    w = FOIL | {"_id": 1, "nostar": True, "rawq": "buster sword"}
+    whole = page(row("1", "240.00", "Buster Sword 351 Foil PSA 10")).replace("raw<", "351 Foil<")
+    no_raw = whole.replace("completed-auctions-used", "x")
+    assert pc.read_card(db, w, "x", [("a [Foil] #351", "a")], lambda _p: no_raw) == 1
+    no_psa = whole.replace("completed-auctions-manual-only", "x")
+    with pytest.raises(ValueError):  # still a failed read, which the alert counts
+        pc.read_card(db, w, "x", [("a [Foil] #351", "a")], lambda _p: no_psa)
+    assert [r["kind"] for r in db.all("SELECT kind FROM sold ORDER BY kind")] == ["psa", "raw"]
+
+
 def test_a_sale_of_the_other_finish_or_an_excluded_word_is_dropped():
     def kept(w, title):
         row = {"item_id": "1", "usd": 9.0, "date": "", "title": title}

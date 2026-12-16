@@ -39,6 +39,10 @@ holds what the code does not say.
   are all allowed for a source that refuses a plain fetch. Use the lightest one that works. As
   built: a blocked eBay load is retried as is, and eBay's own sold prices come from a signed-in
   browser through `/api/sold`.
+- **A Magic listing of another printing is blocked** (`printings.py`): its title carries another of
+  the card's numbers, or its photo scores over twice as high against another drawing as against the
+  wanted one. Printings that share a drawing are told apart by the number only. Scryfall is asked
+  once a second, two calls a want a month, and not for an hour after a 403 or 429: it bans.
 - **PriceCharting is read slowly and as itself** (`pricecharting.py`): one card every three minutes
   (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses
   apps, so a card's page comes from its set's list by

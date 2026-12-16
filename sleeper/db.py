@@ -168,6 +168,11 @@ CREATE TABLE IF NOT EXISTS blocked (
     reason TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS printing_checks (  -- photos compared with the card's other printings
+    item_id TEXT NOT NULL,
+    want_id INTEGER NOT NULL,
+    PRIMARY KEY (item_id, want_id)
+);
 """
 
 DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}

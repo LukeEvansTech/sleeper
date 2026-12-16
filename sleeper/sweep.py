@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import fresh, health, match, outcomes, photos, pictures, slab, tcgplayer, value
+from . import fresh, health, match, outcomes, photos, pictures, printings, slab, tcgplayer, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -936,7 +936,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
             demoted = rate(db, s, run_id, by_id)
             say(f"price check: {demoted} under the ceiling but not below recent sales")
-            say("photo check")
+            say(f"photo check: {printings.check(db, s, deals=True)} are another printing")
             photo_check(db, s, b, by_id, run_id)
             # a deal can move to a sibling print outside a filtered sweep: rate and alert it too
             by_id = {x["_id"]: x for x in db.wants(enabled_only=True)} | by_id
@@ -987,6 +987,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
+        say(f"printing check: {printings.check(db, s, deals=False)} more are another printing")
     except Exception as e:
         log.exception("sweep failed")
         # Says why at once, before the ledger is touched: a full disk must not silence it. The

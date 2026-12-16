@@ -7,8 +7,8 @@
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
 {% if cur_want %}
-{#- back to this card's row or tile, in the view it was opened from -#}
-{% set view = none if cards else "table" %}{# Wants opens in cards #}
+{#- back to this card's row or tile, in the view it was opened from: Wants opens in cards -#}
+{% set view = "table" if request.query_params.get("from") == "table" else none %}
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
@@ -31,6 +31,7 @@
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
     {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
+    {% if cur_want and view %}<input type="hidden" name="from" value="{{ view }}">{% endif %}
     {{ filter_box.box(request.query_params.get("q", "")) }}
   {{ fkp.buttons("/") }}
 </form>

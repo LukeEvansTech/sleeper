@@ -147,7 +147,7 @@ def test_a_photo_of_another_drawing_is_blocked_and_each_photo_is_read_once(env, 
     assert printings.check(db, s, deals=False) == 0
 
 
-def test_a_listing_of_another_wanted_printing_goes_to_that_want(env, monkeypatch):
+def test_a_listing_of_another_wanted_printing_goes_to_that_want(env):
     db, s, _ = env
     db.save_want(
         {"set": "FIN", "who": "Cloud FIN #1", "q": "surge", "rawq": "surge", "nostar": True}

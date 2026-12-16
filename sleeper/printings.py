@@ -142,7 +142,7 @@ def drawn(w: dict, photo: Path, art: list[list[str]], refs_dir: Path) -> str | N
     folder = refs_dir / photos.PRINTS
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        if not mine or not all([photos._save(url, folder / name) for name, url in art]):
+        if not mine or not all(photos._save(url, folder / name) for name, url in art):
             return None
     except Exception as e:  # pylint: disable=broad-exception-caught
         log.warning("art of other printings not read: %s", type(e).__name__)

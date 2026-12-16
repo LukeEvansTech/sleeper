@@ -72,12 +72,14 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   product's listings read each sweep (English, shipping to the US, the cheapest 50). They count as
   raw copies against the flat raw ceiling of the want (`raw_max`), with no photo to check, and the deal
   page opens the product on TCGplayer.
-- **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so sold prices are posted
-  to `POST /api/sold` by a signed-in browser elsewhere.
-- **At once**: a PSA 10 under $50 with delivery to buy now, and the first PSA 10 ever seen of a card,
-  each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
-  five times an hour for these (of Pokémon only those under $50; a first one waits for a sweep). A
-  new want sends no first-PSA-10 alert for a day: the sweep is finding what was there already.
+- **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so PSA 10 sales are read
+  from PriceCharting: one read every three minutes, each card about once a day, its latest 30 eBay
+  sales with the price paid. It has no Union Arena, and a refused read stops it for a day. Sales
+  can also be posted to `POST /api/sold`.
+- **At once**: a PSA 10 under $50 with delivery to buy now, and a new PSA 10 of a card until five of
+  them have turned up (listed or sold), each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
+  five times an hour for these (of Pokémon only those under $50; one of a scarce card waits for a sweep). A
+  new want sends no scarce-card alert for a day: the sweep is finding what was there already.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A
@@ -112,6 +114,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `SLEEPER_GRADING_FEE`      | `39.99`             | PSA fee per card, USD.                                                 |
 | `SLEEPER_GRADING_SHIP`     | `6`                 | Return shipping per card, USD.                                         |
 | `SLEEPER_TRIES`            | `8`                 | Page loads per search before it counts as failed.                      |
+| `SLEEPER_SOLD_PRICES`      | `1`                 | `0` stops reading sold prices from PriceCharting.                      |
 | `EBAY_CLIENT_ID`           | none                | Browse API App ID. With the secret, replaces the browser for searches. |
 | `EBAY_CLIENT_SECRET`       | none                | Browse API Cert ID.                                                    |
 | `SLEEPER_LLM_URL`          | none                | Endpoint (OpenAI-compatible) that reads slab labels; empty: no check.  |

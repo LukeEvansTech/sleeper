@@ -1,5 +1,5 @@
-"""Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain), and the
-first PSA 10 ever seen of a card. Full sweeps are hours apart, so ``watch`` also reads eBay's newest
+"""Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain), and
+one of a card few PSA 10s have turned up of. Full sweeps are hours apart, so ``watch`` also reads eBay's newest
 PSA 10 listings five times an hour, a few calls a time, and sweeps at once a want one may belong to.
 """
 
@@ -8,11 +8,11 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from fieldkit import scheduler
 
-from . import match, quota, slab, value
+from . import match, pricecharting, quota, slab, value
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -25,8 +25,8 @@ QUERIES = (
     match.search_url('psa 10 (mtg,magic,"final fantasy",airbender)', newest=True),
     match.search_url('psa 10 "union arena"', newest=True),
     match.search_url('psa 10 "dragon ball"', newest=True),
-    # every Pokémon PSA 10 is a page each few minutes, so only the cheap ones to buy now; a first
-    # one of a card waits for the full sweep
+    # every Pokémon PSA 10 is a page each few minutes, so only the cheap ones to buy now; one of a
+    # scarce card waits for the full sweep
     match.search_url("psa 10 pokemon", newest=True, under=value.UNDER),
 )
 # A listing that shows a PSA 10 of its want exists: not a blocked one (another grader's, another
@@ -41,28 +41,39 @@ REAL = (
     "AND coalesce(json_extract(l.slab, '$.sure'), 0))"
 )
 SPARE = 150  # eBay calls kept beyond the next full sweep's: a look and the wants swept after it
+SCARCE = 5  # tell of a new PSA 10 until this many of its card have turned up
+START = "scarce_from"  # kv: the first sweep with that rule
 WANTS = 10  # wants swept after one look, two searches each and up to 25 photo reads in all
 
 
-def unsold(db: DB) -> Callable[[dict, str], bool]:
-    """Was no PSA 10 of a want ever sold? Prints split from one want share their sales, so for
-    those only a sale in the listing's star bucket counts."""
-    sales: dict[int, set[str]] = {}
-    for r in db.all("SELECT want_id, star FROM sold WHERE kind = 'psa' AND star NOT LIKE 'g%'"):
-        sales.setdefault(r["want_id"], set()).add(r["star"])
+def turned_up(db: DB) -> Callable[..., set[str]]:
+    """The PSA 10s of a want that have turned up so far, listed (but for the ``new`` ones) or sold,
+    each eBay item once. Prints split from one want share their sales, so for those only a sale in
+    the star bucket counts."""
+    listed: dict[int, set[str]] = {}
+    for r in db.all(f"SELECT l.item_id, l.want_id FROM listings l WHERE {REAL}"):  # nosec B608
+        listed.setdefault(r["want_id"], set()).add(r["item_id"])
+    sales: dict[int, list] = {}
+    for r in db.all("SELECT * FROM sold WHERE kind = 'psa' AND star NOT LIKE 'g%'"):
+        sales.setdefault(r["want_id"], []).append(r)
     prints = Counter(match.comp_id(w) for w in db.wants())
 
-    def check(w: dict, star: str) -> bool:
-        stars = sales.get(match.comp_id(w), set())
-        return star not in stars if prints[match.comp_id(w)] > 1 else not stars
+    def of(w: dict, star: str, new: Iterable[str] = ()) -> set[str]:
+        comp = match.comp_id(w)
+        sold = {r["item_id"] for r in sales.get(comp, []) if prints[comp] < 2 or r["star"] == star}
+        return listed.get(w["_id"], set()) - set(new) | sold
 
-    return check
+    return of
 
 
 def candidates(db: DB, run_id: int) -> dict[int, list]:
-    """The listings in this sweep that may be the first PSA 10 of a want, before their labels count.
-    A want under a day old when one was listed does not count: its first sweep finds what was
-    there already. For two days, so that an alert that failed is tried again."""
+    """The new listings in this sweep of each want that few PSA 10s have turned up of, before their
+    labels count. Those listed with one already told are not new. A want under a day old when one
+    was listed does not count: its first sweep finds what was there already. For two days, so that
+    an alert that failed is tried again."""
+    start = db.get(START, None)
+    if start is None:  # what was listed before this rule existed is not news
+        db.put(START, start := run_id)
     since = (dt.datetime.now() - dt.timedelta(days=2)).isoformat(timespec="seconds")
     told = {r["item_id"] for r in db.all("SELECT item_id FROM alerts WHERE kind = 'psa'")}
     seen: dict[int, list] = {}
@@ -71,31 +82,37 @@ def candidates(db: DB, run_id: int) -> dict[int, list]:
         f"FROM listings l JOIN wants w ON w.id = l.want_id WHERE {REAL}"
     ):
         seen.setdefault(r["want_id"], []).append(r)
-    never_sold = unsold(db)
+    known = turned_up(db)
     out = {}
     for w in db.wants():
         rows = seen.get(w["_id"], [])
-        if not rows or any(r["item_id"] in told for r in rows):
-            continue
-        began = min(r["first_run"] or 0 for r in rows)  # none on the oldest rows
-        out[w["_id"]] = [
+        last = max((r["first_run"] or 0 for r in rows if r["item_id"] in told), default=0)
+        new = [
             r
             for r in rows
-            if r["active"] and r["last_run"] == run_id and r["first_run"] == began
-            if r["settled"] and r["first_seen"] >= since and never_sold(w, r["star"])
+            if r["active"] and r["last_run"] == run_id and (r["first_run"] or 0) > last
+            if r["first_run"] >= start and r["settled"] and r["first_seen"] >= since
         ]
+        ids = {r["item_id"] for r in new}
+        new = [r for r in new if len(known(w, r["star"], ids)) < SCARCE]
+        if new:
+            out[w["_id"]] = new
     return out
 
 
-def first(db: DB, s: Settings, run_id: int) -> set[str]:
-    """The listings of this sweep that are the first PSA 10 seen of their card, the cheapest where
-    several came at once."""
+def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
+    """The listings of this sweep to tell of because few PSA 10s of their card have turned up, and
+    what to call each: the cheapest where several came at once, an earlier one (its alert failed)
+    before a later one."""
     wants = {w["_id"]: w for w in db.wants()}
-    out = set()
+    known = turned_up(db)
+    out = {}
     for wid, rows in candidates(db, run_id).items():
         new = [r for r in rows if _photo_ok(r) and _label_ok(r, wants[wid], s)]
         if new:
-            out.add(min(new, key=lambda r: r["usd"] + (r["ship"] or 0))["item_id"])
+            r = min(new, key=lambda r: (r["first_run"], r["usd"] + (r["ship"] or 0)))
+            before = known(wants[wid], r["star"], [x["item_id"] for x in rows])
+            out[r["item_id"]] = "rare PSA 10" if before else "first PSA 10"
     return out
 
 
@@ -111,15 +128,6 @@ def _label_ok(r, w: dict, s: Settings) -> bool:
         return not s.common.llm_url
     held = read.get("hold") or read.get("pending")
     return not held and ("failed" in read or not slab.wrong(read, w, r["star"]))
-
-
-def never(db: DB) -> set[int]:
-    """The wants no PSA 10 has been seen for sale of."""
-    seen = {
-        r["want_id"]
-        for r in db.all(f"SELECT DISTINCT l.want_id FROM listings l WHERE {REAL}")  # nosec B608
-    }
-    return {w["_id"] for w in db.wants()} - seen
 
 
 def names(q: str, title: str) -> bool:
@@ -143,11 +151,8 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
         return
     wants = [(w, q) for w in db.watched() for kind, q in match.searches(w) if kind == "psa"]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
-    rare, never_sold, skip = (
-        never(db),
-        unsold(db),
-        db.blocked() | {k for k, n in tried.items() if n >= 3},
-    )
+    turned = turned_up(db)
+    skip = db.blocked() | {k for k, n in tried.items() if n >= 3}
     hits: dict[str, set[int]] = {}
     b = source or BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1)
     for url in QUERIES:
@@ -166,8 +171,8 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                 star = match.bucket(w, "psa", r["title"])
                 old = known.get(r["id"])
                 cheap = value.bargain({**new, "star": star}) and not (old and value.bargain(old))
-                rare_one = old is None and w["_id"] in rare and star[:1] != "g"
-                if cheap or (rare_one and never_sold(w, star)):
+                new_one = old is None and star[:1] != "g"
+                if cheap or (new_one and len(turned(w, star)) < SCARCE):
                     # prints that share a search are told apart only when swept together
                     hits.setdefault(at, set()).update(x["_id"] for x, p in wants if p == q)
     while len(set().union(*hits.values())) > WANTS and len(hits) > 1:
@@ -179,7 +184,9 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
 
 
 def watch(db: DB, s: Settings, start: Callable[..., object]) -> None:
-    """Start looking; nothing without eBay's API, whose newest-first search this needs."""
+    """Start what runs between sweeps: the sold prices, and the look at eBay's newest, which needs
+    its API's newest-first search."""
+    pricecharting.watch(db, s)
     tried: Counter = Counter()
     if s.ebay_api:
         scheduler.start(

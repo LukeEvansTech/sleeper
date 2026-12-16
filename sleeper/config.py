@@ -35,6 +35,10 @@ class Settings:
     # eBay sends signed-out sold searches to sign-in and a captcha, so sold comps arrive through
     # POST /api/sold from a signed-in browser instead. Set SLEEPER_EBAY_SOLD=1 to try anyway.
     ebay_sold: bool = field(default_factory=lambda: os.environ.get("SLEEPER_EBAY_SOLD", "0") == "1")
+    # PSA 10 sales from PriceCharting, a page every three minutes.
+    sold_prices: bool = field(
+        default_factory=lambda: os.environ.get("SLEEPER_SOLD_PRICES", "1") != "0"
+    )
     # Browse API keyset (production, client credentials). When both are set the sweep searches
     # through the API instead of headless Chromium.
     ebay_client_id: str = field(default_factory=lambda: os.environ.get("EBAY_CLIENT_ID", ""))

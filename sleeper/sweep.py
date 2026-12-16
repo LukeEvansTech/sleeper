@@ -664,8 +664,8 @@ def verdict_for(db: DB, s: Settings, listing: dict, w: dict, cmp: dict, pop: lis
 
 
 def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int, str]:
-    """Alert each deal, and each first PSA 10 of a card, once (and again 10% cheaper): (count, status)."""
-    first = fresh.first(db, s, run_id)
+    """Alert each deal, and each PSA 10 of a scarce card, once (and again 10% cheaper): (count, status)."""
+    scarce = fresh.scarce(db, s, run_id)
     rows = [
         dict(r)
         for r in db.all(
@@ -677,7 +677,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
                       OR (l.deal = 1 AND a.usd >= 50 AND l.usd + coalesce(l.ship, 0) < 50
                           AND l.kind = 'psa' AND l.star NOT LIKE 'g%' AND NOT l.auction))""",
             run_id,
-            json.dumps(sorted(first)),
+            json.dumps(sorted(scarce)),
         )
     ]
     news = [
@@ -692,7 +692,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         if not w:
             continue
         v = verdict_for(db, s, r, w, cmp, pop)  # with a why: an alert of its own, before the rest
-        r["why"] = "under $50" if v.bargain else "first PSA 10" if r["item_id"] in first else ""
+        r["why"] = "under $50" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
     scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].rating, 5), x[1].total))

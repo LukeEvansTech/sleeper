@@ -356,10 +356,13 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             at = dt.datetime.fromisoformat(str(end)[:16])
         except ValueError:
             return out | {"result": "unknown"}
+        comp = match.comp_id(w)
         prior = [
             x
             for x in sold_rows
-            if x["item_id"] != r["item_id"] and x["date"][:10] < at.date().isoformat()
+            if x["want_id"] == comp
+            and x["item_id"] != r["item_id"]
+            and x["date"][:10] < at.date().isoformat()
         ]
         v = value.assess(
             r,

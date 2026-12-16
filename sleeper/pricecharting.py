@@ -1,8 +1,9 @@
-"""PSA 10 sales of every card, read from PriceCharting: eBay's sold search is closed to apps.
+"""PSA 10 and raw sales of every card, read from PriceCharting: eBay's sold search is closed to apps.
 
 One page every few minutes: the list of a set's cards once a week, which says which page belongs
-to which want, then the page of each want once a day. A page shows its latest 30 PSA 10 sales with the eBay
-item and the price paid, best offers included. A refused read stops everything for a day.
+to which want, then the page of each want once a day. A page shows its latest 30 sales of each
+grade with the eBay item and the price paid, best offers included. Raw ones are kept only for a want
+that looks for raw copies. A refused read stops everything for a day.
 """
 
 import datetime as dt
@@ -19,7 +20,7 @@ from collections.abc import Callable
 
 from fieldkit import notify, scheduler
 
-from . import match
+from . import match, slab
 from .config import Settings
 from .db import DB
 from .ebay_api import split_query
@@ -70,6 +71,7 @@ MTG_NO = re.compile(r"\b([A-Z]{3}) #([\w-]+)", re.I)
 PKM_NO = re.compile(r"\b([A-Z]{0,4}\d+[a-z]?)(?:/[\w-]+)?(?: 1st Edition)? · (.+)$")
 DBS_NO = re.compile(r"^((?:BT|TB)\d+)-\d+")
 LANGS = {"(JP)": "japanese", "(Japanese)": "japanese", "(CN)": "chinese", "(KR)": "korean"}
+TABS = {"psa": "manual-only", "raw": "used"}  # the site's names for PSA 10 and ungraded
 TAB = re.compile(r'<div[^>]*class="[^"]*completed-auctions-([\w-]+)')
 ROW = re.compile(r'<tr[^>]*id="ebay-(\d+)"(.*?)</tr>', re.S)
 
@@ -152,13 +154,13 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
     return [f[:2] for f in found]
 
 
-def sales(page: str) -> list[dict]:
-    """The PSA 10 sales on a card's page (the tab it calls "manual-only"), eBay's only. The tab is
-    there with no sales in it too, so a page without one is a bot check or a new layout."""
+def sales(page: str, kind: str = "psa") -> list[dict]:
+    """The PSA 10 or raw sales on a card's page, eBay's only. The tab is there with no sales in it
+    too, so a page without one is a bot check or a new layout."""
     tabs = list(TAB.finditer(page))
-    at = [i for i, m in enumerate(tabs) if m[1] == "manual-only"]
+    at = [i for i, m in enumerate(tabs) if m[1] == TABS[kind]]
     if not at:
-        raise ValueError("no PSA 10 tab on the page")
+        raise ValueError(f"no {kind} tab on the page")
     end = tabs[at[-1] + 1].start() if at[-1] + 1 < len(tabs) else len(page)
     out = []
     rows = ROW.findall(page[tabs[at[-1]].start() : end])
@@ -180,18 +182,20 @@ def sales(page: str) -> list[dict]:
     return out
 
 
-def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
+def keep(w: dict, page_name: str, rows: list[dict], kind: str = "psa") -> list[dict]:
     """The sales that are this print, by the rules its listings go by. Where the page does not say
     foil and the print also exists without, a title must. One far below the rest is another thing
     sold under the card's name."""
+    if match.tcg_product(w):  # its TCGplayer copies need no star in their title either
+        w = w | {"nostar": True}
     w = w | ({"lang": lang_of(w)} if lang_of(w) else {})
     unsure = w.get("foil") and "foil" not in page_name.lower()
-    drop = "|".join(map(re.escape, split_query(w.get("q", ""))[1]))
+    drop = "|".join(map(re.escape, split_query(dict(match.searches(w)).get(kind, ""))[1]))
     plain = NOT_FOIL.search(w["who"])
     out = [
-        r | {"star": match.bucket(w, "psa", r["title"])}
+        r | {"star": match.bucket(w, kind, r["title"])}
         for r in rows
-        if match.keep(w, "psa", r["title"], "")
+        if match.keep(w, kind, r["title"], "")
         if match.says_foil(r["title"]) or not unsure
         if not (NOT_FOIL.search(r["title"]) and (w.get("foil") or match.says_foil(w["who"])))
         if not (match.says_foil(r["title"]) and plain)
@@ -232,7 +236,7 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
     )
 
 
-def store(db: DB, w: dict, rows: list[dict]) -> int:
+def store(db: DB, w: dict, rows: list[dict], kind: str = "psa") -> int:
     """Add the sales not there yet, unless the want was deleted meanwhile. A listing that was
     rejected (blocked, another card's photo, not the slab it claims) is no sale of this card."""
     with db.tx() as c:
@@ -241,27 +245,41 @@ def store(db: DB, w: dict, rows: list[dict]) -> int:
         before = c.total_changes
         c.executemany(
             """INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title)
-               SELECT :item_id, :want_id, 'psa', :star, :usd, :date, :title
+               SELECT :item_id, :want_id, :kind, :star, :usd, :date, :title
                WHERE NOT EXISTS (SELECT 1 FROM blocked WHERE item_id = :item_id)
                AND NOT EXISTS (SELECT 1 FROM listings WHERE item_id = :item_id AND (
                    coalesce(json_extract(art, '$.verdict'), '') IN ('differs', 'unwanted')
                    OR coalesce(json_extract(slab, '$.hold'), 0)
                    OR (coalesce(json_extract(slab, '$.grader'), '') = 'NONE'
                        AND coalesce(json_extract(slab, '$.sure'), 0))))""",
-            [r | {"want_id": match.comp_id(w)} for r in rows],
+            [r | {"want_id": match.comp_id(w), "kind": kind} for r in rows],
         )
         return c.total_changes - before
+
+
+def raw_sales(db: DB, w: dict, page: str) -> list[dict]:
+    """The ungraded sales on a card's page, but for a listing whose photo showed another language."""
+    read = db.all("SELECT item_id, slab FROM listings WHERE kind = 'raw' AND slab > ''")
+    wrong = {r["item_id"] for r in read if slab.card_wrong(json.loads(r["slab"]), lang_of(w))}
+    return [r for r in sales(page, "raw") if r["item_id"] not in wrong]
 
 
 def read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
     new = 0
     failed: list[Exception] = []
+    raw = "raw" in dict(match.searches(w)) or match.tcg_product(w)
     for n, (name, uri) in enumerate(pages):
         if n:
             time.sleep(PAUSE)
         path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
         try:
-            new += store(db, w, keep(w, name, sales(get(path))))
+            page = get(path)
+            if raw:
+                try:
+                    new += store(db, w, keep(w, name, raw_sales(db, w, page), "raw"), "raw")
+                except ValueError as e:  # the PSA 10 tab alone says whether the page was read
+                    log.warning("PriceCharting page %s: %s", path, e)
+            new += store(db, w, keep(w, name, sales(page)))
         except (OSError, ValueError) as e:  # the other page may work
             if getattr(e, "code", 0) in REFUSALS:
                 raise

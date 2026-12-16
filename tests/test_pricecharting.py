@@ -279,3 +279,24 @@ def test_a_failed_alert_is_tried_at_the_next_refusal(env, monkeypatch):
         db.put(pc.REFUSED, "2026-01-01T00:00:00+00:00")
         db.run("DELETE FROM price_sets")
     assert len(sends) == 2
+
+
+def test_an_hour_of_pages_it_cannot_read_is_a_refusal(env):
+    s, db, sent = env
+    for n in range(pc.MAX_FAILED + 5):
+        db.save_want(want(f"Mewtwo GX 78{n} · Shining Legends"))
+    names = [{"productName": f"Mewtwo GX #78{n}", "productUri": f"m-{n}"} for n in range(40)]
+    asked = []
+
+    def get(path):
+        asked.append(path)
+        if path.startswith("/console/"):
+            return json.dumps({"products": names})
+        return "<html>Are you a robot?</html>"
+
+    for _ in range(pc.MAX_FAILED + 10):
+        pc.tick(db, s, get)
+    assert len(asked) == pc.MAX_FAILED + 2 and sent == ["Problem: no new sold prices"]
+    db.put(pc.REFUSED, "2026-01-01T00:00:00+00:00")
+    pc.tick(db, s, lambda path: page())  # no sales, but a page it can read
+    assert not any(db.get(k, None) for k in (pc.REFUSED, pc.TOLD, pc.FAILED))

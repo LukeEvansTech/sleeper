@@ -30,6 +30,8 @@ EVERY = "1-58/3 * * * *"  # 480 reads a day, one each for that many cards
 PAUSE = 10  # seconds between the parts of one read: a long set list, a card listed twice
 REFUSED = "pricecharting_refused"  # kv: when the site last refused, until a read works again
 REFUSALS = (403, 429)
+FAILED = "pricecharting_failed"  # kv: reads that failed in a row
+MAX_FAILED = 20  # an hour of them is as good as a refusal
 MAX_PARTS = 60  # of one set list, 150 cards each; the longest seen has 19
 NOT_FOIL = re.compile(r"\bno[nt]?\W*foil", re.I)
 TOLD = "pricecharting_told"  # kv: that refusal was told
@@ -151,11 +153,12 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
 
 
 def sales(page: str) -> list[dict]:
-    """The PSA 10 sales on a card's page (the tab it calls "manual-only"), eBay's only."""
+    """The PSA 10 sales on a card's page (the tab it calls "manual-only"), eBay's only. The tab is
+    there with no sales in it too, so a page without one is a bot check or a new layout."""
     tabs = list(TAB.finditer(page))
     at = [i for i, m in enumerate(tabs) if m[1] == "manual-only"]
     if not at:
-        return []
+        raise ValueError("no PSA 10 tab on the page")
     end = tabs[at[-1] + 1].start() if at[-1] + 1 < len(tabs) else len(page)
     out = []
     for item, row in ROW.findall(page[tabs[at[-1]].start() : end]):
@@ -249,16 +252,20 @@ def store(db: DB, w: dict, rows: list[dict]) -> int:
 
 def read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
     new = 0
+    failed: list[Exception] = []
     for n, (name, uri) in enumerate(pages):
         if n:
             time.sleep(PAUSE)
         path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
         try:
             new += store(db, w, keep(w, name, sales(get(path))))
-        except OSError as e:  # an HTTP error or a timeout: the other page may work
+        except (OSError, ValueError) as e:  # the other page may work
             if getattr(e, "code", 0) in REFUSALS:
                 raise
             log.warning("PriceCharting page %s: %s", path, e)
+            failed.append(e)
+    if failed and len(failed) == len(pages):
+        raise failed[-1]
     return new
 
 
@@ -296,27 +303,27 @@ def step(db: DB, get: Callable[[str], str] = _get) -> str:
 
 
 def tick(db: DB, s: Settings, get: Callable[[str], str] = _get) -> None:
-    """One read, unless the site refused one in the last day. A refusal sends one alert."""
+    """One read, unless the site refused one in the last day. A refusal, or an hour in which no
+    read worked, stops it for a day and sends one alert."""
     refused = db.get(REFUSED, None)
     now = dt.datetime.now(dt.UTC)
     if refused and now - dt.datetime.fromisoformat(refused) < dt.timedelta(days=1):
         return
     try:
         did = step(db, get)
-    except urllib.error.HTTPError as e:
-        log.warning("PriceCharting: HTTP %d", e.code)
-        if e.code in REFUSALS:
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        log.warning("PriceCharting: %s: %s", type(e).__name__, e)
+        failed = (db.get(FAILED, None) or 0) + 1
+        db.put(FAILED, failed)
+        if getattr(e, "code", 0) in REFUSALS or failed >= MAX_FAILED:
             db.put(REFUSED, dt.datetime.now(dt.UTC).isoformat())
             _tell(db, s)
         return
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        log.warning("PriceCharting: %s", type(e).__name__)
-        return
     if did:
         log.info("PriceCharting: %s", did)
-        if refused:
-            db.put(REFUSED, None)
-            db.put(TOLD, None)
+        for key in (REFUSED, TOLD, FAILED):
+            if db.get(key, None):
+                db.put(key, None)
 
 
 def _tell(db: DB, s: Settings) -> None:
@@ -325,7 +332,7 @@ def _tell(db: DB, s: Settings) -> None:
     sent = notify.send(
         s.common.apprise_urls,
         "Problem: no new sold prices",
-        "PriceCharting refused Sleeper. It tries again once a day.",
+        "PriceCharting refused Sleeper or cannot be read. It tries again once a day.",
         s.common.link("/runs"),
         "Open Runs",
         db=db,

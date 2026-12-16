@@ -22,6 +22,7 @@ from fieldkit import notify, scheduler
 from . import match
 from .config import Settings
 from .db import DB
+from .ebay_api import split_query
 
 log = logging.getLogger(__name__)
 SITE = "https://www.pricecharting.com"
@@ -29,6 +30,8 @@ EVERY = "1-58/3 * * * *"  # 480 reads a day, one each for that many cards
 PAUSE = 10  # seconds between the parts of one read: a long set list, a card listed twice
 REFUSED = "pricecharting_refused"  # kv: when the site last refused, until a read works again
 REFUSALS = (403, 429)
+MAX_PARTS = 60  # of one set list, 150 cards each; the longest seen has 19
+NOT_FOIL = re.compile(r"\bno[nt]?\W*foil", re.I)
 TOLD = "pricecharting_told"  # kv: that refusal was told
 SETS_MTG = {
     "FIN": "magic-final-fantasy",
@@ -135,7 +138,7 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         found = [f for f in found if not f[2]] or found
     elif w.get("set") == "DBS":
         found = [f for f in found if ("spr" in f[2]) == ("(sr)" not in who)]
-    elif re.search(r"\bno[nt]?\W*foil", who):
+    elif NOT_FOIL.search(who):
         found = [f for f in found if "foil" not in f[2]]
     else:
         surge = [f for f in found if "surge" in f[2]]
@@ -177,11 +180,16 @@ def keep(w: dict, page_name: str, rows: list[dict]) -> list[dict]:
     sold under the card's name."""
     w = w | ({"lang": lang_of(w)} if lang_of(w) else {})
     unsure = w.get("foil") and "foil" not in page_name.lower()
+    drop = "|".join(map(re.escape, split_query(w.get("q", ""))[1]))
+    plain = NOT_FOIL.search(w["who"])
     out = [
         r | {"star": match.bucket(w, "psa", r["title"])}
         for r in rows
         if match.keep(w, "psa", r["title"], "")
         if match.says_foil(r["title"]) or not unsure
+        if not (NOT_FOIL.search(r["title"]) and w.get("foil"))
+        if not (match.says_foil(r["title"]) and plain)
+        if not (drop and re.search(rf"\b({drop})\b", r["title"], re.I))
     ]
     floor = statistics.median(r["usd"] for r in out) * 0.4 if len(out) >= 5 else 0
     return [r for r in out if r["usd"] > floor and not r["star"].startswith("g")]
@@ -199,7 +207,7 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
     cursor = "0"
     path = f"/console/{urllib.parse.quote(slug, safe='&')}?sort=&when=none&format=json&cursor="
     try:
-        while True:
+        for _ in range(MAX_PARTS):
             part = json.loads(get(path + cursor))
             products += [[str(p["productName"]), str(p["productUri"])] for p in part["products"]]
             after = str(part.get("cursor") or "")

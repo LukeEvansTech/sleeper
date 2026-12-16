@@ -111,6 +111,19 @@ def test_only_the_psa_10_tab_and_this_print():
     assert [r["item_id"] for r in pc.keep(FOIL, "Buster Sword [Borderless] #351", rows)] == ["1"]
 
 
+def test_a_sale_of_the_other_finish_or_an_excluded_word_is_dropped():
+    def kept(w, title):
+        row = {"item_id": "1", "usd": 9.0, "date": "", "title": title}
+        return bool(pc.keep(w, "Buster Sword [Borderless Foil] #351", [row]))
+
+    w = FOIL | {"q": "buster sword psa 10 -(lot, bundle)"}
+    assert kept(w, "Buster Sword 351 Foil PSA 10")
+    assert not kept(w, "Buster Sword 351 Non-Foil PSA 10")
+    assert not kept(w, "Buster Sword 351 Foil PSA 10 Lot of 2")
+    plain = want("Buster Sword FIN #351 Non-foil", "FIN")
+    assert kept(plain, "Buster Sword 351 PSA 10") and not kept(plain, "Buster Sword Foil PSA 10")
+
+
 def test_a_sale_far_below_the_rest_is_dropped():
     rows = [
         {"item_id": str(n), "usd": usd, "title": "Mewtwo GX PSA 10", "date": "2026-12-01"}

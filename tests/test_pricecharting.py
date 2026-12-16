@@ -228,9 +228,9 @@ def test_rejected_listings_and_deleted_wants_add_no_sale(env):
         "VALUES ('2', 'psa', 1, 't', 9, '-', '', '', ?)",
         json.dumps({"verdict": "differs"}),
     )
-    assert pc._store(db, FOIL | {"_id": 1}, rows) == 1
+    assert pc.store(db, FOIL | {"_id": 1}, rows) == 1
     assert [r["item_id"] for r in db.all("SELECT item_id FROM sold")] == ["3"]
-    assert pc._store(db, FOIL | {"_id": 99}, [rows[0] | {"item_id": "4"}]) == 0
+    assert pc.store(db, FOIL | {"_id": 99}, [rows[0] | {"item_id": "4"}]) == 0
 
 
 def test_one_broken_page_keeps_the_sales_of_the_other(env):
@@ -242,7 +242,7 @@ def test_one_broken_page_keeps_the_sales_of_the_other(env):
         return page(row("1", "240.00", "Buster Sword 351 Foil PSA 10"))
 
     with pytest.raises(urllib.error.HTTPError):
-        pc._read_card(db, FOIL | {"_id": 1}, "x", [("a [Foil] #1", "a"), ("b [Foil] #1", "b")], get)
+        pc.read_card(db, FOIL | {"_id": 1}, "x", [("a [Foil] #1", "a"), ("b [Foil] #1", "b")], get)
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
 
 

@@ -116,7 +116,7 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         kind = " ".join(re.findall(r"\[([^\]]*)\]", base)).lower()
         if _number(no.strip()) != card[1]:
             continue
-        # the promo series share their numbers, so there the whole name must be the want's
+        # the promo series share their numbers, so there the whole name must match
         title = _words(re.sub(r"\[[^\]]*\]", "", base))
         whole = card[0].endswith("promo")
         if w.get("set") == "PKM" and not (title <= _words(who) if whole else title & _words(who)):
@@ -210,7 +210,7 @@ def _read_set(db: DB, slug: str, get: Callable[[str], str]) -> None:
     )
 
 
-def _store(db: DB, w: dict, rows: list[dict]) -> int:
+def store(db: DB, w: dict, rows: list[dict]) -> int:
     """Add the sales not there yet, unless the want was deleted meanwhile. A listing that was
     rejected (blocked, another card's photo, not the slab it claims) is no sale of this card."""
     with db.tx() as c:
@@ -231,13 +231,13 @@ def _store(db: DB, w: dict, rows: list[dict]) -> int:
         return c.total_changes - before
 
 
-def _read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
+def read_card(db: DB, w: dict, slug: str, pages: list[tuple[str, str]], get: Callable) -> int:
     new = 0
     for n, (name, uri) in enumerate(pages):
         if n:
             time.sleep(PAUSE)
         path = urllib.parse.quote(f"/game/{slug}/{uri}", safe="/&%")
-        new += _store(db, w, keep(w, name, sales(get(path))))
+        new += store(db, w, keep(w, name, sales(get(path))))
     return new
 
 
@@ -270,7 +270,7 @@ def step(db: DB, get: Callable[[str], str] = _get) -> str:
             w["_id"],
             f"{slug}/{pages[0][1]}",
         )
-        return f"{w['who']}: {_read_card(db, w, slug, pages, get)} new sales"
+        return f"{w['who']}: {read_card(db, w, slug, pages, get)} new sales"
     return ""
 
 

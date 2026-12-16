@@ -123,7 +123,7 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
     who = w["who"].lower()
     found = []
     for name, uri in products:
-        base, _, no = name.rpartition("#")
+        base, _, no = name.rpartition("#" if "#" in name else " ")  # Dragon Ball names have no #
         kind = " ".join(re.findall(r"\[([^\]]*)\]", base)).lower()
         if _number(no.strip()) != card[1]:
             continue

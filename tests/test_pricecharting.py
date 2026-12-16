@@ -81,6 +81,12 @@ def test_a_promo_number_needs_the_whole_name():
     assert not pc.pages_of(want("Eevee V 173 · Sword & Shield Promo"), [["Eevee #173", "b"]])
 
 
+def test_a_dragon_ball_number_has_no_hash():
+    sold = [["Broly [SPR] BT7-115", "spr"], ["Broly BT7-115", "sr"], ["Booster Box ", "box"]]
+    assert pc.pages_of(want("BT7-115 Broly (SR)", "DBS"), sold) == [("Broly BT7-115", "sr")]
+    assert pc.pages_of(want("BT7-115 Broly", "DBS"), sold) == [("Broly [SPR] BT7-115", "spr")]
+
+
 def test_the_finish_and_language_asked_for():
     for said in ("Non-foil", "Non - Foil", "Not Foil"):
         plain = want(f"Buster Sword FIN #351 {said}", "FIN")

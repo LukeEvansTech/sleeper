@@ -76,10 +76,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   from PriceCharting: one read every three minutes, each card about once a day, its latest 30 eBay
   sales with the price paid. It has no Union Arena, and a refused read stops it for a day. Sales
   can also be posted to `POST /api/sold`.
-- **At once**: a PSA 10 under $50 with delivery to buy now, and the first PSA 10 ever seen of a card,
-  each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
-  five times an hour for these (of Pokémon only those under $50; a first one waits for a sweep). A
-  new want sends no first-PSA-10 alert for a day: the sweep is finding what was there already.
+- **At once**: a PSA 10 under $50 with delivery to buy now, and a new PSA 10 of a card until five of
+  them have turned up (listed or sold), each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
+  five times an hour for these (of Pokémon only those under $50; one of a scarce card waits for a sweep). A
+  new want sends no scarce-card alert for a day: the sweep is finding what was there already.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A

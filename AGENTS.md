@@ -37,10 +37,11 @@ holds what the code does not say.
 - **A refused source may be worked around** (owner's decision, 2026-12-13):
   a browser's handshake or User-Agent, a rendered browser, proxy rotation and captcha solving
   are all allowed for a source that refuses a plain fetch. Use the lightest one that works. As
-  built: a blocked eBay load is retried as is, and sold prices come from a signed-in browser
-  through `/api/sold`.
+  built: a blocked eBay load is retried as is, and eBay's own sold prices come from a signed-in
+  browser through `/api/sold`.
 - **PriceCharting is read slowly and as itself** (`pricecharting.py`): one card every three minutes
-  (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses apps, so a card's page comes from its set's list by
+  (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses
+  apps, so a card's page comes from its set's list by
   number and finish. On a 403 or 429, or an hour of failed reads, it stops for a day and says so once; do not work round that one.
 - **TCGplayer is read with a browser's User-Agent** (owner's decision, 2026-12-10): its listings
   feed answers 403 to any other client, and `tcgplayer.py` sends that one header. Like an eBay
@@ -54,10 +55,10 @@ holds what the code does not say.
   `kind` `psa` and carries its grade in its star bucket (`g9`, `g8.5`, `g9s2` with two stars, from the title), so its
   ceiling (`max.g9`, else `max.any`), sold comps and trend never mix with the PSA 10s. The label
   read drops one whose label is below the grade its title claims. Name it with `match.label`.
-- **Two alerts do not wait for a deal** (owner's decision, 2026-12-15, `fresh.py`): a PSA 10 to buy
-  now under $50 with delivery, whatever its ceiling and recent sales, and the first PSA 10 ever seen
-  of a card (not in the first day of a want, when a sweep finds what was there already). Each is
-  sent on its own. Between sweeps a look at eBay's newest PSA 10s runs five times an hour and sweeps
+- **Two alerts do not wait for a deal** (owner's decision, 2026-12-15 and 16, `fresh.py`): a PSA 10
+  to buy now under $50 with delivery, whatever its ceiling and recent sales, and a new PSA 10 of a
+  card until five have turned up, each eBay item counted once, listed or sold (not in the first day
+  of a want, when a sweep finds what was there already). Each is sent on its own. Between sweeps a look at eBay's newest PSA 10s runs five times an hour and sweeps
   only the wants it finds one for; it stops when the calls left are needed for the next full sweep.
 - **`"foil": true` is not for a print that exists only in foil.** PSA labels a Chocobo Track foil
   "CHOCOBO BUNDLE" and never says foil, so the check would drop the real card. Surge foil labels

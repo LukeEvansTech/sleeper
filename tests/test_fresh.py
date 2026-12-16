@@ -1,4 +1,4 @@
-"""The two alerts that do not wait: a PSA 10 under $50, and the first PSA 10 ever of a card."""
+"""The two alerts that do not wait: a PSA 10 under $50, and one of a scarce card."""
 
 import pytest
 from sleeper import config, fresh, match, summary, sweep, value
@@ -88,8 +88,32 @@ def test_the_first_psa_10_of_a_card_alerts_whatever_its_price(env):
     run(db, s)  # searched, and nothing there
     run(db, s, dear)
     assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10"]
-    run(db, s, dear, slab("8", "Zenos MTG PSA 10", 800))  # no longer the first
+    run(db, s, dear)
     assert len(sent) == 1
+
+
+def test_new_psa_10s_alert_until_five_of_the_card_have_turned_up(env):
+    s, db, sent = env
+    run(db, s)
+    # sold before: two, of which one was also seen listed, and a lower grade that does not count
+    for item, star in (("1", "-"), ("2", "-"), ("3", "g9")):
+        db.run("INSERT INTO sold VALUES (?, 2, 'psa', ?, 300, '2026-01-01', 't')", item, star)
+    for item in "1456":
+        run(db, s, slab(item, "Zenos MTG PSA 10", 900))
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))  # the sixth
+    assert [t.split(":")[0] for t in sent] == ["RARE PSA 10"] * 4
+    assert fresh.turned_up(db)(db.want(2), "-") == set("124567")
+
+
+def test_what_was_listed_before_the_rule_is_not_news(env):
+    s, db, sent = env
+    old = slab("7", "Zenos MTG PSA 10", 900)
+    run(db, s, old, notify_on=False)
+    db.put(fresh.START, None)  # as after the update
+    run(db, s, old)
+    assert not sent
+    run(db, s, old, slab("8", "Zenos MTG PSA 10", 950))
+    assert len(sent) == 1 and sent[0].endswith("$950")
 
 
 def test_first_slabs_listed_together_send_one_alert_for_the_cheapest(env):
@@ -122,18 +146,18 @@ def test_a_first_psa_10_needs_a_label_with_nothing_wrong(env, read, ok):
     s, db, _ = env
     got = run(db, s, slab("7", "Zenos MTG PSA 10", 900), notify_on=False)
     db.run("UPDATE listings SET slab = ?", read)
-    assert fresh.first(db, s, got) == ({"7"} if ok else set())
+    assert fresh.scarce(db, s, got) == ({"7": "first PSA 10"} if ok else {})
     db.run("UPDATE listings SET art = ?", '{"verdict": "unwanted"}')
-    assert fresh.first(db, s, got) == set() and 2 in fresh.never(db)
+    assert not fresh.scarce(db, s, got) and not fresh.turned_up(db)(db.want(2), "-")
 
 
-def test_a_new_wants_first_sweep_and_a_card_sold_before_are_not_firsts(env):
+def test_a_new_wants_first_sweep_sends_none_and_a_card_sold_before_is_not_a_first(env):
     s, db, sent = env
     db.run("UPDATE wants SET created = datetime('now') WHERE id = 2")
     run(db, s, slab("7", "Zenos MTG PSA 10", 900))  # already listed when first searched for
     db.run("INSERT INTO sold VALUES ('s', 1, 'psa', '-', 300, '2026-01-01', 't')")
     run(db, s, slab("9", "Aerith Ancient PSA 10", 400))
-    assert not sent
+    assert [t.split(":")[0] for t in sent] == ["RARE PSA 10"]
 
 
 def test_a_first_psa_10_whose_alert_failed_is_told_next_time(env, monkeypatch):
@@ -172,11 +196,13 @@ def look(env, *rows, tried=None, free=True):
 
 def test_a_look_sweeps_only_the_wants_of_new_slabs_worth_an_alert(env):
     s, db, _ = env
-    run(db, s, slab("1", "Aerith Ancient PSA 10", 200))  # Aerith is seen; Zenos never was
+    run(db, s, slab("1", "Aerith Ancient PSA 10", 200))
+    for i in range(4):  # Aerith has turned up five times; Zenos never has
+        db.run("INSERT INTO sold VALUES (?, 1, 'psa', '-', 200, '2026-01-01', 't')", f"s{i}")
     started, tried = look(
         env,
         slab("1", "Aerith Ancient PSA 10", 200),  # known
-        slab("2", "Aerith Ancient PSA 10", 80),  # not cheap, not the first
+        slab("2", "Aerith Ancient PSA 10", 80),  # not cheap, not scarce
         slab("3", "Aerith PSA 10", 20),  # a search word is missing
         slab("4", "Zenos Final Fantasy PSA 10", 700),  # the first one ever
     )
@@ -205,18 +231,18 @@ def test_an_old_row_without_a_run_counts_as_seen_before(env):
     s, db, sent = env
     run(db, s, slab("7", "Zenos MTG PSA 10", 900), notify_on=False)
     db.run("UPDATE listings SET first_run = NULL")
-    run(db, s, slab("7", "Zenos MTG PSA 10", 900), slab("8", "Zenos MTG PSA 10", 800))
-    assert not sent
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900), slab("8", "Zenos MTG PSA 10", 950))
+    assert [t.split(":")[0] for t in sent] == ["RARE PSA 10"] and sent[0].endswith("$950")
 
 
 def test_a_split_prints_sale_counts_only_in_its_own_star_bucket(env):
     _, db, _ = env
     one, two = db.wants()
     db.run("INSERT INTO sold VALUES ('s', 1, 'psa', '1', 300, '2026-01-01', 't')")
-    assert not fresh.unsold(db)(one, "2") and fresh.unsold(db)(two, "2")
+    assert fresh.turned_up(db)(one, "2") == {"s"} and not fresh.turned_up(db)(two, "2")
     db.run("UPDATE wants SET spec = json_set(spec, '$.family', 1) WHERE id = 2")
     two = db.want(2)
-    assert fresh.unsold(db)(two, "2") and not fresh.unsold(db)(two, "1")
+    assert not fresh.turned_up(db)(two, "2") and fresh.turned_up(db)(two, "1") == {"s"}
 
 
 def test_a_look_sweeps_a_few_wants_and_leaves_the_rest_for_the_next(env, monkeypatch):

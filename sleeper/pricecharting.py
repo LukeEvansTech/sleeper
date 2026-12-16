@@ -80,7 +80,7 @@ def _number(no: str) -> str:
 
 
 def lang_of(w: dict) -> str:
-    """The language of a print, from the want's setting or the mark in its name; "" for English."""
+    """The language of a print, from the setting of the want or the mark in its name; "" for English."""
     lang = w.get("lang") or next((v for k, v in LANGS.items() if k in w["who"]), "")
     return "" if lang == "english" else lang
 
@@ -125,7 +125,7 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         title = _words(re.sub(r"\[[^\]]*\]", "", base))
         if w.get("set") == "PKM":
             # the promo series share their numbers, so there the whole name must match
-            mine = _words(re.sub(r"\([^)]*\)", "", who[: PKM_NO.search(w["who"]).start()]))
+            mine = _words(re.sub(r"\([^)]*\)", "", PKM_NO.split(w["who"])[0].lower()))
             if not (title == mine if card[0].endswith("promo") else title & mine):
                 continue
         found.append((name, uri, kind))

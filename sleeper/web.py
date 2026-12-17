@@ -728,7 +728,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         def tile(w: dict) -> dict:
             return {
                 "id": f"want-{w['_id']}",
-                "href": f"/?want={w['_id']}&show=all&view=cards",
+                "href": f"/?want={w['_id']}&show=all",
                 "name": w["who"],
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),

@@ -26,6 +26,7 @@ from . import (
     owned,
     photos,
     pictures,
+    printings,
     tcgplayer,
     trend,
 )
@@ -656,4 +657,5 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
         }
         with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
-            return health.explain(w, b, db.blocked(), stored)
+            off = printings.wrong(db, s).get(want_id, set())
+            return health.explain(w, b, db.blocked() | off, stored)

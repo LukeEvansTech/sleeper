@@ -40,7 +40,7 @@ def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_o
     assert "<table" not in page and "popover" not in page  # a click opens the want, not the picture
     assert (
         '<li class="cell" id="want-1"><a class="cell-link" '
-        'href="/?want=1&amp;show=all&amp;view=cards" title="Vegito"><span class="ph tall">'
+        'href="/?want=1&amp;show=all" title="Vegito"><span class="ph tall">'
         '<img loading="lazy" src="/refs/a.jpg" alt="Vegito"></span></a></li>'
     ) in page
     words = plain(page)
@@ -182,10 +182,11 @@ def test_a_want_names_its_card_by_print_set_and_number():
 
 
 def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):
-    page = client.get("/?want=1&show=all").text
+    assert 'href="/?want=1&amp;show=all&amp;from=table"' in client.get("/wants?view=table").text
+    page = client.get("/?want=1&show=all&from=table").text
     assert '<a href="/wants?view=table#want-1">Wants</a>' in page
     assert '<a href="/wants?set=DBS&amp;view=table#want-1">DBS</a>' in page
-    cards = client.get("/?want=1&show=all&view=cards").text
+    cards = client.get("/?want=1&show=all").text  # a tile opens the table
     assert '<a href="/wants#want-1">Wants</a>' in cards
     assert '<a href="/wants?set=DBS#want-1">DBS</a>' in cards
 

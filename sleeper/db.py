@@ -168,6 +168,15 @@ CREATE TABLE IF NOT EXISTS blocked (
     reason TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS printing_checks (  -- listings compared with the card's other printings
+    item_id TEXT NOT NULL,
+    want_id INTEGER NOT NULL,
+    basis TEXT NOT NULL,  -- the want and its art as they were (printings._basis)
+    img TEXT,
+    other TEXT NOT NULL,  -- the other printing it is, '' for none
+    made REAL NOT NULL,
+    PRIMARY KEY (item_id, want_id)
+);
 """
 
 DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}

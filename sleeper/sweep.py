@@ -16,7 +16,7 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import fresh, health, match, outcomes, photos, pictures, slab, tcgplayer, value
+from . import fresh, health, match, outcomes, photos, pictures, printings, slab, tcgplayer, value
 from .config import Settings
 from .db import DB
 from .ebay import Browser
@@ -894,8 +894,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     browser: Callable[[], Source] | None,
     progress: Callable[[str], None] | None,
 ) -> int:
-    run_id = 0
-    began = time.monotonic()
+    run_id, began = 0, time.monotonic()
     say = progress or (lambda m: log.info("%s", m))
     try:
         run_id = runs.start(db, trigger)
@@ -906,7 +905,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         if want_ids:
             wants = [w for w in wants if w["_id"] in want_ids]
         by_id = {w["_id"]: w for w in wants}
-        defaults, blocked = db.defaults(), db.blocked()
+        defaults, gone, wrong = db.defaults(), db.blocked(), printings.wrong(db, s)
         today = dt.date.today().isoformat()
         found, sold, searched, failed = [], [], [], []
         n, answered = 0, False
@@ -914,6 +913,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         cache: dict = {}
         with (browser or (lambda: default_source(s)))() as b:
             for i, w in enumerate(wants, 1):
+                blocked = gone | wrong.get(w["_id"], set())
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
@@ -936,7 +936,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
             demoted = rate(db, s, run_id, by_id)
             say(f"price check: {demoted} under the ceiling but not below recent sales")
-            say("photo check")
+            say(f"photo check: {printings.check(db, s, deals=True)} are another printing")
             photo_check(db, s, b, by_id, run_id)
             # a deal can move to a sibling print outside a filtered sweep: rate and alert it too
             by_id = {x["_id"]: x for x in db.wants(enabled_only=True)} | by_id
@@ -987,6 +987,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
+        say(f"printing check: {printings.check(db, s, deals=False)} more are another printing")
     except Exception as e:
         log.exception("sweep failed")
         # Says why at once, before the ledger is touched: a full disk must not silence it. The

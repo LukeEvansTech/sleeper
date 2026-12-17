@@ -4,8 +4,9 @@ import json
 import urllib.error
 
 import pytest
-from sleeper import config, photos, printings
+from sleeper import config, photos, printings, sweep
 from sleeper.db import DB
+from test_ledger import Browser
 
 TERRA = {
     "set": "FIN",
@@ -44,7 +45,9 @@ def env(tmp_path, monkeypatch):
 
     def get(url):
         asked.append(url)
-        return json.dumps({"data": EVERY} if url.endswith("prints") else EVERY[2]).encode()
+        one = {f"/{c['set']}/{c['collector_number']}": c for c in EVERY}
+        found = [c for end, c in one.items() if url.endswith(end)]
+        return json.dumps(found[0] if found else {"data": EVERY}).encode()
 
     monkeypatch.setattr(printings, "PAUSE", 0)
     monkeypatch.setattr(photos, "_get", get)
@@ -87,6 +90,7 @@ def test_a_number_that_is_another_card_tells_nothing(env):
     db, _, _ = env
     assert printings.others(db, TERRA | {"who": "Cloud FIC #212"}) == printings.NONE
     assert printings.others(db, TERRA)["numbers"]  # the same answer, kept, for the right name
+    assert printings.others(db, TERRA | {"who": "Terra FIC #212"})["numbers"]
 
 
 def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):
@@ -113,6 +117,8 @@ def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):
         ("4 Terra Surge Foil", ""),  # a quantity
         ("Terra Surge Foil $223", ""),
         ("Terra Surge Foil 223/500", ""),
+        ("Terra Surge Foil 223 / 500", ""),
+        ("Terra Surge Foil PSA 10 POP 223", ""),
         ("Terra Surge Foil 2025", ""),
         ("Terra Surge Foil", ""),
     ],
@@ -121,25 +127,25 @@ def test_the_number_in_a_title(title, number):
     assert printings.named(TERRA, title, ["204", "223", "4", "2025"]) == number
 
 
-def test_a_title_with_another_number_is_blocked_before_the_alerts(env):
+def test_a_title_with_another_number_is_taken_off_before_the_alerts(env):
     db, s, _ = env
     listing(db, "111", "Terra Surge Foil #223", deal=1)
     listing(db, "222", "Terra Surge Foil #212", deal=1)
     listing(db, "tcg333", "Terra Surge Foil #223")
     assert printings.check(db, s, deals=True) == 1
     assert live(db) == ["222", "tcg333"]
-    row = db.one("SELECT reason FROM blocked WHERE item_id = '111'")
-    assert row["reason"] == "another printing: #223"
+    assert printings.wrong(db, s) == {1: {"111"}} and not db.blocked()
+    db.save_want(db.wants()[0] | {"need": "surge|223"}, 1)  # the want takes #223 too now
+    assert printings.wrong(db, s) == {1: set()}
 
 
-def test_a_photo_of_another_drawing_is_blocked_and_each_photo_is_read_once(env, monkeypatch):
+def test_a_photo_of_another_drawing_is_taken_off_and_each_photo_is_read_once(env, monkeypatch):
     db, s, _ = env
     listing(db, "111", "Terra Surge Foil")
     shows(monkeypatch, {"own.jpg": 58, "print-fic-4.jpg": 385})
     assert printings.check(db, s, deals=True) == 0  # no deal: it waits for the alerts
     assert printings.check(db, s, deals=False) == 1
-    row = db.one("SELECT reason FROM blocked")
-    assert row["reason"] == "another printing: fic-4" and live(db) == []
+    assert printings.wrong(db, s) == {1: {"111"}} and live(db) == []
     listing(db, "222", "Terra Surge Foil")
     shows(monkeypatch, {"own.jpg": 300, "print-fic-4.jpg": 385})  # not clearly the other one
     assert printings.check(db, s, deals=False) == 0 and live(db) == ["222"]
@@ -147,19 +153,35 @@ def test_a_photo_of_another_drawing_is_blocked_and_each_photo_is_read_once(env, 
     assert printings.check(db, s, deals=False) == 0
 
 
-def test_a_listing_of_another_wanted_printing_goes_to_that_want(env):
+def test_the_want_for_the_other_printing_still_finds_it(env):
     db, s, _ = env
-    db.save_want(
-        {"set": "FIN", "who": "Cloud FIN #1", "q": "surge", "rawq": "surge", "nostar": True}
-    )
-    db.save_want(
-        TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil", "need": "surge", "raw_max": 5}
-    )
+    db.save_want(TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil", "need": "surge"})
     listing(db, "111", "Terra Surge Foil #223")
     assert printings.check(db, s, deals=False) == 1
-    row = db.one("SELECT want_id, cap, deal FROM listings WHERE active = 1")
-    assert (row["want_id"], row["cap"], row["deal"]) == (3, 5, 1)
-    assert printings.check(db, s, deals=False) == 0  # it stays there
+    assert printings.wrong(db, s) == {1: {"111"}, 2: set()}
+
+
+def test_a_sweep_takes_it_off_one_want_and_the_next_gives_it_to_the_other(env, monkeypatch):
+    db, s, _ = env
+    other = {"who": "Terra, Herald of Hope FIC #223 Surge Foil", "need": "surge", "raw_max": 9}
+    db.save_want(TERRA | {"raw_max": 1}, 1)
+    db.save_want(TERRA | other)
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
+    shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
+    row = {"id": "111", "title": "Terra Surge Foil", "price": "$4.00", "text": "Terra Surge Foil"}
+    row["img"] = "https://i.example/s-l225.jpg"
+    for want in (1, 2):  # the lowest ceiling takes a listing that fits both
+        sweep.run(db, s, browser=lambda: Browser(lambda _n: [row]), notify_on=False)
+        assert db.one("SELECT want_id FROM listings")["want_id"] == want
+    assert live(db) == ["111"]
+
+
+def test_a_drawing_the_want_also_takes_is_no_other(env, monkeypatch):
+    db, s, _ = env
+    db.save_want(TERRA | {"cards": "4, 212"}, 1)
+    listing(db, "111", "Terra Surge Foil")
+    shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
+    assert printings.check(db, s, deals=False) == 0
 
 
 def test_one_failed_card_or_picture_is_asked_again_later_and_stops_nothing(env, monkeypatch):

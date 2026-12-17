@@ -894,8 +894,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     browser: Callable[[], Source] | None,
     progress: Callable[[str], None] | None,
 ) -> int:
-    run_id = 0
-    began = time.monotonic()
+    run_id, began = 0, time.monotonic()
     say = progress or (lambda m: log.info("%s", m))
     try:
         run_id = runs.start(db, trigger)
@@ -906,7 +905,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         if want_ids:
             wants = [w for w in wants if w["_id"] in want_ids]
         by_id = {w["_id"]: w for w in wants}
-        defaults, blocked = db.defaults(), db.blocked()
+        defaults, gone, wrong = db.defaults(), db.blocked(), printings.wrong(db, s)
         today = dt.date.today().isoformat()
         found, sold, searched, failed = [], [], [], []
         n, answered = 0, False
@@ -914,6 +913,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         cache: dict = {}
         with (browser or (lambda: default_source(s)))() as b:
             for i, w in enumerate(wants, 1):
+                blocked = gone | wrong.get(w["_id"], set())
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))

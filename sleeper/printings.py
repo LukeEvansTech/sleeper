@@ -1,5 +1,6 @@
 """A Magic listing of another printing of the wanted card, found by the number in its title or by
-the drawing in its photo: it goes to the want for that printing, or is blocked.
+the drawing in its photo. It is taken off that want only: the want for the other printing, if there
+is one, finds it by itself at the next search.
 
 The words of a want often fit every printing of its card: "Surge Foil" sells the $4 Terra #223 beside
 the $400 borderless #212. Scryfall says which numbers a card has in the set and which drawing each
@@ -18,7 +19,7 @@ import time
 import urllib.error
 from pathlib import Path
 
-from . import match, photos, value
+from . import photos
 from .config import Settings
 from .db import DB
 
@@ -33,7 +34,8 @@ REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is aske
 NONE: dict = {"names": [], "numbers": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word, a ratio or a quantity
-TITLE_NO = re.compile(r"(?<![\w$.,/])(#?)(\d{1,4}[a-z]?)(?![\w%]|[.,/]\d)", re.I)
+TITLE_NO = re.compile(r"(?<![\w$.,/])(#?)(\d{1,4}[a-z]?)(?![\w%]|[.,]\d|\s*/\s*\d)", re.I)
+POP = re.compile(r"\bpop\W*\d+", re.I)  # how many PSA graded
 
 
 def own(w: dict) -> tuple[str, str] | None:
@@ -44,8 +46,17 @@ def own(w: dict) -> tuple[str, str] | None:
     return (m[1].lower(), m[2].lstrip("0").lower()) if m else None
 
 
-def _name(w: dict) -> str:
-    return photos._face(PRINT.split(w["who"], maxsplit=1)[0])
+def _is(w: dict, names: list[str]) -> bool:
+    """Is the want for a card of one of these names? "Kefka FIN #543" is Kefka, Court Mage."""
+    name = photos._face(PRINT.split(w["who"], maxsplit=1)[0])
+    return bool(name) and any(n in name or name in n for n in names)
+
+
+def _wanted(w: dict) -> set[str]:
+    """Its own number and any the want itself mentions, in its patterns or its card list."""
+    said = " ".join(str(w.get(k) or "") for k in ("id", "need", "cards")).lower()
+    key = own(w)
+    return {n.lstrip("0") for n in re.findall(r"\d+[a-z]?", said)} | ({key[1]} if key else set())
 
 
 def _drawing(card: dict) -> tuple[str, str]:
@@ -112,122 +123,123 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
             else:  # this card alone: asked again tomorrow, not for each of its listings
                 got = (got or NONE) | {"at": time.time() - (DAYS - 1) * 86400}
                 db.put(name, got)
-    return got if got and any(n in _name(w) for n in got["names"]) else NONE
+    return got if got and _is(w, got["names"]) else NONE
 
 
 def named(w: dict, title: str, numbers: list[str]) -> str:
-    """The other printing's number a title names, "" when it names the wanted one or none. A number
-    the want itself mentions (its patterns, its card list) is wanted too."""
-    key = own(w)
-    if not key:
-        return ""
-    said = " ".join(str(w.get(k) or "") for k in ("id", "need", "cards")).lower()
-    wanted = {n.lstrip("0") for n in re.findall(r"\d+[a-z]?", said)} | {key[1]}
+    """The other printing's number a title names, "" when it names a wanted one or none."""
     found = []
-    for mark, text in TITLE_NO.findall(title):
+    for mark, text in TITLE_NO.findall(POP.sub(" ", title)):
         year = not mark and len(text) == 4 and text[:2] in ("19", "20")
         if (mark or len(text) > 2) and not year:  # "4 cards" and "PSA 10" are no number
             found.append(text.lstrip("0").lower())
-    if any(n in wanted for n in found):
+    if any(n in _wanted(w) for n in found):
         return ""
     return next((n for n in found if n in numbers), "")
 
 
-def drawn(w: dict, photo: Path, art: list[list[str]], refs_dir: Path) -> str | None:
-    """The file name of the other drawing a photo shows, or "". It must beat the wanted art
-    clearly, so a photo that shows neither well is left alone. None when not all could be compared.
-    """
+def _art(db: DB, s: Settings, w: dict, art: list[list[str]], until: float) -> list[list[Path]]:
+    """[the wanted art, the other drawings'] as files, or [] when not all of it is here in time."""
     skip = set(w.get("skip") or [])
-    mine = [r for r in photos.refs_for(w, refs_dir) if r.name not in skip]
-    folder = refs_dir / photos.PRINTS
+    mine = [r for r in photos.refs_for(w, s.refs_dir) if r.name not in skip]
+    key = own(w)
+    ours = {photos.printing_file(key[0], n) for n in _wanted(w)} if key else set()
+    folder = s.refs_dir / photos.PRINTS
     folder.mkdir(parents=True, exist_ok=True)
-    try:
-        if not mine or not all(photos._save(url, folder / name) for name, url in art):
-            return None
-    except Exception as e:  # pylint: disable=broad-exception-caught
-        log.warning("art of other printings not read: %s", type(e).__name__)
-        return None
+    out = []
+    for name, url in art if mine else []:
+        if name in ours:
+            continue
+        f = folder / name
+        if not f.is_file() and (
+            time.monotonic() > until or db.get(REFUSED, 0) > time.time() - 3600
+        ):
+            return []
+        try:
+            if not photos._save(url, f):
+                return []
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log.warning("%s not read: %s", name, type(e).__name__)
+            if getattr(e, "code", 0) in (403, 429):
+                db.put(REFUSED, time.time())
+            return []
+        out.append(f)
+    return [mine, out] if out else []
+
+
+def drawn(photo: Path, mine: list[Path], art: list[Path]) -> str | None:
+    """The file name of the other drawing a photo shows, or "". It must beat the wanted art
+    clearly, so a photo that shows neither well is left alone. None when one would not decode."""
     best = [photos.score(photo, r, photos.SIDE) for r in mine]
-    top, near = max((photos.score(photo, folder / n, photos.SIDE), n) for n, _ in art)
-    if min(best) < 0 or top < 0:  # an image that would not decode is no evidence
+    top, near = max((photos.score(photo, f, photos.SIDE), f.name) for f in art)
+    if min(best) < 0 or top < 0:
         return None
     return near if top >= photos.MATCH and top > photos.WRONG_PRINT * max(best) else ""
 
 
-def _seen(db: DB, s: Settings, w: dict, r: dict, art: list[list[str]], look: bool) -> str:
-    """``drawn`` for a listing, compared once for each photo and set of art."""
-    refs = [p.name for p in photos.refs_for(w, s.refs_dir)]
-    key = json.dumps([r["img"], refs, w.get("skip") or [], [name for name, _ in art]])
-    had = db.one(
-        "SELECT other FROM printing_checks WHERE item_id = ? AND want_id = ? AND key = ?",
-        *(r["item_id"], w["_id"], key),
-    )
-    if had or not look or not art:
-        return had["other"] if had else ""
-    with tempfile.TemporaryDirectory() as tmp:
-        photo = photos.download(photos.upgrade(r["img"] or ""), Path(tmp) / "photo.jpg")
-        other = drawn(w, photo, art, s.refs_dir) if photo else None
-    if other is not None:
-        db.run(
-            "INSERT OR REPLACE INTO printing_checks (item_id, want_id, key, other) "
-            "VALUES (?, ?, ?, ?)",
-            *(r["item_id"], w["_id"], key, other),
-        )
-    return other or ""
+def _basis(w: dict, s: Settings) -> str:
+    """What a verdict about a want rests on: a change to any of it asks again."""
+    refs = [(p.name, p.stat().st_mtime_ns) for p in photos.refs_for(w, s.refs_dir) if p.exists()]
+    return json.dumps([w.get(k) for k in ("who", "id", "need", "cards", "skip")] + [refs])
 
 
-def _takes(db: DB, x: dict, r: dict, other: str) -> bool:
-    """Would this want for another printing of the card take the listing?"""
-    about = others(db, x, ask=False)
-    return (
-        r["kind"] in {k for k, _ in match.searches(x)}
-        and match.keep(x, r["kind"], r["title"], r["title"])
-        and not named(x, r["title"], about["numbers"])
-        and other not in [name for name, _ in about["art"]]
-    )
-
-
-def _place(db: DB, r: dict, to: dict | None, why: str) -> None:
-    """Give the listing to the want for its printing, else block it."""
-    with db.tx() as c:
-        if to:
-            cap = match.ceiling(to, r["kind"], r["star"], db.defaults())
-            c.execute(
-                "UPDATE listings SET want_id = ?, cap = ?, deal = ?, art = NULL "
-                "WHERE item_id = ? AND kind = ?",
-                (to["_id"], cap, value.wanted(r | {"cap": cap}), r["item_id"], r["kind"]),
-            )
-            return
-        c.execute(
-            "INSERT OR REPLACE INTO blocked (item_id, reason) VALUES (?, ?)",
-            (r["item_id"], f"another printing: {why}"),
-        )
-        c.execute("UPDATE listings SET active = 0, deal = 0 WHERE item_id = ?", (r["item_id"],))
+def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
+    """{want: the items found to be another printing than it wants}, which its searches skip."""
+    out: dict[int, set[str]] = {w["_id"]: set() for w in db.wants()}
+    basis = {w["_id"]: _basis(w, s) for w in db.wants()}
+    for r in db.all("SELECT * FROM printing_checks WHERE other != ''"):
+        if basis.get(r["want_id"]) == r["basis"]:
+            out[r["want_id"]].add(r["item_id"])
+    return out
 
 
 def check(db: DB, s: Settings, deals: bool) -> int:
-    """Place the live listings that are another printing; returns how many. With ``deals``, only
-    deals and slabs, which can send an alert. Every title is read each time, a photo once. One not
-    read in time does not hold its alert: a slow Scryfall must not stop them."""
+    """Take the live listings that are another printing off their want; returns how many. With
+    ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
+    once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
     rows = db.all(
-        "SELECT * FROM listings WHERE active = 1 "
+        "SELECT item_id, kind, want_id, title, img FROM listings WHERE active = 1 "
         "AND item_id NOT LIKE 'tcg%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
         "ORDER BY deal DESC, first_seen DESC",
         int(deals),
     )
+    seen = {
+        (r["item_id"], r["want_id"]): (r["basis"], r["img"])
+        for r in db.all("SELECT * FROM printing_checks")
+    }
     until, gone = time.monotonic() + (BEFORE if deals else AFTER), 0
-    for r in map(dict, rows):
-        w = wants.get(r["want_id"])
-        if not w:
+    basis = {i: _basis(w, s) for i, w in wants.items()}
+    files: dict[int, list[list[Path]]] = {}
+    for r in rows:
+        wid = r["want_id"]
+        if wid not in wants:
             continue
-        look = time.monotonic() < until
+        w, look = wants[wid], time.monotonic() < until
         about = others(db, w, ask=look)
-        number = named(w, r["title"], about["numbers"])
-        other = "" if number else _seen(db, s, w, r, about["art"], look)
-        if number or other:
-            same = [x for x in wants.values() if x["_id"] != w["_id"] and _name(x) == _name(w)]
-            to = next((x for x in same if _takes(db, x, r, other)), None)
-            _place(db, r, to, f"#{number}" if number else Path(other).stem[6:])
-            gone += 1
+        other: str | None = named(w, r["title"], about["numbers"])
+        if not other:
+            if not look or seen.get((r["item_id"], wid)) == (basis[wid], r["img"]):
+                continue
+            if wid not in files:
+                files[wid] = _art(db, s, w, about["art"], until)
+            if not files[wid]:
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                photo = photos.download(photos.upgrade(r["img"] or ""), Path(tmp) / "photo.jpg")
+                other = drawn(photo, *files[wid]) if photo else None
+            if other is None:
+                continue
+        with db.tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO printing_checks (item_id, want_id, basis, img, other) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (r["item_id"], wid, basis[wid], r["img"], other),
+            )
+            if other:
+                c.execute(
+                    "UPDATE listings SET active = 0, deal = 0 WHERE item_id = ? AND kind = ?",
+                    (r["item_id"], r["kind"]),
+                )
+        gone += bool(other)
     return gone

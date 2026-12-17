@@ -174,6 +174,7 @@ CREATE TABLE IF NOT EXISTS printing_checks (  -- listings compared with the card
     basis TEXT NOT NULL,  -- the want and its art as they were (printings._basis)
     img TEXT,
     other TEXT NOT NULL,  -- the other printing it is, '' for none
+    made REAL NOT NULL,
     PRIMARY KEY (item_id, want_id)
 );
 """

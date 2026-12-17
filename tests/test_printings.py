@@ -81,7 +81,7 @@ def test_scryfall_names_the_numbers_and_only_the_other_drawings(env):
     db, _, asked = env
     got = printings.others(db, db.wants()[0])
     assert got["numbers"] == ["204", "223", "4"]
-    assert [name for name, _ in got["art"]] == ["print-fic-4.jpg", "print-old-9.jpg"]
+    assert [name for name, *_ in got["art"]] == ["print-fic-4.jpg", "print-old-9.jpg"]
     printings.others(db, db.wants()[0])
     assert len(asked) == 2  # kept
 
@@ -118,6 +118,7 @@ def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):
         ("Terra Surge Foil $223", ""),
         ("Terra Surge Foil 223/500", ""),
         ("Terra Surge Foil 223 / 500", ""),
+        ("Terra Surge Foil 123 / 223", ""),
         ("Terra Surge Foil PSA 10 POP 223", ""),
         ("Terra Surge Foil 2025", ""),
         ("Terra Surge Foil", ""),
@@ -135,6 +136,11 @@ def test_a_title_with_another_number_is_taken_off_before_the_alerts(env):
     assert printings.check(db, s, deals=True) == 1
     assert live(db) == ["222", "tcg333"]
     assert printings.wrong(db, s) == {1: {"111"}} and not db.blocked()
+    art = json.loads(db.one("SELECT art FROM listings WHERE item_id = '111'")["art"])
+    assert art["verdict"] == "unwanted"  # its sale is no sale of this card
+    db.run("UPDATE printing_checks SET made = made - 8 * 86400")
+    assert printings.wrong(db, s) == {1: set()}  # a title can be corrected
+    db.run("UPDATE printing_checks SET made = made + 8 * 86400")
     db.save_want(db.wants()[0] | {"need": "surge|223"}, 1)  # the want takes #223 too now
     assert printings.wrong(db, s) == {1: set()}
 
@@ -174,11 +180,12 @@ def test_a_sweep_takes_it_off_one_want_and_the_next_gives_it_to_the_other(env, m
         sweep.run(db, s, browser=lambda: Browser(lambda _n: [row]), notify_on=False)
         assert db.one("SELECT want_id FROM listings")["want_id"] == want
     assert live(db) == ["111"]
+    assert '"off"' not in (db.one("SELECT art FROM listings")["art"] or "")
 
 
 def test_a_drawing_the_want_also_takes_is_no_other(env, monkeypatch):
     db, s, _ = env
-    db.save_want(TERRA | {"cards": "4, 212"}, 1)
+    db.save_want(TERRA | {"cards": "212, 223"}, 1)
     listing(db, "111", "Terra Surge Foil")
     shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
     assert printings.check(db, s, deals=False) == 0

@@ -28,14 +28,15 @@ log = logging.getLogger(__name__)
 DAYS = 30  # a set gains printings for a while after its release
 MOST_ART = 12  # drawings compared; a card reprinted for decades has more
 BEFORE = 60.0  # seconds for the photos of deals and slabs, which hold the alerts
+STANDS = 7  # days a listing stays off the want: a seller may correct the title or the photo
 AFTER = 180.0  # for every other listing's, after the alerts; what is left waits for a sweep
 PAUSE = 1.0  # after each Scryfall call: it refuses after some 50 at three a second, then bans
 REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is asked for an hour
 NONE: dict = {"names": [], "numbers": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
-# a collector number as a title writes it; not a price, a part of a word, a ratio or a quantity
-TITLE_NO = re.compile(r"(?<![\w$.,/])(#?)(\d{1,4}[a-z]?)(?![\w%]|[.,]\d|\s*/\s*\d)", re.I)
-POP = re.compile(r"\bpop\W*\d+", re.I)  # how many PSA graded
+# a collector number as a title writes it; not a price, a part of a word or a quantity
+TITLE_NO = re.compile(r"(?<![\w$.,/])(#?)(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
+NOISE = re.compile(r"\bpop\W*\d+|\d+\s*/\s*\d+", re.I)  # how many PSA graded, a serial number
 
 
 def own(w: dict) -> tuple[str, str] | None:
@@ -73,8 +74,9 @@ def _ask(url: str) -> dict:
 
 
 def fetch(code: str, number: str) -> dict:
-    """{"names": the card's, "numbers": its other numbers in the set, "art": [[file name, address]],
-    one for each drawing this printing does not carry}; all empty when Scryfall has no such card."""
+    """{"names": the card's, "numbers": its other numbers in the set, "art": [[file name,
+    address, every printing with that drawing]], one for each drawing this printing lacks}; all empty when Scryfall has no such card.
+    """
     try:
         card = _ask(f"{photos.MTG_API}/{code}/{number}")
     except urllib.error.HTTPError as e:
@@ -84,14 +86,14 @@ def fetch(code: str, number: str) -> dict:
     every = _ask(card["prints_search_uri"])["data"]
     mine = _drawing(card)[0]
     numbers: set[str] = set()
-    art: dict[str, list[str]] = {}
+    art: dict[str, list] = {}
     for c in sorted(every, key=lambda c: c["set"] != code):  # the wanted set's own first
         if c["set"] == code and c["collector_number"].lower() != number:
             numbers.add(c["collector_number"].lower())
         drawing, url = _drawing(c)
         if mine and drawing not in ("", mine) and url.startswith("https://"):
             name = photos.printing_file(c["set"], re.sub(r"\W", "_", c["collector_number"]))
-            art.setdefault(drawing, [name, url])
+            art.setdefault(drawing, [name, url, []])[2].append(name)
     face = (card.get("card_faces") or [card])[0]
     names = {
         photos._face(str(x.get(k) or "")) for x in (card, face) for k in ("name", "flavor_name")
@@ -129,7 +131,7 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
 def named(w: dict, title: str, numbers: list[str]) -> str:
     """The other printing's number a title names, "" when it names a wanted one or none."""
     found = []
-    for mark, text in TITLE_NO.findall(POP.sub(" ", title)):
+    for mark, text in TITLE_NO.findall(NOISE.sub(" ", title)):
         year = not mark and len(text) == 4 and text[:2] in ("19", "20")
         if (mark or len(text) > 2) and not year:  # "4 cards" and "PSA 10" are no number
             found.append(text.lstrip("0").lower())
@@ -138,7 +140,7 @@ def named(w: dict, title: str, numbers: list[str]) -> str:
     return next((n for n in found if n in numbers), "")
 
 
-def _art(db: DB, s: Settings, w: dict, art: list[list[str]], until: float) -> list[list[Path]]:
+def _art(db: DB, s: Settings, w: dict, art: list[list], until: float) -> list[list[Path]]:
     """[the wanted art, the other drawings'] as files, or [] when not all of it is here in time."""
     skip = set(w.get("skip") or [])
     mine = [r for r in photos.refs_for(w, s.refs_dir) if r.name not in skip]
@@ -147,8 +149,8 @@ def _art(db: DB, s: Settings, w: dict, art: list[list[str]], until: float) -> li
     folder = s.refs_dir / photos.PRINTS
     folder.mkdir(parents=True, exist_ok=True)
     out = []
-    for name, url in art if mine else []:
-        if name in ours:
+    for name, url, same in art if mine else []:
+        if ours & set(same):
             continue
         f = folder / name
         if not f.is_file() and (
@@ -187,7 +189,9 @@ def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     """{want: the items found to be another printing than it wants}, which its searches skip."""
     out: dict[int, set[str]] = {w["_id"]: set() for w in db.wants()}
     basis = {w["_id"]: _basis(w, s) for w in db.wants()}
-    for r in db.all("SELECT * FROM printing_checks WHERE other != ''"):
+    for r in db.all(
+        "SELECT * FROM printing_checks WHERE other != '' AND made > ?", time.time() - STANDS * 86400
+    ):
         if basis.get(r["want_id"]) == r["basis"]:
             out[r["want_id"]].add(r["item_id"])
     return out
@@ -198,6 +202,10 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
+    db.run(  # the verdict was the old want's: the one that has the listing now asks afresh
+        "UPDATE listings SET art = NULL WHERE active = 1 "
+        "AND coalesce(json_extract(art, '$.off'), want_id) != want_id"
+    )
     rows = db.all(
         "SELECT item_id, kind, want_id, title, img FROM listings WHERE active = 1 "
         "AND item_id NOT LIKE 'tcg%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
@@ -206,7 +214,10 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     )
     seen = {
         (r["item_id"], r["want_id"]): (r["basis"], r["img"])
-        for r in db.all("SELECT * FROM printing_checks")
+        for r in db.all(  # a set gains drawings: compared again when they are read again
+            "SELECT * FROM printing_checks WHERE other = '' AND made > ?",
+            time.time() - DAYS * 86400,
+        )
     }
     until, gone = time.monotonic() + (BEFORE if deals else AFTER), 0
     basis = {i: _basis(w, s) for i, w in wants.items()}
@@ -232,14 +243,15 @@ def check(db: DB, s: Settings, deals: bool) -> int:
                 continue
         with db.tx() as c:
             c.execute(
-                "INSERT OR REPLACE INTO printing_checks (item_id, want_id, basis, img, other) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (r["item_id"], wid, basis[wid], r["img"], other),
+                "INSERT OR REPLACE INTO printing_checks (item_id, want_id, basis, img, other, made) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (r["item_id"], wid, basis[wid], r["img"], other, time.time()),
             )
             if other:
-                c.execute(
-                    "UPDATE listings SET active = 0, deal = 0 WHERE item_id = ? AND kind = ?",
-                    (r["item_id"], r["kind"]),
+                c.execute(  # "unwanted" also keeps its sale out of the want's sold prices
+                    "UPDATE listings SET active = 0, deal = 0, art = ? "
+                    "WHERE item_id = ? AND kind = ?",
+                    (json.dumps({"verdict": "unwanted", "off": wid}), r["item_id"], r["kind"]),
                 )
         gone += bool(other)
     return gone

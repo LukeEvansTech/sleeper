@@ -179,6 +179,8 @@ def revision(want: dict) -> str:
 
 def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
     """Show exactly what deletion takes. A sibling print keeps the family's sale prices."""
+    if not 0 < want_id < 2**63:
+        return None
     row = c.execute("SELECT * FROM wants WHERE id = ?", (want_id,)).fetchone()
     if row is None:
         return None

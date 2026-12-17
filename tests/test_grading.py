@@ -157,6 +157,7 @@ def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     path = f"{url}/delete"
     source = f"{path}?version={c['version']}"
     assert f'href="{source}"' in client.get(url).text
+    assert client.get(f"/grading/cards/{2**63}/delete").status_code == 404
     fields = confirmation(client, source)
     assert f'href="{url}">Cancel' in client.get(path).text
     assert client.get(url).status_code == 200

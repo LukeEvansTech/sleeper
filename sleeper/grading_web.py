@@ -241,6 +241,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         )
 
     def stored(card_id: int) -> dict:
+        if not 0 < card_id < 2**63:
+            raise pages.not_found(*GONE)
         row = db.one("SELECT * FROM grading_cards WHERE id = ?", card_id)
         if not row:
             raise pages.not_found(*GONE)

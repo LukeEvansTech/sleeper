@@ -98,6 +98,7 @@ def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     assert f'href="{url}">Cancel' in client.get(path).text
     assert "Cloud" in client.get(url).text and db.want(wid)
     assert client.post(path).status_code == 409
+    assert client.get(f"/wants/{2**63}/delete").status_code == 404
     db.save_want(spec | {"who": "Cloud revised"}, wid)
     assert client.post(path, data=asked).status_code == 409
     second = confirmation(client, path)

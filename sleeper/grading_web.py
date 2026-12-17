@@ -264,11 +264,18 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             return card_page(request, echo, str(e), 400)
         return RedirectResponse(f"/grading/cards/{card_id}?done=saved", status_code=303)
 
+    @app.get("/grading/cards/{card_id}/delete", response_class=HTMLResponse)
+    def confirm_card_delete(request: Request, card_id: int):
+        return page(request, "delete.html", card=stored(card_id))
+
     @app.post("/grading/cards/{card_id}/delete")
     async def grading_card_delete(request: Request, card_id: int):
-        stored(card_id)
+        card = stored(card_id)
+        form = await request.form()
+        if form.get("confirmed") != "delete":
+            return card_page(request, card, "Confirm deletion on the card’s Delete page.", 409)
         try:
-            grading.delete_card(db, card_id, _int((await request.form()).get("version")) or 0)
+            grading.delete_card(db, card_id, _int(form.get("version")) or 0)
         except Refused as e:
             return card_page(request, stored(card_id), str(e), 409)
         return RedirectResponse("/grading?done=deleted", status_code=303)

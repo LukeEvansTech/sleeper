@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}{{ "Delete want" if target else "Delete grading card" }}{% endblock %}
+{% block main %}
+{% if target %}
+  {% if request.method == "POST" %}{{ fkp.notices([("warn", "Nothing was deleted. Review the current want and its records before confirming.")]) }}{% endif %}
+  {% set text %}Delete <strong>{{ target.who }}</strong>{% if target.owned %} from Owned{% endif %}, along with {{ fkp.count(target.listings, "listing") }}, {{ fkp.count(target.alerts, "alert") }} and {{ fkp.count(target.sales, "sale") }}. Sales shared with other prints are kept. This cannot be undone.{% endset %}
+  {{ fkp.confirm("Delete this want?", text, "/wants/" ~ target.id ~ "/delete", "Delete want", "/wants/" ~ target.id, fields={"proof": target.proof}) }}
+{% else %}
+  {% set text %}Delete the grading record for <strong>{{ card.line }}</strong>{% if card.grade %} including its grade of {{ card.grade }}{% endif %}. This keeps the submission and any linked want or owned card. This cannot be undone.{% endset %}
+  {{ fkp.confirm("Delete this grading card?", text, "/grading/cards/" ~ card.id ~ "/delete", "Delete grading card", "/grading/cards/" ~ card.id, fields={"version": card.version, "confirmed": "delete"}) }}
+{% endif %}
+{% endblock %}

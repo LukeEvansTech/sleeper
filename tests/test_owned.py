@@ -5,6 +5,7 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import confirmation
 from sleeper import config, owned
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -61,11 +62,44 @@ def test_a_grade_left_blank_is_psa_10_and_an_unknown_want_is_404(env):
     assert client.post("/wants/999/owned", data={"grade": "PSA 9"}).status_code == 404
 
 
+def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
+    db, client = env
+    spec = {"set": "FIN", "who": "Cloud", "q": "cloud"}
+    wid = db.save_want(spec)
+    url = f"/wants/{wid}"
+    path = f"{url}/delete"
+    edit = client.get(url).text
+    assert f'href="{path}"' in edit and f'formaction="{path}"' not in edit
+    asked = confirmation(client, path)
+    assert f'href="{url}">Cancel' in client.get(path).text
+    assert "Cloud" in client.get(url).text and db.want(wid)
+    assert client.post(path).status_code == 409
+    db.save_want(spec | {"who": "Cloud revised"}, wid)
+    assert client.post(path, data=asked).status_code == 409
+    second = confirmation(client, path)
+    db.run(
+        "INSERT INTO listings(item_id, kind, want_id, title, usd, star, first_seen, last_seen)"
+        " VALUES ('1', 'raw', ?, 'Card', 3, '-', 'then', 'now')",
+        wid,
+    )
+    db.run("INSERT INTO alerts(item_id, kind, usd) VALUES ('1', 'raw', 3), ('1', 'psa', 8)")
+    assert client.post(path, data=second).status_code == 409
+    detail = client.get(path).text
+    assert "Cloud revised" in detail and "1 listing" in detail and "1 alert" in detail
+    sent = confirmation(client, path)
+    assert client.post(path, data=sent, follow_redirects=False).status_code == 303
+    assert client.post(path, data=sent).status_code == 404
+    assert not db.want(wid) and not db.all("SELECT * FROM listings")
+    assert [a["kind"] for a in db.all("SELECT * FROM alerts")] == ["psa"]
+
+
 def test_deleting_an_owned_want_drops_it_from_owned(env):
     db, client = env
     w = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud psa 10"})
     db.mark_owned(w, "PSA 10")
-    client.post(f"/wants/{w}/delete")
+    path = f"/wants/{w}/delete"
+    assert "Owned" in client.get(path).text
+    client.post(path, data=confirmation(client, path))
     assert not db.owned() and "Cloud" not in client.get("/owned").text
 
 

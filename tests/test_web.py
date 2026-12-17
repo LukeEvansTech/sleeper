@@ -6,7 +6,7 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
-from pagetext import plain
+from pagetext import delete_want, plain
 from sleeper import config, photos, sweep
 from sleeper.db import DB
 from sleeper.export import print_set as export_print_set
@@ -218,7 +218,7 @@ def test_unticked_watching_pauses_and_delete_clears_sales(env):
             }
         },
     )
-    client.post(f"/wants/{want_id}/delete")
+    delete_want(client, want_id)
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 0
     r = client.post(
         "/wants",
@@ -659,9 +659,9 @@ def test_deleting_a_family_want_keeps_comps_its_siblings_use(env):
         "VALUES ('s1', ?, 'psa', '2', 900, '2026-11-01', 'x')",
         fam,
     )
-    client.post(f"/wants/{fam}/delete")
+    delete_want(client, fam)
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
-    client.post(f"/wants/{db.wants()[0]['_id']}/delete")  # the last print of the card
+    delete_want(client, db.wants()[0]["_id"])
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 0
 
 

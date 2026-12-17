@@ -77,8 +77,8 @@
     {{ fkp.button(want_form.SUBMIT, "primary") }}
     {% if w._id %}
     {{ fkp.button("Search this card now", formaction="/wants/" ~ w._id ~ "/sweep", novalidate=true) }}
-    {{ fkp.button("Delete want", formaction="/wants/" ~ w._id ~ "/delete", novalidate=true, confirm="Delete this want and its listings?") }}
     {% endif %}
   </div></div>
 </form>
+{% if w._id %}<section class="panel pad"><a href="/wants/{{ w._id }}/delete">Delete want…</a></section>{% endif %}
 {% endblock %}

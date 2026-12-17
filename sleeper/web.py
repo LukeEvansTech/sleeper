@@ -48,14 +48,13 @@ from .db import DB
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
-from .wantform import remove_want, set_of, spec_from_form
+from .wantform import set_of, spec_from_form
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 RATING_ORDER = api.RATING_ORDER
 SET_ORDER = "set_order"  # kv: set names in the order the pages list them
 # A deal whose photo shows another card stays off the deals list, as it stays out of alerts.
-MAIL_LOOK = design.mail("sleeper")
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 
 
@@ -235,9 +234,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def render_summary(g: dict, img: Callable[[dict], str]) -> tuple[str, str]:
         """The summary email as (html, plain text)."""
         title = summary.subject(g)
-        html = tpl.get_template("summary_email.html").render(
-            g=g, img=img, link=s.common.link, cap=summary.MAX_CARDS, title=title, d=MAIL_LOOK
-        )
+        count = 0
         lines = [title, ""]
         for head, rows in (
             ("Auctions ending in the next 24 hours", g["ending"]),
@@ -248,6 +245,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             if rows:
                 lines.append(head)
                 for r in rows[: summary.MAX_CARDS]:
+                    count += 1
                     lines.append(
                         f"- {r['want']['who']}: {money(r['v'].total)} {r['v'].rating}"
                         f"{', max bid ' + bid(r['v'].snipe) if r['auction'] and r['v'].snipe else ''} "
@@ -257,6 +255,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         lines.append(f"{g['live']} deals live. All deals: {s.common.link('/')}")
         if g["unread"]:
             lines.append(g["unread"])
+        html = summary.render_html(
+            tpl.get_template("summary_email.html"), g, img, s.common.link, count
+        )
         return html, "\n".join(lines)
 
     if start_scheduler:
@@ -699,7 +700,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     owned.add_routes(app, db, s.refs_dir, page)
     grading_web.add_routes(app, db, s.refs_dir, page)
-    wantform.add_routes(app, db)
+    wantform.add_routes(app, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
@@ -830,11 +831,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             )
         new_id = wantform.save(db, spec, want_id, enabled=form.get("enabled") == "on")
         return RedirectResponse(f"/wants/{new_id}", status_code=303)
-
-    @app.post("/wants/{want_id}/delete")
-    def want_delete(want_id: int):
-        remove_want(db, want_id)
-        return RedirectResponse("/wants", status_code=303)
 
     @app.post("/wants/{want_id}/sweep")
     def want_sweep(want_id: int):

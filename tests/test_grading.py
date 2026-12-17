@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import confirmation
 from sleeper import __main__ as cli
 from sleeper import config, grading, grading_web
 from sleeper.db import DB
@@ -144,11 +145,20 @@ def test_editing_a_card_and_a_stale_edit_is_refused(env):
 def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     db, client = env
     c = card_of(db)
-    assert client.post(f"/grading/cards/{c['id']}/delete", data={"version": "7"}).status_code == 409
-    r = client.post(
-        f"/grading/cards/{c['id']}/delete", data={"version": "1"}, follow_redirects=False
-    )
-    assert r.status_code == 303 and not db.all("SELECT 1 FROM grading_cards")
+    url = f"/grading/cards/{c['id']}"
+    path = f"{url}/delete"
+    assert f'href="{path}"' in client.get(url).text
+    fields = confirmation(client, path)
+    assert f'href="{url}">Cancel' in client.get(path).text
+    assert client.get(url).status_code == 200
+    form = {"version": "1", "owner": "me", "grade": "10"}
+    assert client.post(url, data=form, follow_redirects=False).status_code == 303
+    assert client.post(path, data=fields).status_code == 409
+    fresh = confirmation(client, path)
+    assert client.post(path, data={"version": "2"}).status_code == 409
+    assert client.post(path, data=fresh, follow_redirects=False).status_code == 303
+    assert not db.all("SELECT 1 FROM grading_cards")
+    assert client.post(path, data=fresh).status_code == 404
     assert client.get(f"/grading/cards/{c['id']}").status_code == 404
 
 

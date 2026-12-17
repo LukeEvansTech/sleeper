@@ -162,6 +162,15 @@ def _thumb(url: str) -> bytes | None:
         return None
 
 
+def render_html(template, g: dict, img, link, count: int) -> str:
+    """Keep the full preview and saved web copy even when the inbox needs compact rows."""
+    context = {"g": g, "img": img, "link": link, "cap": MAX_CARDS, "title": subject(g)}
+    look = design.mail("sleeper")
+    if img is web_img:
+        return template.render(d=look, **context)
+    return mail.render(template, count=count, d=look, **context)
+
+
 def send(s: Settings, g: dict, render) -> str:
     """Send the email; 'sent' or 'failed: <reason>'. ``render(g, img)`` returns (html, text)."""
     photos = mail.Photos(domain="sleeper", limit=MAX_PHOTOS + 1)

@@ -147,6 +147,22 @@ def test_failed_send_keeps_the_deals_for_next_time(env):
     assert FakeSMTP.sent[-1]["Subject"] == "Sleeper: 1 new deal (1 graded)"
 
 
+def test_compact_mail_keeps_its_last_listing_and_the_web_copy_keeps_photos(env, monkeypatch):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    sweep_with(db, s, [row("1", 700), row("2", 650)])
+    # Keep the fixture small and exercise the threshold in the real mail renderer.
+    monkeypatch.setattr(summary.mail, "CLIPPED", 1)
+    assert client.post("/summary/send").status_code == 200
+    sent = FakeSMTP.sent[-1]
+    html = sent.get_body(("html",)).get_content()
+    assert "Compact view" in html and "1 item" in html
+    assert "https://sleeper.example/deal/2/psa" in html
+    assert "https://sleeper.example/deal/2/psa" in sent.get_body(("plain",)).get_content()
+    kept = client.get("/summary/last").text
+    assert "Compact view" not in kept and "i.ebayimg.com" in kept
+
+
 def test_summary_off_without_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     for k in ("SLEEPER_SMTP_HOST", "SLEEPER_MAIL_FROM", "SLEEPER_SUMMARY_TO"):

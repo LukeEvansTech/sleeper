@@ -20,11 +20,15 @@ def test_the_empty_state_links_keep_the_other_filters(tmp_path, monkeypatch):
     assert 'href="/?show=new&set=BT1"' in page
 
 
-def test_the_runs_page_reloads_itself_only_while_a_sweep_runs(tmp_path, monkeypatch):
+def test_only_the_runs_panels_refresh_during_a_sweep(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
     db = DB(s.common.db_path)
     client = TestClient(create_app(s, db))
-    assert 'http-equiv="refresh"' not in client.get("/runs").text
+    assert "data-runs-refresh" not in client.get("/runs").text
     with runs.only(db):
-        assert 'http-equiv="refresh"' in client.get("/runs").text
+        page = client.get("/runs").text
+        assert 'http-equiv="refresh"' not in page
+        assert 'data-runs-refresh="/runs"' in page
+        assert 'action="/ops/test-alert"' in page.split('data-runs-panel="after"')[0]
+        assert "<form" not in page.split('data-runs-panel="after"')[1]

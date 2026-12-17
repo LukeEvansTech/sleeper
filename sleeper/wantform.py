@@ -294,7 +294,7 @@ def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
         """Stop watching a card: the want, its listings and their alerts go."""
         gone = db.want(want_id)
         result = remove_want(db, want_id) if gone else "missing"
-        if result == "missing":
+        if gone is None or result == "missing":
             raise api.Problem(404, "no such want")
         if result == "owned":
             raise api.Problem(409, "The card is now in Owned. Nothing was deleted.")

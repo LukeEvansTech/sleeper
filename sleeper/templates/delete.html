@@ -2,10 +2,14 @@
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}{{ "Delete want" if target else "Delete grading card" }}{% endblock %}
 {% block main %}
-{% if target %}
+{% if target and stale %}
+  {{ fkp.page_head("This want changed", level=1) }}
+  <p>Nothing was deleted. <a href="/wants/{{ target.id }}">Review the current want</a> before deleting it.</p>
+{% elif target %}
   {% if request.method == "POST" %}{{ fkp.notices([("warn", "Nothing was deleted. Review the current want and its records before confirming.")]) }}{% endif %}
   {% set text %}
     <strong>{{ target.who }}{% if target.set %} · {{ target.set }}{% endif %}</strong> (Want #{{ target.id }})
+    {% if target.cards %}<br>{{ target.cards }}{% endif %}
     {% if target.q %}<br>Search for “{{ target.q }}”{% endif %}
     {% if target.rawq %}<br>Raw search for “{{ target.rawq }}”{% endif %}
     <br>Delete this want{% if target.owned %} from Owned{% endif %}, along with {{ fkp.count(target.listings, "listing") }}, {{ fkp.count(target.alerts, "alert") }} and {{ fkp.count(target.sales, "sale") }}. Sales shared with other prints are kept. This cannot be undone.

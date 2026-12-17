@@ -28,7 +28,7 @@ FIRST_FROM = "summary_first_from"  # kv: where the first summary starts, until o
 LAST_HTML = "summary_last_html"  # kv: the last sent email, with web photos
 MAX_PHOTOS = 60  # download attempts per email
 LOCK = threading.Lock()  # one gather-send-save at a time
-MAX_CARDS = 40  # per email; the rest are a link to the Deals page
+MAX_CARDS = 40  # per section. The rest are a link to the Deals page.
 
 
 def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:

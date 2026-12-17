@@ -170,6 +170,13 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
     return new_id
 
 
+def revision(want: dict) -> str:
+    """Identify the card, settings and ownership displayed on the edit page."""
+    spec = {key: value for key, value in want.items() if not key.startswith("_")}
+    state = (spec, bool(want["_enabled"]), bool(want["_owned"]))
+    return fingerprint(json.dumps(state, sort_keys=True))
+
+
 def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
     """Show exactly what deletion takes. A sibling print keeps the family's sale prices."""
     row = c.execute("SELECT * FROM wants WHERE id = ?", (want_id,)).fetchone()
@@ -200,6 +207,8 @@ def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
         "id": want_id,
         "who": want.get("who") or "this want",
         "set": want.get("set"),
+        "cards": want.get("cards"),
+        "version": revision(want | {"_enabled": row["enabled"], "_owned": owned}),
         "q": want.get("q"),
         "rawq": want.get("rawq"),
         "owned": bool(owned),
@@ -272,7 +281,12 @@ def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
             target = deletion(c, want_id)
         if target is None:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        return page(request, "delete.html", target=target)
+        seen = request.query_params.get("version")
+        stale = seen is not None and seen != target["version"]
+        response = page(request, "delete.html", target=target, stale=stale)
+        if stale:
+            response.status_code = 409
+        return response
 
     @app.post("/wants/{want_id}/delete")
     def want_delete(request: Request, want_id: int, proof: str = Form("")):

@@ -80,5 +80,5 @@
     {% endif %}
   </div></div>
 </form>
-{% if w._id %}<section class="panel pad"><a href="/wants/{{ w._id }}/delete">Delete want…</a></section>{% endif %}
+{% if w._id and not error %}<section class="panel pad"><a href="/wants/{{ w._id }}/delete?version={{ want_form.revision(w) }}">Delete want…</a></section>{% endif %}
 {% endblock %}

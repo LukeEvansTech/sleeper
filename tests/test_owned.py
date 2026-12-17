@@ -1,5 +1,6 @@
 """Owned moves a want to the Owned page and stops it being searched; Want again puts it back."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -70,6 +71,21 @@ def test_confirmation_distinguishes_printings_with_the_same_name(env):
         assert f"Want #{wid}" in page and printing in page and search in page
 
 
+def test_changing_a_printing_refuses_the_old_editor_link(env):
+    db, client = env
+    first = {"set": "EVA", "who": "Card", "cards": "UE15BT/EVA-1-039_p1 SR★"}
+    wid = db.save_want(first)
+    path = f"/wants/{wid}/delete"
+    link = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    page = client.get(link)
+    assert page.status_code == 200 and first["cards"] in page.text
+    revised = first | {"cards": "UE15BT/EVA-1-039_p2 SR★★"}
+    db.save_want(revised, wid)
+    stale = client.get(link)
+    assert stale.status_code == 409 and f'action="{path}"' not in stale.text
+    assert revised["cards"] in client.get(path).text
+
+
 def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     db, client = env
     spec = {"set": "FIN", "who": "Cloud", "q": "cloud"}
@@ -77,7 +93,7 @@ def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     url = f"/wants/{wid}"
     path = f"{url}/delete"
     edit = client.get(url).text
-    assert f'href="{path}"' in edit and f'formaction="{path}"' not in edit
+    assert f'href="{path}?version=' in edit and f'formaction="{path}"' not in edit
     asked = confirmation(client, path)
     assert f'href="{url}">Cancel' in client.get(path).text
     assert "Cloud" in client.get(url).text and db.want(wid)

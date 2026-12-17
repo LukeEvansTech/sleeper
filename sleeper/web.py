@@ -874,6 +874,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return page(
             request,
             "summary.html",
+            cap=summary.MAX_CARDS,
             mail_on=s.common.mail_on,
             to=s.common.mail_to,
             summary_schedule=s.summary_schedule,

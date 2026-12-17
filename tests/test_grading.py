@@ -150,6 +150,16 @@ def test_confirmation_names_the_exact_grading_card_and_printing(env):
         assert f"Card #{card['id']}" in page and line in page
 
 
+def test_confirmation_includes_the_set_for_a_want_marked_to_submit(env):
+    db, client = env
+    for printing in ("FIN", "FCA"):
+        wid = db.save_want({"set": printing, "who": "Cloud", "q": "cloud"})
+        client.post(f"/wants/{wid}/to-submit", data={"grade": ""})
+        card = db.one("SELECT id FROM grading_cards WHERE want_id = ?", wid)
+        page = client.get(f"/grading/cards/{card['id']}/delete").text
+        assert f"Cloud · {printing}" in page
+
+
 def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     db, client = env
     c = card_of(db)

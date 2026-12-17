@@ -14,9 +14,9 @@
     {% if target.rawq %}<br>Raw search for “{{ target.rawq }}”{% endif %}
     <br>Delete this want{% if target.owned %} and its entry in Owned ({{ target.owned.grade }} since {{ fkp.day(target.owned.owned_on) }}){% endif %}, along with {{ fkp.count(target.listings, "listing") }}, {{ fkp.count(target.alerts, "alert") }} and {{ fkp.count(target.sales, "sale") }}. Sales shared with other prints are kept. This cannot be undone.
   {% endset %}
-  {{ fkp.confirm("Delete this want?", text, "/wants/" ~ target.id ~ "/delete", "Delete want", "/wants/" ~ target.id, fields={"proof": target.proof}) }}
+  {{ fkp.confirm("Delete this want?", text, "/wants/" ~ target.id ~ "/delete", "Delete want", "/wants/" ~ target.id, fields={"proof": target.proof, "version": target.version}) }}
 {% else %}
-  {% set text %}Delete the grading record for <strong>{{ card.line or card.name }}</strong> (Card #{{ card.id }}, owner {{ card.owner }}{% if card.grade %}, grade {{ card.grade }}{% endif %}{% if card.cert %}, certificate {{ card.cert }}{% endif %}). This keeps the submission and any linked want or owned card. This cannot be undone.{% endset %}
+  {% set text %}Delete the grading record for <strong>{{ card.line or card.name }}{% if card.game and card.game not in (card.line or card.name) %} · {{ card.game }}{% endif %}</strong> (Card #{{ card.id }}, owner {{ card.owner }}{% if card.grade %}, grade {{ card.grade }}{% endif %}{% if card.cert %}, certificate {{ card.cert }}{% endif %}). This keeps the submission and any linked want or owned card. This cannot be undone.{% endset %}
   {{ fkp.confirm("Delete this grading card?", text, "/grading/cards/" ~ card.id ~ "/delete", "Delete grading card", "/grading/cards/" ~ card.id, fields={"version": card.version, "confirmed": "delete"}) }}
 {% endif %}
 {% endblock %}

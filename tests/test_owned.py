@@ -86,6 +86,19 @@ def test_changing_a_printing_refuses_the_old_editor_link(env):
     assert revised["cards"] in client.get(path).text
 
 
+def test_a_changed_printing_rule_requires_reopening_the_editor(env):
+    db, client = env
+    first = {"set": "FIN", "who": "Cloud", "q": "cloud", "match": "005"}
+    wid = db.save_want(first)
+    path = f"/wants/{wid}/delete"
+    asked = confirmation(client, path)
+    db.save_want(first | {"match": "078"}, wid)
+    result = client.post(path, data=asked)
+    assert result.status_code == 409 and f'action="{path}"' not in result.text
+    assert f'href="/wants/{wid}">Review the current want' in result.text
+    assert db.want(wid)["match"] == "078"
+
+
 def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     db, client = env
     spec = {"set": "FIN", "who": "Cloud", "q": "cloud"}
@@ -108,7 +121,8 @@ def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
         wid,
     )
     db.run("INSERT INTO alerts(item_id, kind, usd) VALUES ('1', 'raw', 3), ('1', 'psa', 8)")
-    assert client.post(path, data=second).status_code == 409
+    refreshed = client.post(path, data=second)
+    assert refreshed.status_code == 409 and f'action="{path}"' in refreshed.text
     detail = client.get(path).text
     assert "Cloud revised" in detail and "1 listing" in detail and "1 alert" in detail
     sent = confirmation(client, path)

@@ -279,29 +279,29 @@ def refused(text: str, field: str | None = None) -> JSONResponse:
 
 
 def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
-    @app.get("/wants/{want_id}/delete", response_class=HTMLResponse)
-    def confirm_deletion(request: Request, want_id: int):
+    def confirmation(request: Request, want_id: int, seen: str | None):
         with db.tx() as c:
             c.execute("BEGIN")
             target = deletion(c, want_id)
         if target is None:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        seen = request.query_params.get("version")
         stale = seen is not None and seen != target["version"]
         response = page(request, "delete.html", target=target, stale=stale)
-        if stale:
+        if stale or request.method == "POST":
             response.status_code = 409
         return response
 
+    @app.get("/wants/{want_id}/delete", response_class=HTMLResponse)
+    def confirm_deletion(request: Request, want_id: int):
+        return confirmation(request, want_id, request.query_params.get("version"))
+
     @app.post("/wants/{want_id}/delete")
-    def want_delete(request: Request, want_id: int, proof: str = Form("")):
+    def want_delete(request: Request, want_id: int, proof: str = Form(""), version: str = Form("")):
         result = remove_want(db, want_id, proof)
         if result == "missing":
             raise pages.not_found("Want not found", "Open Wants", "/wants")
         if result == "changed":
-            response = confirm_deletion(request, want_id)
-            response.status_code = 409
-            return response
+            return confirmation(request, want_id, version)
         return RedirectResponse("/wants", status_code=303)
 
     @app.get("/api/v1/wants/form")

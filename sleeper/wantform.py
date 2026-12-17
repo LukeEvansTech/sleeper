@@ -10,10 +10,13 @@ import datetime as dt
 import json
 import math
 import re
+import sqlite3
+from collections.abc import Callable
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from fieldkit import api
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fieldkit import api, pages
+from fieldkit.db import fingerprint, matches_fingerprint
 
 from . import match, sweep
 from .db import DB
@@ -167,25 +170,84 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
     return new_id
 
 
-def remove_want(db: DB, want_id: int) -> None:
-    """Delete a want with its listings and their alerts. The website's Delete and the phone's."""
-    gone = db.want(want_id)
-    rest = [x for x in db.wants() if x["_id"] != want_id]
-    # sold comps live under the card's family id; drop them once no remaining print uses them
-    orphans = {
-        cid
-        for cid in (want_id, match.comp_id(gone) if gone else want_id)
-        if not any(match.comp_id(x) == cid for x in rest)
+def revision(want: dict) -> str:
+    """Identify the card, settings and ownership displayed on the edit page."""
+    spec = {key: value for key, value in want.items() if not key.startswith("_")}
+    state = (spec, bool(want["_enabled"]), want["_owned"])
+    return fingerprint(json.dumps(state, sort_keys=True))
+
+
+def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
+    """Show exactly what deletion takes. A sibling print keeps the family's sale prices."""
+    if not 0 < want_id < 2**63:
+        return None
+    row = c.execute("SELECT * FROM wants WHERE id = ?", (want_id,)).fetchone()
+    if row is None:
+        return None
+    want = json.loads(row["spec"]) | {"_id": want_id}
+    used = {
+        match.comp_id(json.loads(r["spec"]) | {"_id": r["id"]})
+        for r in c.execute("SELECT id, spec FROM wants WHERE id != ?", (want_id,))
     }
+    orphans = sorted({want_id, match.comp_id(want)} - used)
+
+    def records(sql, *args):
+        # Only fixed-size digests of the affected rows are held, never listing descriptions.
+        return [fingerprint(json.dumps(tuple(r))) for r in c.execute(sql, args)]
+
+    holding = c.execute(
+        "SELECT grade, owned_on, market_usd, market_on FROM owned WHERE want_id = ?", (want_id,)
+    ).fetchone()
+    owned = dict(holding) if holding else None
+    listings = records("SELECT * FROM listings WHERE want_id = ? ORDER BY item_id, kind", want_id)
+    alerts = records(
+        "SELECT a.* FROM alerts a JOIN listings l USING(item_id, kind)"
+        " WHERE l.want_id = ? ORDER BY a.item_id, a.kind",
+        want_id,
+    )
+    sales = []
+    for cid in orphans:
+        sales.extend(records("SELECT * FROM sold WHERE want_id = ? ORDER BY item_id", cid))
+    return {
+        "id": want_id,
+        "who": want.get("who") or "this want",
+        "set": want.get("set"),
+        "cards": want.get("cards"),
+        "version": revision(want | {"_enabled": row["enabled"], "_owned": owned}),
+        "q": want.get("q"),
+        "rawq": want.get("rawq"),
+        "owned": owned,
+        "listings": len(listings),
+        "alerts": len(alerts),
+        "sales": len(sales),
+        "orphans": orphans,
+        "proof": fingerprint(json.dumps((tuple(row), owned, listings, alerts, sales, orphans))),
+    }
+
+
+def remove_want(db: DB, want_id: int, proof: str | None = None) -> str:
+    """The web page confirms the displayed records. The phone retains its own confirmation."""
     with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        current = deletion(c, want_id)
+        if not current:
+            return "missing"
+        # A phone confirms removal of a want, never removal of an owned card.
+        if proof is None and current["owned"]:
+            return "owned"
+        if proof is not None and not matches_fingerprint(c, proof, current["proof"]):
+            return "changed"
         c.execute(
-            "DELETE FROM alerts WHERE item_id IN (SELECT item_id FROM listings WHERE want_id = ?)",
+            "DELETE FROM alerts WHERE (item_id, kind) IN "
+            "(SELECT item_id, kind FROM listings WHERE want_id = ?)",
             (want_id,),
         )
         c.execute("DELETE FROM listings WHERE want_id = ?", (want_id,))
+        c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
         c.execute("DELETE FROM wants WHERE id = ?", (want_id,))
-        for cid in orphans:
+        for cid in current["orphans"]:
             c.execute("DELETE FROM sold WHERE want_id = ?", (cid,))
+    return "deleted"
 
 
 def phone_form() -> dict:
@@ -216,7 +278,32 @@ def refused(text: str, field: str | None = None) -> JSONResponse:
     return JSONResponse({"error": text, "field": field}, status_code=400)
 
 
-def add_routes(app: FastAPI, db: DB) -> None:
+def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
+    def confirmation(request: Request, want_id: int, seen: str | None):
+        with db.tx() as c:
+            c.execute("BEGIN")
+            target = deletion(c, want_id)
+        if target is None:
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
+        stale = seen is not None and seen != target["version"]
+        response = page(request, "delete.html", target=target, stale=stale)
+        if stale or request.method == "POST":
+            response.status_code = 409
+        return response
+
+    @app.get("/wants/{want_id}/delete", response_class=HTMLResponse)
+    def confirm_deletion(request: Request, want_id: int):
+        return confirmation(request, want_id, request.query_params.get("version"))
+
+    @app.post("/wants/{want_id}/delete")
+    def want_delete(request: Request, want_id: int, proof: str = Form(""), version: str = Form("")):
+        result = remove_want(db, want_id, proof)
+        if result == "missing":
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
+        if result == "changed":
+            return confirmation(request, want_id, version)
+        return RedirectResponse("/wants", status_code=303)
+
     @app.get("/api/v1/wants/form")
     def want_form() -> dict:
         return phone_form()
@@ -225,9 +312,11 @@ def add_routes(app: FastAPI, db: DB) -> None:
     def delete(want_id: int):
         """Stop watching a card: the want, its listings and their alerts go."""
         gone = db.want(want_id)
-        if gone is None:
+        result = remove_want(db, want_id) if gone else "missing"
+        if gone is None or result == "missing":
             raise api.Problem(404, "no such want")
-        remove_want(db, want_id)
+        if result == "owned":
+            raise api.Problem(409, "The card is now in Owned. Nothing was deleted.")
         return {"message": f"Removed {gone.get('who') or 'the want'}."}
 
     @app.post("/api/v1/wants/{want_id}/raw")

@@ -1,10 +1,12 @@
 """Owned moves a want to the Owned page and stops it being searched; Want again puts it back."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import confirmation
 from sleeper import config, owned
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -61,11 +63,99 @@ def test_a_grade_left_blank_is_psa_10_and_an_unknown_want_is_404(env):
     assert client.post("/wants/999/owned", data={"grade": "PSA 9"}).status_code == 404
 
 
+def test_confirmation_distinguishes_printings_with_the_same_name(env):
+    db, client = env
+    for printing, search in (("FIN", "cloud 05"), ("FCA", "cloud 78")):
+        wid = db.save_want({"set": printing, "who": "Cloud", "q": search})
+        page = client.get(f"/wants/{wid}/delete").text
+        assert f"Want #{wid}" in page and printing in page and search in page
+
+
+def test_changing_a_printing_refuses_the_old_editor_link(env):
+    db, client = env
+    first = {"set": "EVA", "who": "Card", "cards": "UE15BT/EVA-1-039_p1 SR★"}
+    wid = db.save_want(first)
+    path = f"/wants/{wid}/delete"
+    link = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    page = client.get(link)
+    assert page.status_code == 200 and first["cards"] in page.text
+    revised = first | {"cards": "UE15BT/EVA-1-039_p2 SR★★"}
+    db.save_want(revised, wid)
+    stale = client.get(link)
+    assert stale.status_code == 409 and f'action="{path}"' not in stale.text
+    assert revised["cards"] in client.get(path).text
+
+
+def test_a_changed_printing_rule_requires_reopening_the_editor(env):
+    db, client = env
+    first = {"set": "FIN", "who": "Cloud", "q": "cloud", "match": "005"}
+    wid = db.save_want(first)
+    path = f"/wants/{wid}/delete"
+    asked = confirmation(client, path)
+    db.save_want(first | {"match": "078"}, wid)
+    result = client.post(path, data=asked)
+    assert result.status_code == 409 and f'action="{path}"' not in result.text
+    assert f'href="/wants/{wid}">Review the current want' in result.text
+    assert db.want(wid)["match"] == "078"
+
+
+def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
+    db, client = env
+    spec = {"set": "FIN", "who": "Cloud", "q": "cloud"}
+    wid = db.save_want(spec)
+    url = f"/wants/{wid}"
+    path = f"{url}/delete"
+    edit = client.get(url).text
+    assert f'href="{path}?version=' in edit and f'formaction="{path}"' not in edit
+    asked = confirmation(client, path)
+    assert f'href="{url}">Cancel' in client.get(path).text
+    assert "Cloud" in client.get(url).text and db.want(wid)
+    assert client.post(path).status_code == 409
+    assert client.get(f"/wants/{2**63}/delete").status_code == 404
+    db.save_want(spec | {"who": "Cloud revised"}, wid)
+    assert client.post(path, data=asked).status_code == 409
+    second = confirmation(client, path)
+    db.run(
+        "INSERT INTO listings(item_id, kind, want_id, title, usd, star, first_seen, last_seen)"
+        " VALUES ('1', 'raw', ?, 'Card', 3, '-', 'then', 'now')",
+        wid,
+    )
+    db.run("INSERT INTO alerts(item_id, kind, usd) VALUES ('1', 'raw', 3), ('1', 'psa', 8)")
+    refreshed = client.post(path, data=second)
+    assert refreshed.status_code == 409 and f'action="{path}"' in refreshed.text
+    detail = client.get(path).text
+    assert "Cloud revised" in detail and "1 listing" in detail and "1 alert" in detail
+    sent = confirmation(client, path)
+    assert client.post(path, data=sent, follow_redirects=False).status_code == 303
+    assert client.post(path, data=sent).status_code == 404
+    assert not db.want(wid) and not db.all("SELECT * FROM listings")
+    assert [a["kind"] for a in db.all("SELECT * FROM alerts")] == ["psa"]
+
+
+def test_changing_an_owned_grade_or_quantity_invalidates_both_steps(env):
+    db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud"})
+    db.mark_owned(wid, "PSA 10")
+    path = f"/wants/{wid}/delete"
+    link = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    old = confirmation(client, link)
+    with db.tx() as conn:
+        db.own(conn, wid, "PSA 10 x2")
+    assert client.get(link).status_code == 409
+    assert client.post(path, data=old).status_code == 409
+    assert db.owned()[wid]["grade"] == "PSA 10 x2"
+    fresh = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    current = client.get(fresh)
+    assert current.status_code == 200 and "PSA 10 x2" in current.text
+
+
 def test_deleting_an_owned_want_drops_it_from_owned(env):
     db, client = env
     w = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud psa 10"})
     db.mark_owned(w, "PSA 10")
-    client.post(f"/wants/{w}/delete")
+    path = f"/wants/{w}/delete"
+    assert "Owned" in client.get(path).text
+    client.post(path, data=confirmation(client, path))
     assert not db.owned() and "Cloud" not in client.get("/owned").text
 
 

@@ -241,6 +241,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         )
 
     def stored(card_id: int) -> dict:
+        if not 0 < card_id < 2**63:
+            raise pages.not_found(*GONE)
         row = db.one("SELECT * FROM grading_cards WHERE id = ?", card_id)
         if not row:
             raise pages.not_found(*GONE)
@@ -264,11 +266,22 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             return card_page(request, echo, str(e), 400)
         return RedirectResponse(f"/grading/cards/{card_id}?done=saved", status_code=303)
 
+    @app.get("/grading/cards/{card_id}/delete", response_class=HTMLResponse)
+    def confirm_card_delete(request: Request, card_id: int):
+        card = stored(card_id)
+        seen = request.query_params.get("version")
+        if seen is not None and seen != str(card["version"]):
+            return card_page(request, card, grading.STALE, 409)
+        return page(request, "delete.html", card=card)
+
     @app.post("/grading/cards/{card_id}/delete")
     async def grading_card_delete(request: Request, card_id: int):
-        stored(card_id)
+        card = stored(card_id)
+        form = await request.form()
+        if form.get("confirmed") != "delete":
+            return card_page(request, card, "Confirm deletion on the card’s Delete page.", 409)
         try:
-            grading.delete_card(db, card_id, _int((await request.form()).get("version")) or 0)
+            grading.delete_card(db, card_id, _int(form.get("version")) or 0)
         except Refused as e:
             return card_page(request, stored(card_id), str(e), 409)
         return RedirectResponse("/grading?done=deleted", status_code=303)

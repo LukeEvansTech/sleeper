@@ -173,7 +173,7 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
 def revision(want: dict) -> str:
     """Identify the card, settings and ownership displayed on the edit page."""
     spec = {key: value for key, value in want.items() if not key.startswith("_")}
-    state = (spec, bool(want["_enabled"]), bool(want["_owned"]))
+    state = (spec, bool(want["_enabled"]), want["_owned"])
     return fingerprint(json.dumps(state, sort_keys=True))
 
 
@@ -195,7 +195,10 @@ def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
         # Only fixed-size digests of the affected rows are held, never listing descriptions.
         return [fingerprint(json.dumps(tuple(r))) for r in c.execute(sql, args)]
 
-    owned = records("SELECT * FROM owned WHERE want_id = ?", want_id)
+    holding = c.execute(
+        "SELECT grade, owned_on, market_usd, market_on FROM owned WHERE want_id = ?", (want_id,)
+    ).fetchone()
+    owned = dict(holding) if holding else None
     listings = records("SELECT * FROM listings WHERE want_id = ? ORDER BY item_id, kind", want_id)
     alerts = records(
         "SELECT a.* FROM alerts a JOIN listings l USING(item_id, kind)"
@@ -213,7 +216,7 @@ def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
         "version": revision(want | {"_enabled": row["enabled"], "_owned": owned}),
         "q": want.get("q"),
         "rawq": want.get("rawq"),
-        "owned": bool(owned),
+        "owned": owned,
         "listings": len(listings),
         "alerts": len(alerts),
         "sales": len(sales),

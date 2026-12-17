@@ -118,6 +118,23 @@ def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     assert [a["kind"] for a in db.all("SELECT * FROM alerts")] == ["psa"]
 
 
+def test_changing_an_owned_grade_or_quantity_invalidates_both_steps(env):
+    db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud"})
+    db.mark_owned(wid, "PSA 10")
+    path = f"/wants/{wid}/delete"
+    link = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    old = confirmation(client, link)
+    with db.tx() as conn:
+        db.own(conn, wid, "PSA 10 x2")
+    assert client.get(link).status_code == 409
+    assert client.post(path, data=old).status_code == 409
+    assert db.owned()[wid]["grade"] == "PSA 10 x2"
+    fresh = re.search(rf'href="({path}[^"]*)"', client.get(f"/wants/{wid}").text)[1]
+    current = client.get(fresh)
+    assert current.status_code == 200 and "PSA 10 x2" in current.text
+
+
 def test_deleting_an_owned_want_drops_it_from_owned(env):
     db, client = env
     w = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud psa 10"})

@@ -989,12 +989,12 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
         say(f"printing check: {printings.check(db, s, deals=False)} more are another printing")
     except Exception as e:
-        log.exception("sweep failed")
+        log.error("Sweep %s failed (%s)", run_id, type(e).__name__)
         # Says why at once, before the ledger is touched: a full disk must not silence it. The
         # cluster's alert on the last success is the net under it.
         if notify_on:
             notify.crashed(db, s.common, e, noun="sweep", open="runs")
         if not run_id:
             raise
-        runs.finish(db, run_id, status="failed", error=f"{type(e).__name__}: {e}"[:500])
+        runs.finish(db, run_id, status="failed", error=f"{type(e).__name__} (run {run_id})")
     return run_id

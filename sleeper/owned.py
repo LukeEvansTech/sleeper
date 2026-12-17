@@ -46,11 +46,10 @@ def own_button(want_id: int, owned: dict[int, dict]) -> dict | None:
     return None if want_id in owned else OWN
 
 
-def mark(db: DB, want_id: int, grade: str) -> str:
+def mark(db: DB, want_id: int, grade: str) -> str | None:
     """Mark a want owned at the grade as typed (trimmed, cut to GRADE_MAX, blank is the default)."""
     grade = grade.strip()[:GRADE_MAX] or DEFAULT_GRADE
-    db.mark_owned(want_id, grade)
-    return grade
+    return grade if db.mark_owned(want_id, grade) else None
 
 
 def unowned(db: DB) -> list[dict]:
@@ -126,6 +125,9 @@ def worth_total(cards: list[dict]) -> float:
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
     @app.get("/owned", response_class=HTMLResponse)
     def owned_page(request: Request):
+        return show(request, False)
+
+    def show(request: Request, conflict: bool):
         cards = listed(db, refs_dir)
         total = worth_total(cards)
         tiles = [
@@ -143,6 +145,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         return page(
             request,
             "owned.html",
+            conflict=conflict,
             cards=cards,
             total=total,
             tiles=cardview.grouped(tiles),
@@ -152,9 +155,15 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
 
     @app.post("/wants/{want_id}/owned")
     async def got_it(request: Request, want_id: int):
-        if not db.want(want_id):
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
-        mark(db, want_id, str((await request.form()).get("grade") or ""))
+        grade = str((await request.form()).get("grade") or "")
+        try:
+            got = mark(db, want_id, grade)
+        except KeyError as exc:
+            raise pages.not_found("Want not found", "Open Wants", "/wants") from exc
+        if got is None:
+            response = show(request, True)
+            response.status_code = 409
+            return response
         return RedirectResponse("/owned", status_code=303)
 
     @app.post("/api/owned/{want_id}/market")

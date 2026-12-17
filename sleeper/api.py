@@ -629,8 +629,6 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     @app.post("/api/v1/wants/{want_id}/owned")
     async def mark_owned(want_id: int, request: Request) -> dict:
         """The Owned button of a want. Body: {"grade": "PSA 10"}; a blank grade is PSA 10."""
-        if db.want(want_id) is None:
-            raise api.Problem(404, "no such want")
         try:
             body = await request.json()
         except ValueError:
@@ -638,9 +636,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         grade = body.get("grade", "") if isinstance(body, dict) else None
         if not isinstance(grade, str):
             raise api.Problem(400, 'send {"grade": "..."} as JSON')
-        if want_id in db.owned():  # the page offers Want again here, not Owned
-            raise api.Problem(409, "this card is already owned")
-        got = owned.mark(db, want_id, grade)
+        try:
+            got = owned.mark(db, want_id, grade)
+        except KeyError as exc:
+            raise api.Problem(404, "no such want") from exc
+        if got is None:
+            raise api.Problem(409, "This card is already owned. Reload to see its grade.")
         return {"message": f"Marked owned, {got}.", "owned": got}
 
     @app.get("/api/v1/wants/{want_id}/explain")

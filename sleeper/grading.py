@@ -338,6 +338,7 @@ def move_to_owned(db: DB, card_id: int, version: int) -> int:
     A second copy at the same grade counts up Owned's "x2"; another grade is refused, as Owned keeps
     one grade per want."""
     with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")  # read the current grade after any pending claim
         row = c.execute(
             "SELECT g.*, coalesce(s.grader, ?) AS grader FROM grading_cards g "
             "LEFT JOIN submissions s ON s.id = g.submission_id WHERE g.id = ?",

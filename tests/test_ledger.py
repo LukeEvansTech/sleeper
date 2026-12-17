@@ -97,7 +97,7 @@ def test_some_searches_failing_stays_a_success_but_says_it_was_cut_short(
     assert runs.coverage(db, run_id) == ["eBay: ok, 1 listing, cut short"]
 
 
-def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):
+def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch, caplog):
     s, db = env
 
     def boom(*_a, **_k):
@@ -108,7 +108,13 @@ def test_a_crash_inside_the_sweep_is_recorded_as_an_error(env, monkeypatch):
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: told.append((a[1:5], k["collapse"])))
     run_id = sweep_with(db, s, lambda _n: [ROW])
     row = db.one("SELECT status, error FROM runs WHERE id = ?", run_id)
-    assert row["status"] == "failed" and row["error"] == "RuntimeError: disk on fire"
+    assert row["status"] == "failed" and row["error"] == f"RuntimeError (run {run_id})"
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    for route in ("/runs", "/api/v1/runs"):
+        answer = client.get(route)
+        assert answer.status_code == 200 and "RuntimeError" in answer.text
+        assert "disk on fire" not in answer.text
+    assert "disk on fire" not in caplog.text and "disk on fire" not in str(told)
     # it says so at once: the error's name only, never its message
     words = ("Problem: the sweep crashed", "RuntimeError", "https://sleeper.example/runs")
     assert told == [((*words, "Open the runs"), "sweep-crashed")]
@@ -323,9 +329,7 @@ def test_a_run_of_failed_sweeps_sends_one_quiet_alert(env, monkeypatch):
     answer[0] = "sent"
     refused()  # the alert that did not leave is tried again
     refused()
-    words = (
-        "Reason: eBay's daily limit is reached. No more alerts about this until a sweep has worked."
-    )
+    words = "Reason: its one source failed. No more alerts about this until a sweep has worked."
     assert told == [("Problem: the sweep failed", words, sweep.notify.QUIET)] * 2
     sweep.run(
         db, s, want_ids=[w["_id"] for w in db.wants()], browser=lambda: Browser(lambda _n: [ROW])

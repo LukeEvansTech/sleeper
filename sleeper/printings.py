@@ -202,7 +202,7 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
-    db.run(  # the verdict was the old wanted: the one that has the listing now asks afresh
+    db.run(  # the verdict was about the want it left: the one that has the listing now asks afresh
         "UPDATE listings SET art = NULL WHERE active = 1 "
         "AND coalesce(json_extract(art, '$.off'), want_id) != want_id"
     )
@@ -248,7 +248,7 @@ def check(db: DB, s: Settings, deals: bool) -> int:
                 (r["item_id"], wid, basis[wid], r["img"], other, time.time()),
             )
             if other:
-                c.execute(  # "unwanted" also keeps its sale out of the want's sold prices
+                c.execute(  # "unwanted" also keeps its sale out of the sold prices here
                     "UPDATE listings SET active = 0, deal = 0, art = ? "
                     "WHERE item_id = ? AND kind = ?",
                     (json.dumps({"verdict": "unwanted", "off": wid}), r["item_id"], r["kind"]),

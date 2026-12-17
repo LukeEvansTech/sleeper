@@ -88,7 +88,8 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         ):
             continue
         r = dict(row)
-        if (json.loads(r["art"]) if r["art"] else {}).get("verdict") == "differs":
+        art = json.loads(r["art"]) if r["art"] else {}
+        if art.get("verdict") == "differs" or art.get("off"):  # off: another printing
             continue
         r["want"] = w
         r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)

@@ -249,6 +249,7 @@ def store(db: DB, w: dict, rows: list[dict], kind: str = "psa") -> int:
                WHERE NOT EXISTS (SELECT 1 FROM blocked WHERE item_id = :item_id)
                AND NOT EXISTS (SELECT 1 FROM listings WHERE item_id = :item_id AND (
                    coalesce(json_extract(art, '$.verdict'), '') IN ('differs', 'unwanted')
+                       AND coalesce(json_extract(art, '$.off'), :want_id) = :want_id
                    OR coalesce(json_extract(slab, '$.hold'), 0)
                    OR (coalesce(json_extract(slab, '$.grader'), '') = 'NONE'
                        AND coalesce(json_extract(slab, '$.sure'), 0))))""",

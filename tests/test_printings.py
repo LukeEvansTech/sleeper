@@ -4,7 +4,7 @@ import json
 import urllib.error
 
 import pytest
-from sleeper import config, photos, printings, sweep
+from sleeper import config, photos, pricecharting, printings, sweep
 from sleeper.db import DB
 from test_ledger import Browser
 
@@ -140,6 +140,11 @@ def test_a_title_with_another_number_is_taken_off_before_the_alerts(env):
     assert printings.wrong(db, s) == {1: {"111"}} and not db.blocked()
     art = json.loads(db.one("SELECT art FROM listings WHERE item_id = '111'")["art"])
     assert art["verdict"] == "unwanted"  # its sale is no sale of this card
+    sale = {"item_id": "111", "star": "-", "usd": 4, "date": "2026-12-02", "title": "Terra"}
+    two = db.save_want(TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil"})
+    assert pricecharting.store(db, db.want(1), [sale], "raw") == 0
+    assert pricecharting.store(db, db.want(two), [sale], "raw") == 1  # it is one of this card
+    db.run("DELETE FROM wants WHERE id = ?", two)
     db.run("UPDATE printing_checks SET made = made - 8 * 86400")
     assert printings.wrong(db, s) == {1: set()}  # a title can be corrected
     db.run("UPDATE printing_checks SET made = made + 8 * 86400")

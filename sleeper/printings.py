@@ -185,7 +185,7 @@ def drawn(photo: Path, mine: list[Path], art: list[Path]) -> str | None:
 def _basis(w: dict, s: Settings) -> str:
     """What a verdict about a want rests on: a change to any of it asks again."""
     refs = [(p.name, p.stat().st_mtime_ns) for p in photos.refs_for(w, s.refs_dir) if p.exists()]
-    return json.dumps([w.get(k) for k in ("who", "id", "need", "cards", "skip")] + [refs])
+    return json.dumps([w.get(k) for k in ("set", "who", "id", "need", "cards", "skip")] + [refs])
 
 
 def wrong(db: DB, s: Settings) -> dict[int, set[str]]:

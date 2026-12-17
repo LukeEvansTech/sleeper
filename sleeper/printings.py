@@ -52,7 +52,7 @@ def own(w: dict) -> tuple[str, str] | None:
 
 def _is(w: dict, names: list[str]) -> bool:
     """Is the want for a card of one of these names? "Kefka FIN #543" is Kefka, Court Mage."""
-    name = photos._face(PRINT.split(w["who"], maxsplit=1)[0])
+    name = photos._face(re.split(r"\s(?:\w{3,4}\s+)?#", w["who"], maxsplit=1)[0])
     return bool(name) and any(n in name or name in n for n in names)
 
 

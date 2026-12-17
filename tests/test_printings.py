@@ -90,7 +90,8 @@ def test_a_number_that_is_another_card_tells_nothing(env):
     db, _, _ = env
     assert printings.others(db, TERRA | {"who": "Cloud FIC #212"}) == printings.NONE
     assert printings.others(db, TERRA)["numbers"]  # the same answer, kept, for the right name
-    assert printings.others(db, TERRA | {"who": "Terra FIC #212"})["numbers"]
+    for who in ("Terra FIC #212", "Terra fic #212 borderless", "Terra #0212 Surge Foil"):
+        assert printings.others(db, TERRA | {"set": "FIC", "who": who})["numbers"]
 
 
 def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):

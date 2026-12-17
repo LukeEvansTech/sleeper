@@ -42,7 +42,7 @@ holds what the code does not say.
 - **A Magic listing of another printing is taken off the want** (`printings.py`), and off no other:
   the want for that printing finds it at the next search. Its title carries another of the card's
   numbers, or its photo scores over twice as high against another drawing as against the wanted one.
-  Printings that share a drawing are told apart by the number only. Scryfall is asked once a second,
+  Printings that share a drawing are told apart by the number only. Its API is asked once a second,
   two calls a want a month, and not for an hour after a 403 or 429: it bans.
 - **PriceCharting is read slowly and as itself** (`pricecharting.py`): one card every three minutes
   (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses

@@ -113,6 +113,8 @@ def test_a_refusal_stops_every_call_for_an_hour(env, monkeypatch):
         ("Terra, Herald of Hope (Surge Foil) #223 NM", "223"),
         ("terra herald of hope surge foil m 0223", "223"),
         ("Terra Surge Foil #4", "4"),
+        ("Terra FIC#4", "4"),
+        ("Terra FIC # 4", "4"),
         ("Terra Surge Foil 212 not the 223", ""),  # names the wanted one
         ("4 Terra Surge Foil", ""),  # a quantity
         ("Terra Surge Foil $223", ""),
@@ -230,6 +232,9 @@ def test_only_magic_wants_are_checked():
     assert printings.own({"set": "PKM", "who": "Pikachu SVP #85"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud"}) is None
     assert printings.own({"set": "FIN", "who": "Cloud FIN #0564"}) == ("fin", "564")
+    assert printings.own({"set": "FIN", "who": "Cloud #0564 Chocobo Track"}) == ("fin", "564")
+    assert printings.own({"set": "FIN", "who": "Fang fin #526 borderless"}) == ("fin", "526")
+    assert printings.own({"who": "Ixion #100"}) is None
     assert printings.own({"set": "FIN", "who": "Aerith PPRO #2025-3"}) == ("ppro", "2025-3")
 
 

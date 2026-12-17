@@ -35,16 +35,19 @@ REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is aske
 NONE: dict = {"names": [], "numbers": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
-TITLE_NO = re.compile(r"(?<![\w$.,/])(#?)(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
+TITLE_NO = re.compile(r"(?:(#)\s*|(?<![\w$.,/]))(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
 NOISE = re.compile(r"\bpop\W*\d+|\d+\s*/\s*\d+", re.I)  # how many PSA graded, a serial number
 
 
 def own(w: dict) -> tuple[str, str] | None:
-    """(set code, collector number) of a Magic want named "Terra FIC #212", else None."""
+    """(set code, collector number) of a Magic want named "Terra FIC #212", or "Cloud #0564" with
+    its set kept apart, else None."""
     if w.get("set") in ("PKM", "DBS", *photos.UA_TAGS):
         return None
-    m = PRINT.search(w.get("who") or "")
-    return (m[1].lower(), m[2].lstrip("0").lower()) if m else None
+    who = w.get("who") or ""
+    m = PRINT.search(who) or re.search(r"()#([\w-]+)", who)
+    code = m[1] or w.get("set") or "" if m else ""
+    return (code.lower(), m[2].lstrip("0").lower()) if m and code else None
 
 
 def _is(w: dict, names: list[str]) -> bool:
@@ -202,14 +205,13 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
-    db.run(  # the verdict was about the want it left: the one that has the listing now asks afresh
-        "UPDATE listings SET art = NULL WHERE active = 1 "
-        "AND coalesce(json_extract(art, '$.off'), want_id) != want_id"
+    db.run(  # live again, so found by another want or after the week: judged afresh
+        "UPDATE listings SET art = NULL WHERE active = 1 AND json_extract(art, '$.off') IS NOT NULL"
     )
     rows = db.all(
         "SELECT item_id, kind, want_id, title, img FROM listings WHERE active = 1 "
         "AND item_id NOT LIKE 'tcg%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
-        "ORDER BY deal DESC, first_seen DESC",
+        "ORDER BY deal DESC, random()",  # photos that fail must not hold up the rest each time
         int(deals),
     )
     seen = {

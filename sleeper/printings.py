@@ -202,7 +202,7 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
-    db.run(  # the verdict was the old want's: the one that has the listing now asks afresh
+    db.run(  # the verdict was the old wanted: the one that has the listing now asks afresh
         "UPDATE listings SET art = NULL WHERE active = 1 "
         "AND coalesce(json_extract(art, '$.off'), want_id) != want_id"
     )

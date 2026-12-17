@@ -297,12 +297,13 @@ def test_the_mail_has_one_button_that_opens_deals_and_records_nothing(env):
     page = client.get("/summary/next").text
     assert page.count("Open in Sleeper") == 1 and "/mail/" not in page and "Open deal" in page
     path = html.unescape(re.search(r'href="https://sleeper\.example(/open\?[^"]*)"', page).group(1))
-    # the web page until a phone app that opens the link has called
-    for app, to in ((None, "/"), ("0.9.1", "/"), ("0.10.0", "sleeper://open?path=deals")):
+    # A previous app visit on any phone cannot decide which device opens the mail.
+    for app in (None, "0.9.1", "0.10.0"):
         if app:
             client.get("/api/v1/status", headers={"User-Agent": f"Sleeper/{app} (1; iOS 27.2)"})
         phone = client.get(path, headers={"User-Agent": "iPhone"}, follow_redirects=False)
-        assert phone.headers["location"] == to
+        assert phone.headers["location"] == "/?fk_open=deals"
+    assert 'href="sleeper://open?path=deals"' in client.get("/?fk_open=deals").text
     desk = client.get(path, headers={"User-Agent": "Macintosh"}, follow_redirects=False)
     assert desk.headers["location"] == "/" and not db.blocked()
     assert client.get("/open?to=//evil.example&phone=deals").status_code == 400

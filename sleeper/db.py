@@ -273,9 +273,16 @@ class DB(fkdb.DB):
         )
         return {r["want_id"]: {k: r[k] for k in r.keys() if k != "want_id"} for r in rows}
 
-    def mark_owned(self, want_id: int, grade: str) -> None:
+    def mark_owned(self, want_id: int, grade: str) -> bool:
+        """Claim a want once. Only moving another graded copy can amend an existing grade."""
         with self.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM wants WHERE id = ?", (want_id,)).fetchone():
+                raise KeyError(want_id)
+            if c.execute("SELECT 1 FROM owned WHERE want_id = ?", (want_id,)).fetchone():
+                return False
             self.own(c, want_id, grade)
+            return True
 
     @staticmethod
     def own(c: sqlite3.Connection, want_id: int, grade: str) -> None:

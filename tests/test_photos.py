@@ -1,6 +1,10 @@
+import io
+import socket
 from pathlib import Path
 
+import pytest
 from sleeper import photos
+from sleeper.photos import download as listing_download
 
 LUST = {
     "set": "FMA",
@@ -148,3 +152,23 @@ def test_only_a_sibling_that_wants_the_seen_print_can_take_the_listing(tmp_path,
         p2 | {"skip": ["UE09BT_FMA-1-090_p2.jpg"]}, "UE09BT_FMA-1-090_p2", refs
     )
     assert photos.wants_print(p2 | {"refs": ["lust.jpg"]}, "UE09BT_FMA-1-090", refs)
+
+
+def test_listing_download_is_offline_unless_the_transport_is_supplied(tmp_path, monkeypatch):
+    captured = []
+
+    def fake(request, timeout):
+        captured.append((request.full_url, timeout))
+        return io.BytesIO(b"photo")
+
+    monkeypatch.setattr(photos.urllib.request, "urlopen", fake)
+    url = "https://photo.example.invalid/card.jpg"
+    dest = tmp_path / "card.jpg"
+    assert photos.download(url, dest) is None and not captured
+    assert listing_download(url, dest) == dest and dest.read_bytes() == b"photo"
+    assert captured == [(url, 30)]
+
+
+def test_unplanned_external_dns_fails_at_the_call():
+    with pytest.raises(pytest.fail.Exception, match="Unexpected network"):
+        socket.getaddrinfo("photo.example.invalid", 443)

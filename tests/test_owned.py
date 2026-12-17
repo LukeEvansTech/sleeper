@@ -1,5 +1,8 @@
 """Owned moves a want to the Owned page and stops it being searched; Want again puts it back."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, owned
@@ -180,3 +183,36 @@ def test_a_card_without_psa_10_sales_is_worth_its_market_price_and_copies_count(
     # marking it owned again keeps the market price
     db.mark_owned(guide, "PSA 10 x2")
     assert db.owned()[guide]["market_usd"] == 1500
+
+
+def test_stale_owned_form_after_a_phone_claim_shows_the_saved_grade(env):
+    db, client = env
+    want = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud psa 10"})
+    route = f"/wants/{want}/owned"
+    assert client.post("/api/v1" + route, json={"grade": "PSA 8"}).status_code == 200
+    stale = client.post(route, data={"grade": "PSA 10"})
+    assert stale.status_code == 409 and "already owned" in stale.text and "PSA 8" in stale.text
+    assert db.owned()[want]["grade"] == "PSA 8"
+    assert client.post("/api/v1/wants/999/owned", json={}).status_code == 404
+    assert not db.one("SELECT 1 FROM owned WHERE want_id = 999")
+
+
+def test_only_one_connection_can_claim_the_same_want(env):
+    db, _ = env
+    want = db.save_want({"set": "FIN", "who": "Cloud", "q": "cloud psa 10"})
+    db.run(
+        "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen)"
+        " VALUES ('1', 'psa', ?, 'Cloud', 20, '', 'today', 'today')",
+        want,
+    )
+    ready = Barrier(2)
+
+    def claim(grade):
+        ready.wait(timeout=5)
+        return owned.mark(db, want, grade)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(claim, ("PSA 8", "PSA 10")))
+    assert claims.count(None) == 1 and db.owned()[want]["grade"] in claims
+    assert not db.want(want)["_enabled"]
+    assert db.one("SELECT active FROM listings WHERE item_id = '1'")["active"] == 0

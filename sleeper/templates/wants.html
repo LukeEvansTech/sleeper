@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
-{% set cards = request.query_params.get("view") != "table" %}
+{% import "_views.html" as views with context %}
+{% set cards = views.now("wants") | trim == "cards" %}
 {% block title %}Wants{% endblock %}
 {% block main %}
 {% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
@@ -15,11 +16,11 @@
   {% if cards %}{{ fkp.select("marks", "Held pills", [("off", "Hidden")], q.get("marks", ""), "Shown") }}
   {% elif q.get("marks") %}<input type="hidden" name="marks" value="{{ q.marks }}">{% endif %}
   {{ fkp.select("sort", "Sort", [("name", "Name")], "name" if q.get("sort") == "name" else "", "Card number") }}
-  {% if not cards %}<input type="hidden" name="view" value="table">{% endif %}
+  {{ views.keep("wants") }}
   {{ filter_box.box(q.get("q", "")) }}
-  {{ fkp.buttons("/wants" if cards else "/wants?view=table") }}
+  {{ fkp.buttons(fk.href("/wants", view=q.get("view"))) }}
 </form>
-{{ fkp.view_switch("/wants", q, [("table", view_labels.list)], view_labels.cards) }}
+{{ views.switch("/wants", "wants") }}
 {% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if held else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}

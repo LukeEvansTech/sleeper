@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
+{% import "_views.html" as views with context %}
 {% from "_deals.html" import table %}
-{% set cards = request.query_params.get("view") == "cards" %}
+{% set cards = views.now("ended") | trim == "cards" %}
 {% block title %}Ended{% endblock %}
 {% block main %}
 {{ fkp.page_head("Ended", total, "ended deal", level=1) }}
 <p class="muted">Deals and alerts whose listing has since ended, newest first: <span class="num">{{ sold }}</span> sold, <span class="num">{{ total - sold }}</span> not sold. Final prices come from eBay.</p>
 {% if tally.open or tally.range or tally.lost %}<p>Sniping each auction at sleeper's max bid: <span class="num">{{ tally.lost }}</span> lost, <span class="num">{{ tally.range }}</span> in range (beat the final price, so a chance depending on the winner's hidden max and timing){% if tally.open %}, <span class="num">{{ tally.open }}</span> probably won with no other bids{% endif %}. Each max bid is recalculated from sales before that auction's end day, never its own result, with the ceiling the listing had when sleeper saw it.</p>{% endif %}
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
-{{ fkp.view_switch("/ended", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
+{{ views.switch("/ended", "ended") }}
 {% if rows and cards %}
 {{ fkp.picture_grid(tiles, "ended deal") }}
 {% elif rows %}

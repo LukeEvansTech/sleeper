@@ -1,0 +1,18 @@
+{# The Table / Cards switch of a page, which opens as the Settings page says (views.py). Import it
+   "with context": it reads the request. #}
+{% import "fieldkit_page.html" as fkp %}
+
+{# "table" or "cards": how the page named is drawn this time #}
+{% macro now(page) -%}
+{% set asked = request.query_params.get("view") %}{{ asked if asked in ("table", "cards") else opens(page) }}
+{%- endmacro %}
+
+{% macro switch(path, page) -%}
+{% set first = opens(page) %}
+{{ fkp.view_switch(path, request.query_params, view_choices | rejectattr(0, "equalto", first) | list, (view_choices | selectattr(0, "equalto", first) | first)[1]) }}
+{%- endmacro %}
+
+{# keeps a view picked with the switch when the page's filter form is sent #}
+{% macro keep(page) -%}
+{% set v = now(page) | trim %}{% if v != opens(page) %}<input type="hidden" name="view" value="{{ v }}">{% endif %}
+{%- endmacro %}

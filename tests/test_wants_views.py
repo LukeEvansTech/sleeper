@@ -1,5 +1,7 @@
 """The Wants page: a picture that opens larger, a card grid by franchise, and the way back to a row."""
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from pagetext import plain
@@ -256,3 +258,38 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     groups = client.get("/api/v1/wants").json()["subsets"]
     # the Pokémon want sits in FIN's sub-set: no empty heading
     assert all(f["sets"] for f in groups)
+
+
+def test_settings_say_how_each_page_opens_and_the_switch_changes_one_visit(client):
+    pages = {"wants": "/wants", "deals": "/", "card": "/?want=1&show=all", "ended": "/ended"}
+    pages |= {"owned": "/owned", "grading": "/grading"}
+
+    def current(path):
+        return re.search(
+            r'aria-label="View".*?aria-current="true">(\w+)<', client.get(path).text, re.S
+        )[1]
+
+    assert {k: current(p) for k, p in pages.items()} == {k: "Table" for k in pages} | {
+        "wants": "Cards"
+    }
+    flipped = {k: "cards" for k in pages} | {"wants": "table"}
+    got = client.post("/settings", data=flipped | {"deals": "nonsense"}, follow_redirects=False)
+    assert got.headers["location"] == "/settings?saved=1"
+    assert current("/") == "Table"  # a view that does not exist is not kept
+    client.post("/settings", data={"deals": "cards"})  # and the rest stand
+    assert {k: current(p) for k, p in pages.items()} == {k: "Cards" for k in pages} | {
+        "wants": "Table"
+    }
+    for path in pages.values():
+        for view in ("table", "cards"):
+            asked = client.get(path + ("&" if "?" in path else "?") + f"view={view}").text
+            assert f'aria-current="true">{view.capitalize()}<' in asked
+    # a view picked with the switch stays when the filters are sent; the page's own adds nothing
+    hidden = '<input type="hidden" name="view" value="{}">'
+    assert hidden.format("table") in client.get("/grading?view=table").text
+    assert 'name="view"' not in client.get("/grading").text
+    # opened from a tile while Wants opens as a table, a card leads back to the tiles
+    assert 'href="/?want=1&amp;show=all&amp;from=cards"' in client.get("/wants?view=cards").text
+    assert "/wants?view=cards#want-1" in client.get("/?want=1&show=all&from=cards").text
+    page = client.get("/settings?saved=1").text
+    assert "Saved." in page and '<option value="cards" selected>' in page

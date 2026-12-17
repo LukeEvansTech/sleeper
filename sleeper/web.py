@@ -42,6 +42,7 @@ from . import (
     sweep,
     tcgplayer,
     value,
+    views,
     wantform,
 )
 from .config import Settings
@@ -174,10 +175,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["listing_url"] = tcgplayer.listing_url
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
     tpl.env.globals.update(version=s.common.version, new_hours=NEW_HOURS, pictures=pictures)
-    tpl.env.globals["want_form"] = wantform
-    tpl.env.globals["find"] = find
+    tpl.env.globals.update(want_form=wantform, find=find)
     tpl.env.globals.update(
-        view_labels=cards.VIEW_LABELS,
         own=owned.OWN,
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
@@ -703,6 +702,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
     wantform.add_routes(app, db)
+    views.add_routes(app, tpl.env, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
@@ -728,10 +728,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         )
         thumbs = photos.thumbs(mine, s.refs_dir)
 
+        came = "&from=cards" if views.opens(db)["wants"] == "table" else ""  # the way back
+
         def tile(w: dict) -> dict:
             return {
                 "id": f"want-{w['_id']}",
-                "href": f"/?want={w['_id']}&show=all",
+                "href": f"/?want={w['_id']}&show=all{came}",
                 "name": w["who"],
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
@@ -967,9 +969,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     return app
 
 
-def rating_tone(
-    rating: str,
-) -> str:  # shared badge colour; an unrated listing gets none
+def rating_tone(rating: str) -> str:  # shared badge colour; an unrated listing gets none
     return {"great": "ok", "good": "ok", "fair": "warn", "high": "bad"}.get(rating, "")
 
 

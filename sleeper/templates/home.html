@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
+{% import "_views.html" as views with context %}
 {% from "_deals.html" import table %}
-{% set cards = request.query_params.get("view") == "cards" %}
+{% set which = "card" if cur_want else "deals" %}
+{% set cards = views.now(which) | trim == "cards" %}
 {% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
 {% if cur_want %}
-{#- back to this card's row or tile, in the view it was opened from: Wants opens in cards -#}
-{% set view = "table" if request.query_params.get("from") == "table" else none %}
+{#- back to this card's row or tile, in the view it was opened from -#}
+{% set from = request.query_params.get("from") %}
+{% set view = from if from in ("table", "cards") else none %}
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
@@ -30,7 +33,7 @@
     {{ fkp.select("max", "Up to", price_choices, price_max or "", "Any price") }}
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
-    {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
+    {{ views.keep(which) }}
     {% if cur_want and view %}<input type="hidden" name="from" value="{{ view }}">{% endif %}
     {{ filter_box.box(request.query_params.get("q", "")) }}
   {{ fkp.buttons("/") }}
@@ -41,7 +44,7 @@
   {{ fkp.chart(t.chart, desc=t.text, empty_text=t.empty_text, figures=t.figures_label, value_head="Sold for", label_head="Listing") }}
 </section>
 {% endfor %}
-{{ fkp.view_switch("/", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
+{{ views.switch("/", which) }}
 {% if groups and cards %}
 {{ fkp.picture_grid(tiles, "listing") }}
 {% elif groups %}

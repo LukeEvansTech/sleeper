@@ -30,5 +30,6 @@ def test_only_the_runs_panels_refresh_during_a_sweep(tmp_path, monkeypatch):
         page = client.get("/runs").text
         assert 'http-equiv="refresh"' not in page
         assert 'data-runs-refresh="/runs"' in page
-        assert 'action="/ops/test-alert"' in page.split('data-runs-panel="after"')[0]
-        assert "<form" not in page.split('data-runs-panel="after"')[1]
+        controls, diagnostics = page.split('data-runs-panel="diagnostics"')
+        assert 'action="/ops/test-alert"' in controls
+        assert "<form" not in diagnostics and 'data-runs-panel="after"' in diagnostics

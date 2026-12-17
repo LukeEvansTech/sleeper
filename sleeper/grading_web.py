@@ -266,7 +266,11 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
 
     @app.get("/grading/cards/{card_id}/delete", response_class=HTMLResponse)
     def confirm_card_delete(request: Request, card_id: int):
-        return page(request, "delete.html", card=stored(card_id))
+        card = stored(card_id)
+        seen = request.query_params.get("version")
+        if seen is not None and seen != str(card["version"]):
+            return card_page(request, card, grading.STALE, 409)
+        return page(request, "delete.html", card=card)
 
     @app.post("/grading/cards/{card_id}/delete")
     async def grading_card_delete(request: Request, card_id: int):

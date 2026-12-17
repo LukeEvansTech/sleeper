@@ -14,7 +14,8 @@ def plain(page: str) -> str:
 def confirmation(client, path: str) -> dict:
     """Read the hidden fields from the page that asks before deleting."""
     page = client.get(path)
-    assert page.status_code == 200 and f'action="{path}"' in page.text
+    action = path.partition("?")[0]
+    assert page.status_code == 200 and f'action="{action}"' in page.text
     assert ">Cancel</a>" in page.text
     return dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', page.text))
 

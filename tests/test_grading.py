@@ -147,14 +147,18 @@ def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     c = card_of(db)
     url = f"/grading/cards/{c['id']}"
     path = f"{url}/delete"
-    assert f'href="{path}"' in client.get(url).text
-    fields = confirmation(client, path)
+    source = f"{path}?version={c['version']}"
+    assert f'href="{source}"' in client.get(url).text
+    fields = confirmation(client, source)
     assert f'href="{url}">Cancel' in client.get(path).text
     assert client.get(url).status_code == 200
     form = {"version": "1", "owner": "me", "grade": "10"}
     assert client.post(url, data=form, follow_redirects=False).status_code == 303
+    stale = client.get(source)
+    assert stale.status_code == 409 and grading.STALE in stale.text
+    assert f'action="{path}"' not in stale.text
     assert client.post(path, data=fields).status_code == 409
-    fresh = confirmation(client, path)
+    fresh = confirmation(client, f"{path}?version=2")
     assert client.post(path, data={"version": "2"}).status_code == 409
     assert client.post(path, data=fresh, follow_redirects=False).status_code == 303
     assert not db.all("SELECT 1 FROM grading_cards")

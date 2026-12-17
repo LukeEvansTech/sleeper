@@ -41,6 +41,6 @@
 {% endif %}
 <section class="panel">
   {{ fkp.panel_head("Delete") }}
-  <div class="pad"><a href="/grading/cards/{{ c.id }}/delete">Delete {{ c.name or "this card" }}…</a></div>
+  <div class="pad"><a href="/grading/cards/{{ c.id }}/delete?version={{ c.version }}">Delete {{ c.name or "this card" }}…</a></div>
 </section>
 {% endblock %}

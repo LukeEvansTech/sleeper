@@ -11,6 +11,7 @@ number parts those."""
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import re
@@ -18,8 +19,13 @@ import tempfile
 import time
 import urllib.error
 from pathlib import Path
+from typing import Any
 
-from . import photos
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
+from fieldkit import pages
+
+from . import match, photos
 from .config import Settings
 from .db import DB
 
@@ -32,6 +38,7 @@ STANDS = 7  # days a listing stays off the want: a seller may correct the title 
 AFTER = 180.0  # for every other listing's, after the alerts; what is left waits for a sweep
 PAUSE = 1.0  # after each Scryfall call: it refuses after some 50 at three a second, then bans
 REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is asked for an hour
+KEPT = "kept"  # the basis of a verdict Luke overruled: it stands for good
 NONE: dict = {"names": [], "numbers": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
@@ -189,7 +196,8 @@ def _basis(w: dict, s: Settings) -> str:
 
 
 def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
-    """{want: the items found to be another printing than it wants}, which its searches skip."""
+    """{want: the items found to be another printing than it wants}, which its searches skip. One
+    put back on a want stays there: no other want takes it."""
     out: dict[int, set[str]] = {w["_id"]: set() for w in db.wants()}
     basis = {w["_id"]: _basis(w, s) for w in db.wants()}
     for r in db.all(
@@ -197,7 +205,78 @@ def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     ):
         if basis.get(r["want_id"]) == r["basis"]:
             out[r["want_id"]].add(r["item_id"])
+    for r in db.all("SELECT item_id, want_id FROM printing_checks WHERE basis = ?", KEPT):
+        for other in out.keys() - {r["want_id"]} if r["want_id"] in out else ():
+            out[other].add(r["item_id"])
     return out
+
+
+def taken_off(db: DB, s: Settings, want_id: int) -> list[dict]:
+    """The listings kept off a want as another printing, newest first, each with a ``why``: those a
+    search of the want would still take. One that ended or was blocked is not among them, nor any
+    when the want is paused or owned."""
+    w = db.want(want_id)
+    kinds = {k for k, _ in match.searches(w)} if w and w["_enabled"] else set()
+    rows = db.all(
+        "SELECT l.*, c.other FROM listings l JOIN printing_checks c "
+        "ON c.item_id = l.item_id AND c.want_id = l.want_id "
+        "WHERE l.want_id = ? AND l.active = 0 "
+        "AND l.last_run = (SELECT max(last_run) FROM listings WHERE item_id = l.item_id) "
+        "AND l.item_id IN (SELECT value FROM json_each(?)) "
+        "AND l.kind IN (SELECT value FROM json_each(?)) "
+        "AND (l.auction = 0 OR l.ends IS NULL OR l.ends > ?) "
+        "AND l.item_id NOT IN (SELECT item_id FROM blocked) "
+        "AND l.item_id NOT IN (SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold')) "
+        "ORDER BY c.made DESC, l.item_id",
+        want_id,
+        json.dumps(sorted(wrong(db, s).get(want_id, set()))),
+        json.dumps(sorted(kinds)),
+        dt.datetime.now().isoformat(timespec="minutes"),
+    )
+    return [dict(r) | {"why": _why(r["other"])} for r in rows]
+
+
+def _why(other: str) -> str:
+    """ "223" came from the title, "print-fic-4.jpg" from the photo."""
+    m = re.fullmatch(r"print-(\w+?)-(.+)\.jpg", other)
+    if m:  # the file name has "_" for the "-" of "2025-3"
+        return f"The photo looks like {m[1].upper()} #{m[2].replace('_', '-').strip('-')}"
+    return f"The title says #{other}"
+
+
+def put_back(db: DB, s: Settings, want_id: int, item_id: str) -> bool:
+    """Luke says it is the wanted card: live again now, and no check takes it off this want again.
+    It counts as seen by the last sweep, so one that is running does not retire it."""
+    kinds = [r["kind"] for r in taken_off(db, s, want_id) if r["item_id"] == item_id]
+    if not kinds:
+        return False
+    with db.tx() as c:
+        back = c.execute(  # looked at again here: a sweep may have just recorded its sale
+            "UPDATE listings SET active = 1, art = NULL, "
+            "last_run = coalesce((SELECT max(id) FROM runs), last_run) "
+            "WHERE item_id = ? AND want_id = ? AND kind IN (SELECT value FROM json_each(?)) "
+            "AND item_id NOT IN (SELECT item_id FROM blocked) AND item_id NOT IN "
+            "(SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold'))",
+            (item_id, want_id, json.dumps(kinds)),
+        ).rowcount
+        if not back:
+            return False
+        c.execute(
+            "UPDATE printing_checks SET basis = ?, other = '' WHERE item_id = ? AND want_id = ?",
+            (KEPT, item_id, want_id),
+        )
+    return True
+
+
+def add_routes(app: FastAPI, db: DB, s: Settings) -> None:
+    """The Put back button of a card's page."""
+
+    @app.post("/wants/{want_id}/put-back/{item_id}")
+    def back(request: Request, want_id: int, item_id: str) -> Any:
+        card = pages.href("/", request.query_params, want=want_id)  # the page as it was
+        if not put_back(db, s, want_id, item_id):
+            raise pages.not_found("That listing is no longer taken off", "Open the card", card)
+        return RedirectResponse(card, status_code=303)
 
 
 def check(db: DB, s: Settings, deals: bool) -> int:
@@ -221,12 +300,16 @@ def check(db: DB, s: Settings, deals: bool) -> int:
             time.time() - DAYS * 86400,
         )
     }
+    kept = {
+        (r["item_id"], r["want_id"])
+        for r in db.all("SELECT * FROM printing_checks WHERE basis = ?", KEPT)
+    }
     until, gone = time.monotonic() + (BEFORE if deals else AFTER), 0
     basis = {i: _basis(w, s) for i, w in wants.items()}
     files: dict[int, list[list[Path]]] = {}
     for r in rows:
         wid = r["want_id"]
-        if wid not in wants:
+        if wid not in wants or (r["item_id"], wid) in kept:
             continue
         w, look = wants[wid], time.monotonic() < until
         about = others(db, w, ask=look)

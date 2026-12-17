@@ -36,6 +36,7 @@ from . import (
     owned,
     photos,
     pictures,
+    printings,
     quota,
     summary,
     sweep,
@@ -542,6 +543,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
+            off=printings.taken_off(db, s, want) if cur_want else [],
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
             cut_note=health.note(s, last),
@@ -699,6 +701,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     owned.add_routes(app, db, s.refs_dir, page)
     grading_web.add_routes(app, db, s.refs_dir, page)
+    printings.add_routes(app, db, s)
     wantform.add_routes(app, db)
 
     @app.get("/wants", response_class=HTMLResponse)

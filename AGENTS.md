@@ -44,6 +44,7 @@ holds what the code does not say.
   numbers, or its photo scores over twice as high against another drawing as against the wanted one.
   Printings that share a drawing are told apart by the number only. Its API is asked once a second,
   two calls a want a month, and not for an hour after a 403 or 429: it bans.
+  Its card's page lists what was taken off, and why; Put back there is final (`printings.KEPT`).
 - **PriceCharting is read slowly and as itself** (`pricecharting.py`): one card every three minutes
   (a set's list comes in parts, ten seconds apart), sent as `sleeper`. Its search page refuses
   apps, so a card's page comes from its set's list by

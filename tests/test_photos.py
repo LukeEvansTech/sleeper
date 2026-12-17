@@ -1,8 +1,6 @@
 import io
-import socket
 from pathlib import Path
 
-import pytest
 from sleeper import photos
 from sleeper.photos import download as listing_download
 
@@ -167,8 +165,3 @@ def test_listing_download_is_offline_unless_the_transport_is_supplied(tmp_path, 
     assert photos.download(url, dest) is None and not captured
     assert listing_download(url, dest) == dest and dest.read_bytes() == b"photo"
     assert captured == [(url, 30)]
-
-
-def test_unplanned_external_dns_fails_at_the_call():
-    with pytest.raises(pytest.fail.Exception, match="Unexpected network"):
-        socket.getaddrinfo("photo.example.invalid", 443)

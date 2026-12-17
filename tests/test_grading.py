@@ -142,6 +142,14 @@ def test_editing_a_card_and_a_stale_edit_is_refused(env):
     assert bad.status_code == 400 and "Declared value must be a number." in bad.text
 
 
+def test_confirmation_names_the_exact_grading_card_and_printing(env):
+    db, client = env
+    for line in (SKY, SKY.replace("0545", "0795")):
+        card = card_of(db, line)
+        page = client.get(f"/grading/cards/{card['id']}/delete").text
+        assert f"Card #{card['id']}" in page and line in page
+
+
 def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     db, client = env
     c = card_of(db)

@@ -62,6 +62,14 @@ def test_a_grade_left_blank_is_psa_10_and_an_unknown_want_is_404(env):
     assert client.post("/wants/999/owned", data={"grade": "PSA 9"}).status_code == 404
 
 
+def test_confirmation_distinguishes_printings_with_the_same_name(env):
+    db, client = env
+    for printing, search in (("FIN", "cloud 05"), ("FCA", "cloud 78")):
+        wid = db.save_want({"set": printing, "who": "Cloud", "q": search})
+        page = client.get(f"/wants/{wid}/delete").text
+        assert f"Want #{wid}" in page and printing in page and search in page
+
+
 def test_delete_want_only_after_confirming_the_same_want_and_related_rows(env):
     db, client = env
     spec = {"set": "FIN", "who": "Cloud", "q": "cloud"}

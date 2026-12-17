@@ -152,6 +152,18 @@ def test_the_phone_removes_a_want_and_says_which(env):
     assert client.delete(f"/api/v1/wants/{want_id}").status_code == 404
 
 
+def test_a_stale_phone_deletion_keeps_a_card_that_moved_to_owned(env):
+    db, client = env
+    client.post("/api/v1/wants", json=GOOD)
+    wid = db.wants()[0]["_id"]
+    db.mark_owned(wid, "PSA 10 x2")
+    db.set_market(wid, 50, "2026-12-16")
+    before = db.owned()[wid]
+    response = client.delete(f"/api/v1/wants/{wid}")
+    assert response.status_code == 409 and "Owned" in response.json()["error"]
+    assert db.want(wid) and db.owned()[wid] == before
+
+
 def test_the_phone_switches_raw_copies_off_and_on(env):
     db, client = env
     client.post("/api/v1/wants", json={**GOOD, "rawq": "quillfern -psa", "slab_only": "on"})

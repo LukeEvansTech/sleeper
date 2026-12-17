@@ -199,6 +199,9 @@ def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
     return {
         "id": want_id,
         "who": want.get("who") or "this want",
+        "set": want.get("set"),
+        "q": want.get("q"),
+        "rawq": want.get("rawq"),
         "owned": bool(owned),
         "listings": len(listings),
         "alerts": len(alerts),
@@ -215,6 +218,9 @@ def remove_want(db: DB, want_id: int, proof: str | None = None) -> str:
         current = deletion(c, want_id)
         if not current:
             return "missing"
+        # A phone confirms removal of a want, never removal of an owned card.
+        if proof is None and current["owned"]:
+            return "owned"
         if proof is not None and not matches_fingerprint(c, proof, current["proof"]):
             return "changed"
         c.execute(
@@ -287,8 +293,11 @@ def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
     def delete(want_id: int):
         """Stop watching a card: the want, its listings and their alerts go."""
         gone = db.want(want_id)
-        if gone is None or remove_want(db, want_id) == "missing":
+        result = remove_want(db, want_id) if gone else "missing"
+        if result == "missing":
             raise api.Problem(404, "no such want")
+        if result == "owned":
+            raise api.Problem(409, "The card is now in Owned. Nothing was deleted.")
         return {"message": f"Removed {gone.get('who') or 'the want'}."}
 
     @app.post("/api/v1/wants/{want_id}/raw")

@@ -153,6 +153,7 @@ def test_compact_mail_keeps_its_last_listing_and_the_web_copy_keeps_photos(env, 
     sweep_with(db, s, [row("1", 700), row("2", 650)])
     # Keep the fixture small and exercise the threshold in the real mail renderer.
     monkeypatch.setattr(summary.mail, "CLIPPED", 1)
+    assert "compact rows" in client.get("/summary").text
     assert client.post("/summary/send").status_code == 200
     sent = FakeSMTP.sent[-1]
     html = sent.get_body(("html",)).get_content()

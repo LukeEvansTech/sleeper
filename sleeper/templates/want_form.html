@@ -11,6 +11,7 @@
 {% if w._id and not error %}
 {% set holding = w._owned or {} %}
 {% set path = "/wants/" ~ w._id %}
+<p><a href="/reports/{{ w._id }}">Market report</a></p>
 <section class="panel pad" aria-label="Purchase">
   {% if holding %}
   {% if request.method == "GET" and request.query_params.get("saved") == "purchase" %}{{ fkp.notices([("good", "Purchase saved.")]) }}{% endif %}

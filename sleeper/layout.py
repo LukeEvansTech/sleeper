@@ -9,6 +9,7 @@ TABS = [
     ("owned", "Owned", "/owned"),
     ("grading", "Grading", "/grading"),
     ("export", "Export", "/export"),
+    ("reports", "Reports", "/reports"),
     ("summary", "Summary", "/summary"),
     ("runs", "Runs", "/runs"),
     ("notifications", "Notifications", "/notifications"),

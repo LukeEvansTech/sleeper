@@ -106,7 +106,7 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             wallet=bool(wallet_key),
             quotas=[
                 catalogue_quota.status(db, k)
-                for k in catalogue_quota.PLANS
+                for k in catalogue.KEYED_HOSTS
                 if getattr(settings, k + "_key")
             ],
             langs=list(catalogue.LANGS.items()),

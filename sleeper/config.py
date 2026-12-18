@@ -39,6 +39,9 @@ class Settings:
     sold_prices: bool = field(
         default_factory=lambda: os.environ.get("SLEEPER_SOLD_PRICES", "1") != "0"
     )
+    market_reports: bool = field(
+        default_factory=lambda: os.environ.get("SLEEPER_REPORT_REFRESH", "1") != "0"
+    )
     pokewallet_key: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_POKEWALLET_API_KEY", "").strip(),
         repr=False,

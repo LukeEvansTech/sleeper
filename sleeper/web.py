@@ -38,6 +38,7 @@ from . import (
     photos,
     pictures,
     quota,
+    reports,
     summary,
     sweep,
     tcgplayer,
@@ -703,6 +704,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     grading_web.add_routes(app, db, s.refs_dir, page)
     catalogue_web.add_routes(app, db, s, page)
+    reports.add_routes(app, db, s, page, start_scheduler)
     wantform.add_routes(app, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)

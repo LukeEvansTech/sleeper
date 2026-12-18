@@ -5,7 +5,7 @@
 {% block title %}Owned{% endblock %}
 {% block main %}
 {% if conflict %}<p role="alert">This card is already owned. Its grade has not changed.</p>{% endif %}
-{% call fkp.page_head("Owned", cards | length, "card", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/collectr">Import CSV</a>{% endcall %}
+{% call fkp.page_head("Owned", cards | length, "card", level=1, wrap=true) %}<a class="btn" href="/reports">Reports</a><a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/collectr">Import CSV</a>{% endcall %}
 {% set buying = request.query_params.get("view") == "purchases" %}
 {% if buying %}
 <p class="muted">Dates start from when you marked each card Owned. Check the date, enter what you paid and save each row.</p>

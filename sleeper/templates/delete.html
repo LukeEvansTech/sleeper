@@ -12,7 +12,7 @@
     {% if target.cards %}<br>{{ target.cards }}{% endif %}
     {% if target.q %}<br>Search for “{{ target.q }}”{% endif %}
     {% if target.rawq %}<br>Raw search for “{{ target.rawq }}”{% endif %}
-    <br>Delete this want{% if target.owned %} and its entry in Owned ({{ target.owned.grade }} since {{ fkp.day(target.owned.owned_on) }}){% endif %}, along with {{ fkp.count(target.listings, "listing") }}, {{ fkp.count(target.alerts, "alert") }} and {{ fkp.count(target.sales, "sale") }}. Sales shared with other prints are kept. This cannot be undone.
+    <br>Delete this want{% if target.owned %} and its entry in Owned ({{ target.owned.grade }} since {{ fkp.day(target.owned.owned_on) }}{% if paid(target.owned) %}, paid {{ paid(target.owned) }}{% endif %}){% endif %}, along with {{ fkp.count(target.listings, "listing") }}, {{ fkp.count(target.alerts, "alert") }} and {{ fkp.count(target.sales, "sale") }}. Sales shared with other prints are kept. This cannot be undone.
   {% endset %}
   {{ fkp.confirm("Delete this want?", text, "/wants/" ~ target.id ~ "/delete", "Delete want", "/wants/" ~ target.id, fields={"proof": target.proof, "version": target.version}) }}
 {% else %}

@@ -55,11 +55,17 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   That max bid is recalculated for just before the end from sales on earlier days, never the
   auction's own result (the ceiling is the one sleeper stored for the listing; grading figures are today's). Beating the final price counts as "in range",
   not a win, because eBay hides the winner's own maximum, and the page totals the results.
-- **Owned**: **Got it** on a want records the grade and the day, switches the want off and moves it from
-  Wants to the Owned page, which shows what each card is worth: for a PSA 10, the median of the
-  last five recorded PSA 10 sales in the print's star bucket; otherwise, or with no sales, the
-  market price a price guide gave (`POST /api/owned/<id>/market` with `{"usd", "as_of"}`). The
-  total counts each copy ("PSA 10 x2"). **Want again** undoes it. `/api/v1/wants` leaves owned cards out of its `sets` (its `subsets`, the Cards view, keep them, marked held); `/api/v1/owned` lists them.
+- **Owned** moves a card from Wants to Owned and stops its searches. On the web, choose **Bought on**
+  and optionally enter **Amount paid** in USD, GBP or EUR. The day defaults to today. For a card
+  already in Owned, open it and use **Save purchase** to add or correct the details. To work through
+  a collection, go to **Owned → Purchases**, optionally tick **Missing prices only**, and save each
+  row. With JavaScript, the other rows keep their edits and the filter stays in place. Clear the amount
+  to remove the price. Each owned entry keeps one purchase, even when the grade counts several copies.
+  **Want again** asks before removing a recorded price. What you paid stays separate from **Worth**.
+  The estimate for a PSA 10 uses the median of the
+  last five recorded PSA 10 sales in the print's star bucket. Other grades and cards with no sales
+  use the market price from a price guide (`POST /api/owned/<id>/market` with `{"usd", "as_of"}`). The
+  total counts each copy ("PSA 10 x2"). `/api/v1/wants` leaves owned cards out of its `sets` (its `subsets`, the Cards view, keep them, marked held); `/api/v1/owned` lists them.
 - **Verdict**: `great` / `good` / `fair` / `high` against the 90-day sold median for the same
   card, kind (PSA 10 or raw) and star bucket, plus the cost of one PSA 10 by grading a raw copy:
   `(raw price + grading fee + shipping) / gem rate`. The gem rate is the card's own PSA pop when 10

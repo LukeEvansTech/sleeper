@@ -28,6 +28,7 @@ EBAY = "eBay search"
 PSA_CEILING = "PSA 10 ceiling (USD, landed)"
 RAW_CEILING = "Raw ceiling (USD, landed)"
 ADDED = "Want added."
+FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())
 PAUSE_MAX = 3650  # days
 
 FIELDS: dict[str, dict] = {
@@ -170,10 +171,18 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
     return new_id
 
 
+def advanced(w: dict) -> str:
+    """Settings without a dedicated field in the web editor."""
+    extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
+    held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
+    extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
+    return json.dumps(extra, indent=1, ensure_ascii=False)
+
+
 def revision(want: dict) -> str:
     """Identify the card, settings and ownership displayed on the edit page."""
     spec = {key: value for key, value in want.items() if not key.startswith("_")}
-    state = (spec, bool(want["_enabled"]), want["_owned"])
+    state = (want["_id"], spec, bool(want["_enabled"]), want["_owned"])
     return fingerprint(json.dumps(state, sort_keys=True))
 
 
@@ -195,10 +204,7 @@ def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
         # Only fixed-size digests of the affected rows are held, never listing descriptions.
         return [fingerprint(json.dumps(tuple(r))) for r in c.execute(sql, args)]
 
-    holding = c.execute(
-        "SELECT grade, owned_on, market_usd, market_on FROM owned WHERE want_id = ?", (want_id,)
-    ).fetchone()
-    owned = dict(holding) if holding else None
+    owned = DB.holding(c, want_id)
     listings = records("SELECT * FROM listings WHERE want_id = ? ORDER BY item_id, kind", want_id)
     alerts = records(
         "SELECT a.* FROM alerts a JOIN listings l USING(item_id, kind)"

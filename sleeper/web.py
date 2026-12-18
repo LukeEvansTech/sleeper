@@ -177,6 +177,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals.update(
         view_labels=cards.VIEW_LABELS,
         own=owned.OWN,
+        paid=owned.paid,
+        currencies=list(owned.CURRENCIES),
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
     )
@@ -698,7 +700,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         gixen_link,
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
-    owned.add_routes(app, db, s.refs_dir, page)
     grading_web.add_routes(app, db, s.refs_dir, page)
     wantform.add_routes(app, db, page)
 
@@ -796,17 +797,21 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         w = db.want(want_id)
         if not w:
             raise pages.not_found("Want not found", "Open Wants", "/wants")
-        extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
-        held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
-        extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
+        return editor(request, w)
+
+    def editor(request: Request, w: dict, **context) -> HTMLResponse:
         return page(
             request,
             "want_form.html",
             w=w,
-            extra=json.dumps(extra, indent=1, ensure_ascii=False),
+            extra=wantform.advanced(w),
             error="",
             art=art_choices(w),
+            today=owned.today(s),
+            **context,
         )
+
+    owned.add_routes(app, db, s, page, editor)
 
     @app.post("/wants")
     async def want_save(request: Request):
@@ -989,6 +994,3 @@ def form_echo(form: dict, want_id: int | None) -> dict:
     if want_id is not None:
         w["_id"] = want_id
     return w
-
-
-FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())

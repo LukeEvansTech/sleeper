@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fieldkit import images, net
 from PIL import Image
-from sleeper import catalogue, collectr, config, match, slab
+from sleeper import catalogue, catalogue_quota, collectr, config, match, slab
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -476,8 +476,10 @@ def test_wallet_disabled_and_dataset_set_required(env):
 def test_wallet_refusal_does_not_block_primary(extra):
     _, client, calls, _ = extra
     assert "TCGdex" in choose(client, "name=Fish").text and not calls
-    assert client.get("/catalogue?source=wallet&name=blocked").status_code == 502
-    assert client.get("/catalogue?source=wallet&name=Fish").status_code == 502
+    blocked = client.get("/catalogue?source=wallet&name=blocked")
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 3500
+    assert "Try again at" in blocked.text
+    assert client.get("/catalogue?source=wallet&name=Fish").status_code == 429
     assert "TCGdex" in choose(client, "name=Fish").text and len(calls) == 2
 
 
@@ -595,3 +597,49 @@ def test_justtcg_prices_only_by_request_and_for_this_product(env, monkeypatch, s
         assert "$1.23" not in detail.text
         assert ("$3.45" if status == 200 else "JustTCG is unavailable") in detail.text
     assert len(calls) == 1 and not db.owned() and not db.wants()
+
+
+def test_wallet_paces_artwork_without_blocking_cached_prints(extra):
+    db, client, calls, _ = extra
+    page = choose(client, "source=wallet&name=Fish")
+    art = re.search('src="(/catalogue/art/[^"]+)"', page.text)[1]
+    assert "PokeWallet 14/16 ready" in client.get("/catalogue").text
+    for _ in range(14):
+        catalogue_quota.reserve(db, "pokewallet")
+    assert client.get(art).status_code == 429
+    assert "PokeWallet 0/16 ready" in client.get("/catalogue").text
+    cached = choose(client, "source=wallet&name=Fish")
+    assert "Try again at" in cached.text and "Add to Wants" not in cached.text
+    resp = client.post("/catalogue/add", data={"token": token(page), "action": "want"})
+    assert resp.status_code == 429 and "Nothing was added" in resp.text
+    assert len(calls) == 2 and not db.wants()
+    assert "TCGdex" in choose(client, "name=Fish").text
+
+
+def test_collectr_quota_block_keeps_selection_atomic(extra, monkeypatch):
+    db, client, calls, _ = extra
+    monkeypatch.setattr(catalogue, "pokemon", lambda *_: [])
+    for _ in range(14):
+        catalogue_quota.reserve(db, "pokewallet")
+    page = preview(client, sample())
+    assert not calls
+    result = confirm(client, token(page), 0)
+    assert result.status_code == 429 and "Nothing was applied" in result.text
+    assert len(calls) == 2 and not db.wants() and not db.owned()
+
+
+def test_justtcg_wait_does_not_prevent_catalogue_actions(env, monkeypatch):
+    db, _, calls = env
+    monkeypatch.setenv("SLEEPER_JUSTTCG_API_KEY", "quote-credential")
+    client = TestClient(create_app(config.load(), db))
+    page = choose(client, "name=Fish")
+    assert "JustTCG 8/8 ready" in client.get("/catalogue").text
+    for _ in range(8):
+        catalogue_quota.reserve(db, "justtcg")
+    detail = client.get(page.url.path + "?compare=true")
+    assert "Try again at" in detail.text and "Add to Wants" in detail.text
+    assert not any("justtcg.com" in url for url in calls)
+    assert (
+        client.post("/catalogue/add", data={"action": "want", "token": token(detail)}).status_code
+        == 200
+    )

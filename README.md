@@ -31,12 +31,22 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   - With `SLEEPER_POKEWALLET_API_KEY` set, Automatic tries PokeWallet after an empty or failed
     English or Japanese TCGdex search by name or number. You can also choose PokeWallet directly.
     Check the set language and artwork before adding a card. Only opening a printing or confirming
-    a new card fetches its image. A refused or rate-limited provider pauses for an hour.
+    a new card fetches its image.
   - Choose Pokémon TCG Data for English cards by exact set name or code. It provides artwork
     without finish verification, so only manual additions use this source.
   - With `SLEEPER_JUSTTCG_API_KEY` set, open a printing with a TCGplayer ID and choose **Check
     JustTCG prices** to compare current Near Mint prices by finish. Raw market prices shown in
     the catalogue never change graded values, purchases or ceilings.
+  - Expand **API limits** to see how many new requests are available. Sleeper can use up to
+    eight JustTCG requests in a row and restores one every 45 minutes. PokeWallet starts with
+    16 and restores one every 88 seconds. This stays within the
+    [JustTCG](https://justtcg.com/docs/rate-limits) and
+    [PokeWallet](https://pokewallet.io/api-docs) free allowances even during sustained use.
+    A set list, search and image each cost one PokeWallet request. Cache hits cost nothing.
+    Each attempt counts before it leaves Sleeper. Restarts keep the balance, and smaller
+    allowances reported by either provider take precedence. After a refusal, Sleeper waits
+    at least an hour and honours longer Retry-After values. A paused lookup shows a retry
+    time in UTC. Only a fresh request can trigger another call.
 - **Import Collectr CSV** (`/collectr` from Owned) previews a dated USD export for graded Pokémon
   and Magic cards. Only newer prices on matching holdings start checked. Select individual new
   cards or existing wants to add to Owned. Watchlist entries are skipped. Check conflicting grades,

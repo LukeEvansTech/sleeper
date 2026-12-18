@@ -14,6 +14,23 @@
   {{ fkp.select("source", "Pokémon source", sources, source) }}
   {{ fkp.buttons("/catalogue", "Search") }}
 </form>
+{% if quotas %}
+<details class="panel pad">
+  <summary><b>API limits</b>{% for q in quotas %} · <span class="nowrap">{{ q.plan.name }} {{ q.ready }}/{{ q.plan.burst }} ready</span>{% endfor %}</summary>
+  <div class="stack">
+  {% for q in quotas %}
+  <div>
+    <b>{{ q.plan.name }}</b>
+    <p>{{ q.plan.limits }}</p>
+    {% if q.remaining %}<p>Estimated left{% for period, count in q.remaining.items() %} · {{ count }} {{ {"hour":"this hour", "day":"today", "month":"this billing cycle"}[period] }}{% endfor %}</p>{% endif %}
+    <small>One more request every {% if q.plan.interval % 60 == 0 %}{{ q.plan.interval // 60 }} minutes{% else %}{{ q.plan.interval }} seconds{% endif %}, up to {{ q.plan.burst }} ready at once.</small>
+    {% if q.message %}<p>{{ q.message }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  <small>Cached results cost no requests. PokeWallet counts set lists, searches and artwork separately.</small>
+  </div>
+</details>
+{% endif %}
 {% if game == "pokemon" %}
 <p class="muted">{% if wallet %}Automatic tries TCGdex first, then PokeWallet for English or Japanese cards by name or number. {% endif %}For Pokémon TCG Data, enter an exact English set name or code. This source provides artwork without verified finishes.</p>
 {% endif %}

@@ -31,8 +31,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 - **Import Collectr CSV** (`/collectr` from Owned) previews a dated USD export for graded Pokémon
   and Magic cards. Only newer prices on matching holdings start checked. Select individual new
   cards or existing wants to add to Owned. Watchlist entries are skipped. Check conflicting grades,
-  quantities, duplicate rows, other owners and unsupported editions manually. Confirm within 30
-  minutes. A changed collection or a failed printing lookup cancels the whole selection.
+  quantities, duplicate rows, other owners and unsupported editions manually. Pokémon prices require
+  a matching finish. For older cards, open the record to confirm the finish and preview the CSV again.
+  The preview expires after 30 minutes. A changed collection or failed lookup cancels the selection.
 - **Sub-sets.** The Wants page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
   ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a

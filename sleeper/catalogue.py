@@ -232,7 +232,10 @@ def search(
     return pokemon(db, name, code, no, lang)
 
 
-def details(db: DB, row: dict) -> dict:
+POKEMON_FINISHES = {"holo": "Holofoil", "normal": "Normal", "reverse": "Reverse Holofoil"}
+
+
+def details(db: DB, row: dict, *, requested_finish: str = "") -> dict:
     if row["game"] == "ua":
         ident = row["code"] + "/" + row["no"]
         page = fetch(
@@ -249,13 +252,22 @@ def details(db: DB, row: dict) -> dict:
         raise ValueError("This printing is no longer available. Search again.")
     prices = data.get("pricing") or {}
     variants = data.get("variants") or {}
-    finish = next((k for k in ("holo", "reverse", "normal") if variants.get(k)), "")
+    finish = next(
+        (
+            k
+            for k, label in POKEMON_FINISHES.items()
+            if variants.get(k) and (not requested_finish or label == requested_finish)
+        ),
+        "",
+    )
+    if requested_finish and not finish:
+        raise ValueError("The catalogue does not list this finish.")
     offers = prices.get("tcgplayer") or {}
     price = (
         offers.get({"holo": "holofoil", "reverse": "reverse-holofoil"}.get(finish, "normal")) or {}
     )
     return row | {
-        "finish": finish.title(),
+        "finish": POKEMON_FINISHES.get(finish, ""),
         "treatments": data.get("rarity", ""),
         "tcgplayer": price.get("productId"),
         "cardmarket": (prices.get("cardmarket") or {}).get("idProduct"),
@@ -280,8 +292,12 @@ def spec(row: dict) -> dict:
     if game == "pokemon":
         suffix = {"en": "", "ja": " (JP)", "zh-tw": " (CN)", "id": " (ID)"}[row["lang"]]
         out.update(set="PKM", who=f"{name}{suffix} {no} · {row['set_name']}")
-        if row["lang"] in ("ja", "zh-tw"):
-            out["lang"] = "japanese" if row["lang"] == "ja" else "chinese"
+        if finish:
+            out["pokemon_finish"] = finish
+        if row["lang"] != "en":
+            out["lang"] = {"ja": "japanese", "zh-tw": "chinese", "id": "indonesian"}[row["lang"]]
+            if row["lang"] == "id":
+                out["q"] = f"{query} {ident} indonesian psa 10"
     elif game == "mtg":
         out.update(set=tag(code), who=f"{name} {code} #{no} {finish}".strip())
         if row.get("dual"):

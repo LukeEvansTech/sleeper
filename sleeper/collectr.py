@@ -95,6 +95,7 @@ def printing(r: dict) -> dict:
             "set_name": edition,
             "no": no,
             "lang": lang,
+            "finish": r["Variance"].removeprefix("1st Edition "),
         }
     if game == "Magic: The Gathering":
         code = MTG.get(edition, "")
@@ -228,28 +229,39 @@ def plan(rows: list[dict], wants: list[dict]) -> list[dict]:
             if matches:
                 item["id"] = matches[0]["_id"]
             item.update(grade=grade(r), usd=price(r["usd"]))
+            if card["game"] == "pokemon":
+                if card["finish"] not in catalogue.POKEMON_FINISHES.values():
+                    raise ValueError("Check the Pokémon finish")
+                known = matches[0].get("pokemon_finish") if matches else None
+                if known and known != card["finish"]:
+                    raise ValueError(f"CSV says {card['finish']}. Sleeper has {known}")
             if not matches:
                 if card["game"] == "pokemon" and (
                     card["lang"] != "en"
                     or re.search(r"\([A-Z]{2}\)", card["name"])
-                    or r["Variance"] not in ("Holofoil", "Normal")
+                    or r["Variance"].startswith("1st Edition")
                 ):
                     raise ValueError("Check language, edition or finish in the catalogue")
                 item.update(status="New", action="new", note="Add to Owned")
                 continue
             w = matches[0]
             holding = w["_owned"]
+            missing_finish = card["game"] == "pokemon" and not w.get("pokemon_finish")
             if not holding:
                 if w["_other"]:
                     raise ValueError("Another owner recorded in Grading")
                 if w["_updated"] > r["day"]:
                     raise ValueError("This want changed after the export")
+                if missing_finish:
+                    raise ValueError("Set the Pokémon finish on the card before importing")
                 item.update(status="Want", action="own", note="Move to Owned and stop watching")
                 continue
             if holding["grade"] != item["grade"]:
                 raise ValueError(f"Keep {holding['grade']} in Sleeper")
             if not item["usd"] or (holding["market_on"] or "") >= r["day"]:
                 item.update(status="Current", note="No newer price")
+            elif missing_finish:
+                raise ValueError("Set the Pokémon finish on the card before importing")
             else:
                 item.update(status="Price", action="price", note="Update market price only")
         except ValueError as exc:
@@ -281,7 +293,9 @@ def resolve(db: DB, item: dict) -> dict:
         )
         and r["name"].split(" // ")[0].casefold() == card["name"].split(" (")[0].casefold()
     ]
-    return catalogue.details(db, hits[0]) if len(hits) == 1 else {}
+    if len(hits) != 1:
+        return {}
+    return catalogue.details(db, hits[0], requested_finish=card.get("finish", ""))
 
 
 def apply(c: sqlite3.Connection, chosen: list[dict]) -> None:

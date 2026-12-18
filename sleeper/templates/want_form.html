@@ -40,6 +40,7 @@
   {%- set f = want_form.FIELDS %}
   {{ fkp.text("who", f.who.label, w.who, required=f.who.required, placeholder=f.who.placeholder) }}
   {{ fkp.text("set", f.set.label, w.set, required=f.set.required, placeholder=f.set.placeholder, help=f.set.help) }}
+  {% if w.set == "PKM" %}{{ fkp.select("pokemon_finish", "Pokémon finish for Collectr", want_form.POKEMON_FINISHES, w.pokemon_finish or "", "Unknown") }}{% endif %}
   </div>
   {{ fkp.panel_head('Custom eBay search' if ua else want_form.EBAY) }}
   <div class="pad">

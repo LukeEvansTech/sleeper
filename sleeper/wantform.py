@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fieldkit import api, pages
 from fieldkit.db import fingerprint, matches_fingerprint
 
-from . import match, sweep
+from . import catalogue, match, sweep
 from .db import DB
 
 BUCKETS = ("1", "2", "3", "any")
@@ -28,7 +28,10 @@ EBAY = "eBay search"
 PSA_CEILING = "PSA 10 ceiling (USD, landed)"
 RAW_CEILING = "Raw ceiling (USD, landed)"
 ADDED = "Want added."
-FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())
+FORM_KEYS = set(
+    "set who q rawq need id max rawmax refs cards notes skip raw pokemon_finish".split()
+)
+POKEMON_FINISHES = list(catalogue.POKEMON_FINISHES.values())
 PAUSE_MAX = 3650  # days
 
 FIELDS: dict[str, dict] = {
@@ -95,6 +98,14 @@ def spec_from_form(form: dict) -> dict:
     missing = [k for k in ("who", "set") if not spec.get(k)]
     if missing:
         raise FormError("Card name and set are required", missing[0] if len(missing) == 1 else None)
+    if "pokemon_finish" in form:
+        finish = form["pokemon_finish"]
+        if finish and finish not in POKEMON_FINISHES:
+            raise FormError("Choose a Pokémon finish.")
+        if finish and spec["set"] == "PKM":
+            spec["pokemon_finish"] = finish
+        else:
+            spec.pop("pokemon_finish", None)
     if form.get("slab_only") == "on":
         spec["raw"] = False  # match.searches leaves the raw search out
     else:

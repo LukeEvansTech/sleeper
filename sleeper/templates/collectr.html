@@ -23,7 +23,7 @@
       <tbody>
       {% for p in plans %}
       <tr>
-        <td>{% if p.id %}<a href="/wants/{{ p.id }}">{{ p.name }}</a>{% elif p.lookup %}<a href="{{ p.lookup }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</td>
+        <td>{% if p.id %}<a href="/wants/{{ p.id }}">{{ p.name }}</a>{% elif p.lookup %}<a href="{{ p.lookup }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}{% if p.card and p.card.finish %} · {{ p.card.finish }}{% endif %}</td>
         <td data-label="Apply">{% if p.action %}<input type="checkbox" name="selected" value="{{ p.i }}" aria-label="{{ p.note }} · {{ p.name }}"{% if p.action == 'price' %} checked{% endif %}>{% else %}—{% endif %}</td>
         <td data-label="CSV grade">{{ p.grade or "—" }}</td>
         <td data-label="Market">{{ p.usd | money if p.usd else "—" }}</td>

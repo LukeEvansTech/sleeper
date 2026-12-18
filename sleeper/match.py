@@ -17,7 +17,7 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     tcgplayer TCGplayer product id: its listings are read as raw copies, against the raw ceiling
     cards     free-text card numbers ("011, 012 (1★, 2★)") used to find Union Arena refs
     pop       {"term": ..., "row": regex} picks this card's PSA pop rows
-    lang      "japanese" or "chinese": a print in that language, so titles and sellers naming it
+    lang      "japanese", "chinese" or "indonesian": titles and sellers naming that language
               count, and titles naming another language (English included) don't
     raw_caution  a warning shown on every raw listing of the want (e.g. fakes of it are sold)
     resume    a date ("2027-01-11"): the want is paused, and a sweep on or after it switches it on
@@ -47,10 +47,15 @@ JP_CODES = r"\buapr\b|\bua\d\d(?:bt|st)?\b|\bex\d\dbt\b"
 LANGS = {
     "english": re.compile(r"english|\beng?\b|\b[u]ex?\d\d(?:bt|st)\b|\b[u]epr\b", re.I),
     "japanese": re.compile(r"japan(?:ese)?|\bjpn?\b|" + JP_CODES, re.I),
+    "indonesian": re.compile(r"\bindonesian\b", re.I),
     "chinese": re.compile(r"chinese|simplified|\bcn\b|\bcsv?\d|\bcsv \d", re.I),
 }
 # Where sellers of each language's cards are, as match.FOREIGN_SELLER names them.
-LANG_PLACES = {"japanese": ("Japan",), "chinese": ("China", "Hong Kong", "Taiwan")}
+LANG_PLACES = {
+    "japanese": ("Japan",),
+    "chinese": ("China", "Hong Kong", "Taiwan"),
+    "indonesian": ("Indonesia",),
+}
 # Graders other than PSA. ACE, TAG and ARS are also words, so they count only before a grade
 # ("TAG 9", "TAG GEM MINT 10"), never before a card number ("Ace 10-131S").
 # A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?".
@@ -302,7 +307,14 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     if w.get("set") in SET_HINT and not SET_HINT[w["set"]].search(t):
         if not (w.get("lang") == "japanese" and JP_UA_HINT.search(t)):
             return "set"
-    if w.get("set") in UA_SETS and w.get("cards"):
+    catalogue_ua = str(w.get("catalogue", "")).startswith("ua|")
+    if w.get("cards") and (w.get("set") in UA_SETS or catalogue_ua):
+        if catalogue_ua:
+            # The same collector number can occur in another franchise or parallel.
+            selected = w["cards"].split("/", 1)[-1].split(" ")[0].lower()
+            printed = re.findall(r"\b[a-z]{2,6}-\d+-(?:\d{3}|ap\d{2})(?:_p\d+)?\b", t)
+            if printed and selected not in printed and selected.split("_")[0] not in printed:
+                return "number"
         # A title naming a card number the want doesn't list is another card (083, not 081/082).
         seen = {n.upper() for n in TITLE_NO.findall(title)}
         listed = card_numbers(w["cards"])
@@ -317,7 +329,7 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
                 return "stars"
     t_foreign, text_foreign = t, text
     lang = w.get("lang")
-    if lang in LANG_PLACES:  # a Japanese or Chinese print: its own language is not foreign
+    if lang in LANG_PLACES:  # its own language is allowed
         if any(rx.search(t) for name, rx in LANGS.items() if name != lang):
             return "language"  # names another language: another print
         t_foreign = LANGS[lang].sub(" ", t)

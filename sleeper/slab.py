@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 GRADERS = {"PSA", "CGC", "BGS", "SGC", "TAG", "ACE", "ARS", "OTHER", "NONE"}
 # Only these count: asked for "any other language", the model called English MTG labels OTHER
 # (17 Final Fantasy slabs dropped on 2026-11-13). A label naming none of them is inconclusive.
-LANGS = {"JAPANESE", "CHINESE", "KOREAN"}
+LANGS = {"JAPANESE", "CHINESE", "KOREAN", "INDONESIAN"}
 NO_SLAB = "no slab in the photo"
 NOT_FOIL = "slab does not say foil"
 PROMPT_V = 2  # 2: sure may be true for NONE when the photo shows a bare card
@@ -32,15 +32,15 @@ the slab (the plastic case) and answer in JSON only:
 
 {"grader": "PSA" | "CGC" | "BGS" | "SGC" | "TAG" | "ACE" | "ARS" | "OTHER" | "NONE",
  "grade": "the numeric grade on the label, e.g. 10 or 9.5, or empty",
- "lang": "JAPANESE" | "CHINESE" | "KOREAN" | "",
+ "lang": "JAPANESE" | "CHINESE" | "KOREAN" | "INDONESIAN" | "",
  "foil": true | false | null,
  "sure": true | false}
 
 PSA labels have a red border and the PSA logo; CGC labels say CGC / CERTIFIED GUARANTY COMPANY;
 BGS / Beckett labels are silver or gold with subgrades. NONE: no slab or no label in the photo.
 lang is the card's language as the label names it: JP or JAPANESE is JAPANESE; CHINESE, S-CHINESE,
-SIMPLIFIED CHINESE, T-CHINESE or CN is CHINESE; KOREAN or KR is KOREAN; "" for anything else,
-including a label that names no language.
+SIMPLIFIED CHINESE, T-CHINESE or CN is CHINESE; KOREAN or KR is KOREAN.
+Use INDONESIAN for an Indonesian label and "" for anything else, including an unstated language.
 foil is read off the label's description of the card: true when it has the word FOIL (FOIL, RAINBOW
 FOIL, SURGE FOIL), false when the description is clearly legible and has no such word, null when
 it cannot be read.
@@ -54,11 +54,11 @@ Union Arena cards: a code starting UA (e.g. UA37BT/FMA-1-077) is the Japanese pr
 starting UE09BT, UE15BT or another English set code is the English print.
 Answer in JSON only:
 
-{"lang": "ENGLISH" | "JAPANESE" | "CHINESE" | "KOREAN" | "OTHER" | "NONE", "sure": true | false}
+{"lang": "ENGLISH" | "JAPANESE" | "CHINESE" | "KOREAN" | "INDONESIAN" | "OTHER" | "NONE", "sure": true | false}
 
 NONE: no card text can be read in the photo. sure is true only when the printed text is clearly
 legible."""
-CARD_LANGS = {"ENGLISH", "JAPANESE", "CHINESE", "KOREAN", "OTHER", "NONE"}
+CARD_LANGS = {"ENGLISH", "JAPANESE", "CHINESE", "KOREAN", "INDONESIAN", "OTHER", "NONE"}
 
 
 def _ask(llm: LLM, db: DB, photo: Path, prompt: str, ok) -> dict | None:

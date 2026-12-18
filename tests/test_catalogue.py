@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fieldkit import images, net
 from PIL import Image
-from sleeper import catalogue, collectr, config, match
+from sleeper import catalogue, collectr, config, match, slab
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -177,7 +177,9 @@ def test_import_new_then_replay_is_safe(env):
 
 def test_market_only_preserves_purchase_and_rechecks_preview(env):
     db, client, _ = env
-    wid = db.save_want({"set": "PKM", "who": "Fish 203/193 · Set One"})
+    wid = db.save_want(
+        {"set": "PKM", "who": "Fish 203/193 · Set One", "pokemon_finish": "Holofoil"}
+    )
     db.mark_owned(wid, "PSA 10")
     db.run("UPDATE owned SET paid_currency='GBP',paid_minor=5000")
     page = preview(client, sample())
@@ -193,7 +195,7 @@ def test_market_only_preserves_purchase_and_rechecks_preview(env):
 
 def test_old_export_cannot_reclaim_anothers_card_or_replace_a_second_copy(env):
     db, client, _ = env
-    db.save_want({"set": "PKM", "who": "Fish 203/193 · Set One"})
+    db.save_want({"set": "PKM", "who": "Fish 203/193 · Set One", "pokemon_finish": "Holofoil"})
     db.run(
         "INSERT INTO grading_cards(owner,line,name,number) VALUES ('other','Fish','Fish Rare','203')"
     )
@@ -270,10 +272,10 @@ def test_no_partial_apply_or_forged_selection(env):
 
 def test_existing_want_requires_confirmation_and_import_expires(env):
     db, client, calls = env
-    db.save_want({"set": "PKM", "who": "Fish 203/193 · Set One"})
+    db.save_want({"set": "PKM", "who": "Fish 203/193 · Set One", "pokemon_finish": "Holofoil"})
     db.run("UPDATE wants SET updated='2024-01-01'")
     page = preview(client, sample())
-    assert "1 wanted" in page.text and 'value="0" checked' not in page.text
+    assert "1 wanted" in page.text and not re.search(r'name="selected"[^>]* checked', page.text)
     assert db.want(1)["_enabled"] and not db.owned()
     db.run("UPDATE catalogue_cache SET expires=0")
     assert confirm(client, token(page), 0).status_code == 409
@@ -294,3 +296,80 @@ def test_refusal_pauses_scryfall_without_blocking_other_sources(env, monkeypatch
     assert client.get("/catalogue?game=mtg&code=FIN").status_code == 502
     assert client.get("/catalogue?game=mtg&code=FIC").status_code == 502
     assert calls == ["refusal"] and db.get(catalogue.printings.REFUSED, 0)
+
+
+def test_pokemon_price_needs_a_confirmed_matching_finish(env):
+    db, client, _ = env
+    w = {"set": "PKM", "who": "Fish 203/193 · Set One", "q": "Fish 203 psa 10"}
+    db.save_want(w)
+    db.mark_owned(1, "PSA 10")
+    db.set_market(1, 25, "2024-12-01")
+    for variance in ("Holofoil", "Reverse Holofoil", "Normal", ""):
+        page = preview(client, sample(Variance=variance))
+        assert "1 to review" in page.text and 'name="selected"' not in page.text
+        assert confirm(client, token(page), 0).status_code == 400
+    assert 'name="pokemon_finish"' in client.get("/wants/1").text
+    response = client.post("/wants", data=w | {"_id": "1", "pokemon_finish": "Normal"})
+    assert response.status_code == 200 and db.want(1)["pokemon_finish"] == "Normal"
+    for variance in ("Reverse Holofoil", "Holofoil"):
+        page = preview(client, sample(Variance=variance))
+        assert "Sleeper has Normal" in page.text and 'name="selected"' not in page.text
+        assert confirm(client, token(page), 0).status_code == 400
+    assert db.owned()[1]["market_usd"] == 25
+    assert re.search(
+        r'name="selected"[^>]* checked', preview(client, sample(Variance="Normal")).text
+    )
+
+
+def test_import_checks_provider_finish_and_remembers_it(env):
+    db, client, _ = env
+    page = preview(client, sample(Variance="Normal"))
+    assert confirm(client, token(page), 0).status_code == 400 and not db.wants()
+    assert confirm(client, token(preview(client, sample())), 0).status_code == 200
+    assert db.want(1)["pokemon_finish"] == "Holofoil"
+    db.set_market(1, 25, "2024-12-01")
+    assert "1 to review" in preview(client, sample(Variance="Reverse Holofoil")).text
+    assert "1 newer prices" in preview(client, sample()).text
+
+
+def test_catalogue_arena_want_checks_print_outside_original_sets():
+    w = catalogue.spec(
+        {
+            "game": "ua",
+            "set_name": "BLC",
+            "name": "Ichigo Kurosaki",
+            "no": "BLC-1-041_p1",
+            "code": "UE01BT",
+            "rarity": "SR★",
+            "finish": "Parallel",
+        }
+    )
+    assert match.searches(w)
+
+    def keep(printed):
+        return match.keep(w, "psa", f"Ichigo Kurosaki {printed} PSA 10", "")
+
+    assert keep("BLC-1-041 SR★")
+    assert keep("BLC-1-041_p1 SR 1 Star")
+    for wrong in ["BLC-1-040 SR", "BLC-1-041 SR★★", "#040 SR★", "BLC-1-041_p2", "BLC-2-041 SR★"]:
+        assert not keep(wrong)
+
+
+def test_indonesian_catalogue_title_slab_and_raw_card_language(env):
+    db, client, _ = env
+    page = choose(client, "lang=id&name=Fish")
+    assert (
+        client.post("/catalogue/add", data={"action": "want", "token": token(page)}).status_code
+        == 200
+    )
+    w = db.want(1)
+    assert w["lang"] == "indonesian" and "indonesian" in w["q"]
+    title = "Fish 203 Indonesian PSA 10"
+    assert match.keep(w, "psa", title, "Located in Indonesia")
+    assert not match.keep(w | {"lang": ""}, "psa", title, "")
+    assert not match.keep(w, "psa", "Fish 203 English PSA 10", "")
+    label = slab.parse({"lang": "INDONESIAN", "grader": "PSA", "grade": "10", "sure": True})
+    assert slab.wrong(label, w) == "" and slab.wrong(label) == "slab says Indonesian"
+    assert slab.wrong(label | {"lang": "JAPANESE"}, w) == "slab says Japanese"
+    raw = {"card_lang": "INDONESIAN", "sure": True}
+    assert slab.card_wrong(raw, w["lang"]) == "" and slab.card_wrong(raw) == "card is Indonesian"

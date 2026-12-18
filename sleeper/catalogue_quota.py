@@ -1,4 +1,4 @@
-"""Persistent token buckets for Sleeper's two metered catalogue APIs."""
+"""Persistent token buckets for metered catalogue and report requests."""
 
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ class Plan:
 # Reserve room for the burst when choosing the refill rate, including a 31-day month.
 PLANS = {
     "justtcg": Plan("JustTCG", 8, 45 * 60, "10/minute · 100/day · 1,000/month"),
+    "pokeinvest": Plan("PokeInvest", 4, 45 * 60, "50/day without a key"),
+    "regional": Plan("eBay comparison", 2, 4 * 3600, "Two Browse calls per comparison"),
     "pokewallet": Plan("PokeWallet", 16, 88, "100/hour · 1,000/day"),
 }
 HOUR = 3600
@@ -123,7 +125,7 @@ def _remaining(service: str, response: net.Response) -> dict[str, int]:
             if value.isdecimal() and len(value) <= 10:
                 # The first response of an hour can still report the full allowance.
                 left[period] = max(0, int(value) - 1)
-    else:
+    elif service == "justtcg":
         try:
             meta = response.json().get("_metadata") or {}
         except (ValueError, AttributeError):

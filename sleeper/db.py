@@ -9,6 +9,8 @@ from pathlib import Path
 from fieldkit import db as fkdb
 from fieldkit import llm_cache, runs
 
+REPORT_RUNS = runs.Ledger(prefix="report_")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS catalogue_cache (
     key TEXT PRIMARY KEY,
@@ -27,6 +29,36 @@ CREATE TABLE IF NOT EXISTS owned (
     want_id INTEGER PRIMARY KEY,
     grade TEXT NOT NULL,
     owned_on TEXT NOT NULL DEFAULT (date('now'))
+);
+-- Market reports never write into the sale ledger used for deals or purchases.
+CREATE TABLE IF NOT EXISTS report_data (
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    checked INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (want_id, source)
+);
+CREATE TABLE IF NOT EXISTS report_pop (
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL,
+    source TEXT NOT NULL,
+    star TEXT NOT NULL,
+    day TEXT NOT NULL,
+    gems INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    PRIMARY KEY (want_id, identity, source, star, day)
+);
+CREATE TABLE IF NOT EXISTS report_sales (
+    item_id TEXT PRIMARY KEY,
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL,
+    source TEXT NOT NULL,
+    star TEXT NOT NULL,
+    usd REAL NOT NULL,
+    date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    product TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS listings (
     item_id TEXT NOT NULL,
@@ -220,7 +252,9 @@ def migrate(c: sqlite3.Connection) -> None:
 
 class DB(fkdb.DB):
     def __init__(self, path: Path):
-        super().__init__(path, SCHEMA + llm_cache.SCHEMA + runs.SCHEMA, migrate)
+        super().__init__(
+            path, SCHEMA + llm_cache.SCHEMA + runs.SCHEMA + REPORT_RUNS.schema, migrate
+        )
 
     def defaults(self) -> dict:
         return {**DEFAULTS, **self.get("defaults", {})}

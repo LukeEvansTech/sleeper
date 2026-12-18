@@ -119,13 +119,54 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   can also be posted to `POST /api/sold`.
 - **At once**: a PSA 10 under $50 with delivery to buy now, and a new PSA 10 of a card until five of
   them have turned up (listed or sold), each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
-  five times an hour for these (of Pokémon only those under $50; one of a scarce card waits for a sweep). A
+  up to five times an hour for these (of Pokémon only those under $50; one of a scarce card waits for a sweep). A
   new want sends no scarce-card alert for a day: the sweep is finding what was there already.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A
   listing whose photo does not match the official art is held back. A listing is marked alerted
   only after the send succeeds.
+
+## Market reports
+
+Open `/reports` and choose Owned or Active wants. The report compares median sale prices over
+7, 30 and 90 days with the preceding periods of the same length. A change needs at least two
+sales in each period. The sale count and time since the last sale show how much evidence there is.
+A difference of more than 20% from a linked guide price prompts a price check.
+
+Open a printing to see sales, PSA population changes and a grading estimate. Try a raw purchase
+price to see the break-even PSA 10 rate and estimated return after grading, postage and 16%
+selling costs. The estimate uses the observed PSA 10 rate when at least ten cards have been graded,
+falls back to the set rate when available and gives lower grades zero resale value.
+The calculator leaves purchases, deal alerts and ceilings unchanged.
+
+- [PokeInvest](https://www.pokeinvest.io/data-api) supplies Pokémon guide prices and population
+  history. Sleeper checks one card at most each hour, starting with owned cards. A known TCGplayer
+  product ID can identify the printing. Otherwise, **Matches to review** lets you check the set,
+  language and finish before linking. Requests share a 24-hour cache and a four-request allowance
+  that restores one request every 45 minutes.
+- **Review eBay sales** lets you select individual sales for a linked Pokémon printing. A review
+  expires after 30 minutes. Each eBay item number counts once across all sources and printings,
+  including links and Browse IDs. An existing Sleeper sale takes precedence even when it arrives
+  later. A listing with several units sold still counts once. You can remove an accepted sale or
+  disconnect the source. Guide prices and asking prices stay separate from the sales history.
+- Daily jobs at 20:35 UTC record local population counts, update the USD to GBP rate from the
+  ECB via [Frankfurter](https://frankfurter.dev/) and check supported Union Arena sets via
+  [TCGCSV](https://tcgcsv.com/). A raw price needs one matching card number, rarity and finish.
+  For English Magic printings you can request [Scryfall](https://scryfall.com/) prices by set
+  and collector number, with separate regular, foil and etched prices. A scheduled report source
+  that fails for three days sends one quiet alert until it recovers.
+- **Compare eBay UK and US** reads one page per country on demand. It compares domestic
+  fixed-price offers before delivery and taxes. The comparison reuses results for six hours
+  and skips currency conversion when the ECB rate is over five days old. Two comparisons are
+  available initially, then one more every four hours. No new API keys are needed.
+
+Sleeper uses the [Browse balance](https://developer.ebay.com/develop/api/buy/api_call_limits)
+and reset time reported by eBay. It estimates each remaining scheduled sweep from unique searches,
+25% for extra pages, up to 200 auction checks and 25 photo checks, with 150 calls in reserve.
+When headroom falls, regional comparisons pause and new listing checks slow from five an hour to
+two, one or none. Run now checks that another full sweep fits. The estimate cannot guarantee
+coverage if retries, extra pages or other clients use more calls than expected.
 
 ## Run it
 
@@ -149,6 +190,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `SLEEPER_PUBLIC_URL`       | none                | Base URL of the web UI; alert links are absolute when set.             |
 | `SLEEPER_ALLOWED_HOSTS`    | none                | More hostnames to serve, comma separated, beside the public URL host.  |
 | `SLEEPER_SCHEDULE`         | `0 2,8,14,20 * * *` | Cron for the in-process sweep.                                         |
+| `SLEEPER_REPORT_REFRESH`   | `1`                 | Set to `0` to disable scheduled report refreshes.                      |
 | `SLEEPER_TZ`               | `Europe/London`     | Timezone the schedule is read in.                                      |
 | `APPRISE_URLS`             | none                | Comma-separated Apprise URLs. Empty sends nothing.                     |
 | `SLEEPER_ALERT_INDIVIDUAL` | `5`                 | Deals per sweep that get their own alert; the rest share a digest.     |

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Review sales{% endblock %}
+{% block foot %}. Prices by <a href="https://www.pokeinvest.io">PokeInvest</a>.{% endblock %}
+{% block main %}
+{{ fkp.page_head("Review sales", level=1, crumbs=[("Reports","/reports"),(w.who,"/reports/" ~ w._id),("Review","")]) }}
+<p>{{ w.who }} · {{ grade }} · {{ w.pokemon_finish or "Check the finish" }} · {{ w.lang or "Check the language" }}</p>
+<p>Only select individual sales for this exact printing and grade. {{ skipped }} duplicate or unsuitable records were excluded. These sales affect reports only.</p>
+<form method="post" action="/reports/{{ w._id }}/accept">
+<input type="hidden" name="stamp" value="{{ stamp }}"><input type="hidden" name="token" value="{{ token }}">
+{% if rows %}<section class="panel pad">
+{% for r in rows %}
+  <div class="item">
+    <div><label><input type="checkbox" name="items" value="{{ r.item_id }}"> <b>{{ r.usd | bid }} · {{ r.date }}</b> · {{ r.title }}</label>
+    <small><a href="https://www.ebay.com/itm/{{ r.item_id }}">View eBay item {{ r.item_id }}</a></small></div>
+  </div>
+{% endfor %}
+</section>
+{% else %}<p>No new eligible sales were found.</p>{% endif %}
+<div class="row">{% if rows %}{{ fkp.button("Add selected sales", kind="primary") }}{% endif %}
+<a class="btn" href="/reports/{{ w._id }}">Back to report</a></div>
+</form>
+<p><a href="https://www.pokeinvest.io">Prices by PokeInvest</a> · This review expires in 30 minutes.</p>
+{% endblock %}

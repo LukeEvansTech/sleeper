@@ -21,6 +21,7 @@ from .config import Settings
 from .db import DB
 from .ebay import Browser
 from .ebay_api import BrowseAPI
+from .quota import PHOTO_CALLS
 
 
 class Source(Protocol):
@@ -36,7 +37,6 @@ class Source(Protocol):
 
 
 log = logging.getLogger(__name__)
-ITEM_PAGES_PER_RUN = 25
 
 
 def collect(
@@ -247,7 +247,7 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
         run_id,
         json.dumps([r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x]),
     )
-    pages = ITEM_PAGES_PER_RUN
+    pages = PHOTO_CALLS
     everyone = {x["_id"]: x for x in db.wants(enabled_only=True)}  # siblings outside this sweep too
     todo: dict[int, dict] = {}
     for wid in {r["want_id"] for r in rows}:
@@ -833,20 +833,12 @@ def import_sold(db: DB, sold: dict) -> int:
         if w.get("family") and w.get("match"):
             ids.setdefault((w.get("set"), w["match"]), match.comp_id(w))
     rows = []
-    for item_id, x in sold.items():
+    for raw_id, x in sold.items():
+        item_id = match.ebay_id(raw_id)
         want_id = ids.get((x.get("set"), x.get("who")))
-        if want_id and x.get("usd"):
-            rows.append(
-                (
-                    item_id,
-                    want_id,
-                    x["kind"],
-                    x["star"],
-                    float(x["usd"]),
-                    x["date"],
-                    x["title"][:200],
-                )
-            )
+        if item_id and want_id and x.get("usd"):
+            sale = (x["kind"], x["star"], float(x["usd"]), x["date"], x["title"][:200])
+            rows.append((item_id, want_id, *sale))
     with db.tx() as c:
         before = c.total_changes
         c.executemany(

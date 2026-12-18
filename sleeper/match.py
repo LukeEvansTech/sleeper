@@ -408,3 +408,23 @@ def left_of(text: str) -> tuple[str, dt.timedelta | None]:
         return "", None
     n = {u: int(v) for v, u in re.findall(r"(\d+)([dhm])", m.group(1))}
     return m.group(0), dt.timedelta(days=n.get("d", 0), hours=n.get("h", 0), minutes=n.get("m", 0))
+
+
+def ebay_id(raw: object) -> str:
+    """One listing key across legacy IDs, Browse IDs and marketplace links."""
+    token = str(raw).strip()
+    if re.fullmatch(r"[0-9]{1,16}", token):
+        return token
+    browse = re.fullmatch(r"v1\|([0-9]{9,16})\|[0-9]+", token)
+    if browse:
+        return browse[1]
+    try:
+        parts = urllib.parse.urlsplit(token)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("https", "http") or not re.fullmatch(
+        r"(?:(?:www|m)\.)?ebay\.(?:com|co\.uk|ca|com\.au|de|fr|it|es)", parts.netloc.lower()
+    ):
+        return ""
+    item = re.fullmatch(r"/itm/(?:[^/]+/)?([0-9]{9,16})/?", parts.path)
+    return item[1] if item else ""

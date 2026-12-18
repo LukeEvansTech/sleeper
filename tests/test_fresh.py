@@ -269,7 +269,8 @@ def test_a_look_refused_by_a_running_sweep_tries_the_slab_again(env):
 
 
 def test_a_look_is_skipped_when_the_calls_left_are_for_the_next_sweep(env, monkeypatch):
-    monkeypatch.setattr(fresh.quota, "short", lambda *_a: "Not started")
+    assert len(fresh.QUERIES) == fresh.quota.PAGES
+    monkeypatch.setattr(fresh.quota, "optional", lambda *_a: False)
     assert not look(env, slab("2", "Aerith Ancient PSA 10", 20))[0]
 
 
@@ -277,7 +278,7 @@ def test_the_newest_search_asks_for_one_page_newest_first():
     asked = []
 
     class Api(BrowseAPI):
-        def _get(self, path, params, zip_code=""):
+        def _get(self, path, params, zip_code="", *, market="US"):
             asked.append(params)
             return {"itemSummaries": [{}], "total": 9000}
 

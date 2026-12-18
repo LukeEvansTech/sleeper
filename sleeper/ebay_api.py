@@ -210,7 +210,9 @@ class BrowseAPI:
             self._expires = time.time() + int(got.get("expires_in", 7200)) - 120
         return self._token
 
-    def _get(self, path: str, params: dict[str, str], zip_code: str = "") -> dict | None:
+    def _get(
+        self, path: str, params: dict[str, str], zip_code: str = "", *, market: str = "US"
+    ) -> dict | None:
         """GET with retries; None when every try failed."""
         if self.spent:
             return None
@@ -219,7 +221,7 @@ class BrowseAPI:
             try:
                 headers = {
                     "Authorization": f"Bearer {self._auth()}",
-                    "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+                    "X-EBAY-C-MARKETPLACE-ID": f"EBAY_{market}",
                     "Accept": "application/json",
                 }
                 if zip_code:
@@ -317,6 +319,24 @@ class BrowseAPI:
         else:  # page limit hit with results left: incomplete, so leave tracked listings alone
             return None
         return out[:MAX_ROWS]
+
+    def regional(self, query: str, country: str) -> list[dict]:
+        """One domestic fixed-price results page, isolated from the live sweep."""
+        if country not in ("US", "GB") or not query or len(query) > Q_MAX:
+            raise ValueError("Invalid regional search")
+        data = self._get(
+            "/buy/browse/v1/item_summary/search",
+            {
+                "q": query,
+                "limit": "50",
+                "sort": "price",
+                "filter": f"itemLocationCountry:{country},deliveryCountry:{country},buyingOptions:{{FIXED_PRICE}}",
+            },
+            market=country,
+        )
+        if data is None:
+            raise ValueError("Regional search failed")
+        return data.get("itemSummaries") or []
 
     def item_photos(self, item_id: str) -> list[str]:
         """Full-size photo URLs for a listing, gallery order."""

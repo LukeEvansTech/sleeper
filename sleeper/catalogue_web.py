@@ -7,17 +7,16 @@ import secrets
 import sqlite3
 from collections import Counter
 from collections.abc import Callable
-from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import RedirectResponse
-from fieldkit import net
+from fastapi.responses import RedirectResponse, Response
 
-from . import catalogue, collectr, grading, owned
+from . import catalogue, collectr, grading, owned, pokemon_sources
+from .config import Settings
 from .db import DB
 
-SOURCE_ERRORS = (net.RequestError, OSError, KeyError, TypeError, ValueError, AttributeError)
+SOURCE_ERRORS = pokemon_sources.ERRORS
 STALE = "The collection changed or this preview expired. Start again to see the current records."
 PREVIEW = 1800
 
@@ -31,7 +30,21 @@ def valid(c: sqlite3.Connection, key: str) -> bool:
     )
 
 
-def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
+def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None:
+    wallet_key = settings.pokewallet_key
+    sources = [("auto", "Automatic"), ("tcgdex", "TCGdex")]
+    if wallet_key:
+        sources.append(("wallet", "PokeWallet"))
+    sources.append(("data", "Pokémon TCG Data"))
+
+    def reference(row: dict) -> str:
+        art = (
+            pokemon_sources.artwork(db, wallet_key, row["image_id"])
+            if row.get("image_id")
+            else None
+        )
+        return catalogue.reference(row, settings.refs_dir, art)
+
     def problem(request: Request, message: str, status: int = 400):
         resp = page(request, "catalogue_error.html", message=message)
         resp.status_code = status
@@ -45,13 +58,27 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
         code: str = "",
         no: str = "",
         lang: str = "en",
+        source: str = "auto",
         start: int = 0,
     ):
         name, code, no = name.strip(), code.strip(), no.strip()
         if start < 0 or start > 10000:
             return problem(request, "Check the page number.")
+        if source not in dict(sources):
+            return problem(request, "This source is unavailable. Choose another catalogue.")
+        if game == "pokemon" and any((name, code, no)):
+            if source == "data" and (lang != "en" or not code):
+                return problem(request, "Pokémon TCG Data needs an exact English set name or code.")
+            if source == "wallet" and (
+                lang not in pokemon_sources.WALLET_LANGS or not (name or no)
+            ):
+                return problem(
+                    request, "PokeWallet needs a name or number and English or Japanese."
+                )
         try:
-            result = catalogue.search(db, game, name, code, no, lang, start)
+            result, limited = pokemon_sources.search(
+                db, wallet_key, source, game, name, code, no, lang, start
+            )
         except SOURCE_ERRORS:
             return problem(
                 request,
@@ -66,6 +93,10 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             request,
             "catalogue.html",
             games=catalogue.GAMES,
+            source=source,
+            sources=sources,
+            limited=limited,
+            wallet=bool(wallet_key),
             langs=list(catalogue.LANGS.items()),
             game=game,
             term=name,
@@ -80,8 +111,21 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             query=urlencode({k: v for k, v in request.query_params.items() if k != "start"}),
         )
 
+    @app.get("/catalogue/art/{token}/{index}")
+    def art_preview(token: str, index: int):
+        rows = catalogue.recall(db, "search:" + token)
+        if not rows or not 0 <= index < len(rows) or not rows[index].get("image_id"):
+            return Response(status_code=404)
+        try:
+            jpeg = pokemon_sources.artwork(db, wallet_key, rows[index]["image_id"])
+        except SOURCE_ERRORS:
+            return Response(status_code=502)
+        return Response(
+            jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=1800"}
+        )
+
     @app.get("/catalogue/print/{token}/{index}")
-    def detail(request: Request, token: str, index: int):
+    def detail(request: Request, token: str, index: int, compare: bool = False):
         rows = catalogue.recall(db, "search:" + token)
         if not rows or not 0 <= index < len(rows):
             return problem(request, STALE, 409)
@@ -94,6 +138,13 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             c.execute("BEGIN")
             wants, version = collectr.snapshot(c)
         hits = catalogue.matching(wants, row)
+        can_compare = bool(settings.justtcg_key and fields.get("tcgplayer"))
+        quotes = None
+        if can_compare and compare:
+            try:
+                quotes = catalogue.just_quotes(db, settings.justtcg_key, fields["tcgplayer"])
+            except SOURCE_ERRORS:
+                pass
         key = secrets.token_hex(16)
         if not hits:
             catalogue.remember(db, "print:" + key, [row, version], PREVIEW)
@@ -102,7 +153,11 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             "catalogue_print.html",
             row=row,
             fields=fields,
+            art=f"/catalogue/art/{token}/{index}" if row.get("image_id") else row["art"],
             hits=hits,
+            can_compare=can_compare,
+            compare=compare,
+            just_quotes=quotes,
             token=key,
             grades=owned.OWN["grades"],
         )
@@ -120,7 +175,7 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
         row, version = cached
         fields = catalogue.spec(row)
         try:
-            ref = catalogue.reference(row, folder)
+            ref = reference(row)
         except SOURCE_ERRORS:
             return problem(
                 request, "The artwork could not be saved. Nothing was added. Try again later.", 502
@@ -189,16 +244,17 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             if item["action"] != "new":
                 continue
             try:
-                row = collectr.resolve(db, item)
+                row = collectr.resolve(db, item, wallet_key)
                 if not row:
                     raise ValueError("Ambiguous printing")
                 fields = catalogue.spec(row)
                 if row["game"] == "pokemon":
                     fields["who"] = item["card"]["who"]
-                art = catalogue.reference(row, folder)
+                art = reference(row)
                 if art:
                     fields["refs"] = [art]
                 item["spec"] = fields
+                item["printing"] = row
             except SOURCE_ERRORS:
                 return problem(
                     request,
@@ -209,17 +265,16 @@ def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
             wants, current = collectr.snapshot(c)
             if current != version or not valid(c, key):
                 return problem(request, STALE, 409)
-            seen = set()
+            seen: list[dict] = []
             for item in chosen:
                 if item["action"] == "new":
-                    ident = item["spec"]["catalogue"]
-                    if ident in seen or any(w.get("catalogue") == ident for w in wants):
+                    if catalogue.matching(wants + seen, item["printing"]):
                         return problem(
                             request,
                             "A printing is already in Sleeper or selected twice. Nothing was applied.",
                             409,
                         )
-                    seen.add(ident)
+                    seen.append(item["spec"])
             collectr.apply(c, chosen)
             c.execute("DELETE FROM catalogue_cache WHERE key=?", (key,))
         return page(request, "collectr.html", done=Counter(p["action"] for p in chosen))

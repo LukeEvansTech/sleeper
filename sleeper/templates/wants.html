@@ -4,7 +4,7 @@
 {% set cards = request.query_params.get("view") != "table" %}
 {% block title %}Wants{% endblock %}
 {% block main %}
-{% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
+{% call fkp.page_head("Wants", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {% set q = request.query_params %}
 {% set held = q.get("held", "") %}
 <form class="panel filters" method="get" action="/wants" aria-label="Filter wants">

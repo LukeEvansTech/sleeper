@@ -22,6 +22,17 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   delivery). The Wants page shows each want as a card with its official art; on the page for one want you
   can untick arts you don't want, and listings whose photo matches only those stop counting as
   deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wants page.
+- **Catalogue** (`/catalogue` on the web) searches TCGdex for Pokémon, Scryfall for Magic
+  and the North American Union Arena list. Search by name or set and collector number. Open a
+  printing to check the art, finish and available marketplace IDs. Add it to Wants for PSA 10
+  searches or to Owned or Grading with searches paused. An existing printing links to its record.
+  Source replies are cached for a day. Selected art stays in the reference folder. No catalogue
+  download or scheduled sync is needed.
+- **Import Collectr CSV** (`/collectr` from Owned) previews a dated USD export for graded Pokémon
+  and Magic cards. Only newer prices on matching holdings start checked. Select individual new
+  cards or existing wants to add to Owned. Watchlist entries are skipped. Check conflicting grades,
+  quantities, duplicate rows, other owners and unsupported editions manually. Confirm within 30
+  minutes. A changed collection or a failed printing lookup cancels the whole selection.
 - **Sub-sets.** The Wants page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
   ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a

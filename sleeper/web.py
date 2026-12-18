@@ -25,6 +25,7 @@ from fieldkit import scheduler
 from . import (
     api,
     cards,
+    catalogue_web,
     checklists,
     export,
     find,
@@ -701,6 +702,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     grading_web.add_routes(app, db, s.refs_dir, page)
+    catalogue_web.add_routes(app, db, s.refs_dir, page)
     wantform.add_routes(app, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)

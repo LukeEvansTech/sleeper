@@ -10,6 +10,11 @@ from fieldkit import db as fkdb
 from fieldkit import llm_cache, runs
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS catalogue_cache (
+    key TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    expires INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS wants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     spec TEXT NOT NULL,

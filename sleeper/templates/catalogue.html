@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Catalogue{% endblock %}
+{% block main %}
+{% call fkp.page_head("Catalogue", level=1, wrap=true) %}
+<a class="btn" href="/collectr">Import Collectr CSV</a>
+{% endcall %}
+<form class="panel filters" action="/catalogue" method="get" role="search">
+  {{ fkp.select("game", "Game", games, game) }}
+  {{ fkp.text("name", "Card name", term, grow=true, maxlength=100, placeholder="Magikarp") }}
+  {{ fkp.text("code", "Set or code", code, maxlength=100, placeholder="Paldea Evolved") }}
+  {{ fkp.text("no", "Card number", no, maxlength=100, placeholder="203/193") }}
+  {{ fkp.select("lang", "Pokémon language", langs, lang) }}
+  {{ fkp.buttons("/catalogue", "Search") }}
+</form>
+{% if rows %}
+<section class="panel">
+{{ fkp.panel_head("Printings", rows|length, "result", lead="Choose a printing to check its artwork and see whether you already have it.") }}
+{% for row in rows %}
+<a class="item pad" href="/catalogue/print/{{ token }}/{{ loop.index0 }}">
+  {% if row.art %}<img class="thumb" loading="lazy" src="{{ row.art }}" referrerpolicy="no-referrer" alt="">{% endif %}
+  <div><b>{{ row.name }}</b><small>{{ row.set_name }} · {{ row.code }} #{{ row.no }}{% if row.finish %} · {{ row.finish }}{% endif %}</small></div>
+</a>
+{% endfor %}
+</section>
+<div class="row">
+{% if start %}<a class="btn" href="?{{ query }}&amp;start={{ [start - limit, 0] | max }}">Previous</a>{% endif %}
+{% if more %}<a class="btn" href="?{{ query }}&amp;start={{ start + limit }}">Next</a>{% endif %}
+</div>
+{% elif term or code or no %}
+<div class="panel">{{ fkp.empty("No matching printings", "Try the card name alone or use the set code and number.", "Add by hand", "/wants/new") }}</div>
+{% else %}
+<p class="muted">Enter a name, set or number to search TCGdex, Scryfall or the North American Union Arena card list. Results are cached for a day.</p>
+{% endif %}
+{% endblock %}

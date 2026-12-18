@@ -177,6 +177,42 @@ def test_movement_pop_and_grading(env):
     assert c.get("/reports/9223372036854775808").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("grade", "spec", "star", "family"),
+    [
+        ("Raw", SPEC, "-", 1),
+        (
+            "Raw x2",
+            {"who": "Rei", "set": "EVA", "family": 88, "cards": "UE15BT/EVA-1-005_p1 SR★★"},
+            "2",
+            88,
+        ),
+    ],
+)
+def test_raw_reports_use_only_matching_ungraded_sales(env, grade, spec, star, family):
+    db, _, client, s = env
+    db.save_want(spec, 1)
+    with db.tx() as c:
+        DB.own(c, 1, grade)
+    for item, age, price in [(1, 1, 30), (2, 2, 50), (3, 8, 15), (4, 9, 25)]:
+        ledger_sale(db, item, price, age, kind="raw", star=star, wid=family)
+    ledger_sale(db, 5, 999, kind="raw", star="1", wid=family)
+    ledger_sale(db, 6, 200, star=star, wid=family)
+    w = db.want(1)
+    assert w
+    holding = market.overview(db, NOW, owned=True)[0]
+    detail = reports.detail(
+        db, replace(s, ebay_client_id="example", ebay_client_secret="example"), w, ""
+    )
+    for stats in (holding["stats"], detail["stats"]):
+        assert stats["count"] == 4 and stats["median"] == 27.5 and stats["age"] == 1
+        assert stats["windows"][7]["change"] == 1
+    assert detail["price"] == 27.5 and detail["expected"] == 200
+    assert not detail["can_sales"] and not detail["can_compare"]
+    assert "+100.0%" in client.get("/reports").text
+    assert "+100.0%" in client.get("/reports/1").text
+
+
 def test_ebay_identity_and_conflicts(env):
     db, w, _, _ = env
     for token in (

@@ -114,18 +114,24 @@ def detail(db: DB, s: Settings, w: dict, raw_input: str) -> dict:
     now = sources.today()
     by = market.ledger(db)
     grade, star = market.target(w)
-    key = market.bucket(grade, star)
+    selected = market.report_key(grade, star)
+    supported_psa = selected[0] == "psa" and selected[1] != "unsupported"
     data = market.evidence(db, w)
     pi = data.get(PI, {})
-    summary_stats = market.stats(market.sales(by, w, "psa", key), now)
     raw = market.stats(market.sales(by, w, "raw", star), now)
     ten = market.stats(market.sales(by, w, "psa", star), now)
+    if selected == ("raw", star):
+        summary_stats = raw
+    elif selected == ("psa", star):
+        summary_stats = ten
+    else:
+        summary_stats = market.stats(market.sales(by, w, *selected), now)
     extras = []
     for entry, rows in sorted(by.items()):
         if len(entry) != 3 or entry[0] != match.comp_id(w):
             continue
         _, kind, b = entry
-        if (kind, b) in (("psa", key), ("raw", star)):
+        if (kind, b) in (selected, ("raw", star)):
             continue
         extras.append(
             {
@@ -186,13 +192,13 @@ def detail(db: DB, s: Settings, w: dict, raw_input: str) -> dict:
         "regions": regional,
         "delta": delta,
         "fx": rate,
-        "can_compare": s.ebay_api and bool(match.searches(w)) and key != "unsupported",
+        "can_compare": s.ebay_api and bool(match.searches(w)) and supported_psa,
         "arena": data.get(sources.UA),
         "magic": data.get("Scryfall"),
         "can_magic": bool(printings.own(w) and not pricecharting.lang_of(w) and not w.get("cards")),
         "stamp": identity(w),
         "pi_quota": catalogue_quota.status(db, "pokeinvest"),
-        "can_sales": key != "unsupported" and star == "-",
+        "can_sales": supported_psa and star == "-",
         "now": int(time.time()),
     }
 

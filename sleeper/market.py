@@ -118,6 +118,13 @@ def bucket(grade: str, star: str) -> str:
     return "g" + grade[4:] + ("s" + star if star != "-" else "")
 
 
+def report_key(grade: str, star: str) -> tuple[str, str]:
+    """Raw holdings use the printing's ungraded sales. Other graders stay separate from PSA."""
+    if grade.casefold() == "raw":
+        return "raw", star
+    return "psa", bucket(grade, star)
+
+
 def ledger(db: DB) -> dict:
     """Give the original ledger global precedence, even if its sale arrived second."""
     by: dict = defaultdict(list)
@@ -190,7 +197,7 @@ def overview(db: DB, today: dt.date, owned: bool) -> list[dict]:
             continue
         w["_owned"] = holding
         grade, star = target(w)
-        summary = stats(sales(by, w, "psa", bucket(grade, star)), today)
+        summary = stats(sales(by, w, *report_key(grade, star)), today)
         ref = reports.get(w["_id"])
         pi = json.loads(ref["body"]) if ref and ref["identity"] == identity(w) else {}
         guide = pi.get("grades", {}).get(grade)

@@ -39,6 +39,14 @@ class Settings:
     sold_prices: bool = field(
         default_factory=lambda: os.environ.get("SLEEPER_SOLD_PRICES", "1") != "0"
     )
+    pokewallet_key: str = field(
+        default_factory=lambda: os.environ.get("SLEEPER_POKEWALLET_API_KEY", "").strip(),
+        repr=False,
+    )
+    justtcg_key: str = field(
+        default_factory=lambda: os.environ.get("SLEEPER_JUSTTCG_API_KEY", "").strip(),
+        repr=False,
+    )
     # Browse API keyset (production, client credentials). When both are set the sweep searches
     # through the API instead of headless Chromium.
     ebay_client_id: str = field(default_factory=lambda: os.environ.get("EBAY_CLIENT_ID", ""))

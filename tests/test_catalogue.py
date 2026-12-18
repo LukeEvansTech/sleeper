@@ -16,6 +16,8 @@ from sleeper.web import create_app
 
 @pytest.fixture(name="env")
 def fixture_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("SLEEPER_POKEWALLET_API_KEY", raising=False)
+    monkeypatch.delenv("SLEEPER_JUSTTCG_API_KEY", raising=False)
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     settings = config.load()
     db = DB(settings.common.db_path)
@@ -373,3 +375,223 @@ def test_indonesian_catalogue_title_slab_and_raw_card_language(env):
     assert slab.wrong(label | {"lang": "JAPANESE"}, w) == "slab says Japanese"
     raw = {"card_lang": "INDONESIAN", "sure": True}
     assert slab.card_wrong(raw, w["lang"]) == "" and slab.card_wrong(raw) == "card is Indonesian"
+
+
+@pytest.fixture(name="extra")
+def fixture_extra(env, monkeypatch):
+    db, _, _ = env
+    monkeypatch.setenv("SLEEPER_POKEWALLET_API_KEY", "test-credential")
+    settings = config.load()
+    assert "test-credential" not in repr(settings)
+    card = {
+        "id": "pk_" + 96 * "a",
+        "card_info": {
+            "clean_name": "Fish",
+            "product_type": "card",
+            "card_number": "203/193",
+            "set_name": "SV02: Set One",
+            "set_id": "51",
+            "set_code": "PAL",
+            "variants": ["Holofoil"],
+        },
+        "images": {"languages": ["en"]},
+        "tcgplayer": {
+            "url": "https://www.tcgplayer.com/product/12",
+            "prices": [{"sub_type_name": "Holofoil", "market_price": 2.15}],
+        },
+    }
+    payload = {"results": [card], "pagination": {"total_pages": 1}}
+    sets = [{"set_id": "51", "language": "eng"}, {"set_id": "52", "language": "jap"}]
+    original = net.request
+    calls = []
+
+    def request(method, url, **kwargs):
+        assert "test-credential" not in url
+        if not url.startswith("https://api.pokewallet.io/"):
+            assert "X-API-Key" not in kwargs["headers"]
+            if "sets/en.json" in url:
+                data = [{"name": "Set One", "id": "sv2", "ptcgoCode": "PAL", "printedTotal": 193}]
+            elif "cards/en/sv2.json" in url:
+                data = [
+                    {
+                        "name": "Fish",
+                        "number": "203",
+                        "images": {"large": "https://images.pokemontcg.io/sv2/203_hires.png"},
+                    }
+                ]
+            else:
+                return original(method, url, **kwargs)
+        else:
+            calls.append(url)
+            assert kwargs["headers"]["X-API-Key"] == "test-credential" and kwargs["redirects"] == 0
+            if "images/" in url:
+                raw = images.fetch("fixture")
+                return net.Response(200, {}, raw, len(raw), 1, 0)
+            if "blocked" in url:
+                return net.Response(429, {}, b"", 0, 1, 0)
+            data = {"data": sets} if url.endswith("/sets") else payload
+        raw = json.dumps(data).encode()
+        return net.Response(200, {}, raw, len(raw), 1, 0)
+
+    monkeypatch.setattr(net, "request", request)
+    return db, TestClient(create_app(settings, db)), calls, payload
+
+
+def test_wallet_selection_art_and_same_print_across_sources(extra):
+    db, client, calls, _ = extra
+    query = "name=Fish&no=203%2F193&code=PAL"
+    page = choose(client, query)
+    assert "PokeWallet" in page.text and "TCGplayer 12" in page.text and "$2.15" in page.text
+    assert "test-credential" not in page.text and "api.pokewallet.io" not in page.text
+    assert len(calls) == 2
+    src = re.search('src="(/catalogue/art/[^"]+)"', page.text)[1]
+    assert client.get(src).headers["content-type"] == "image/jpeg"
+    assert client.get(src + "/bad").status_code == 404
+    assert client.get("/catalogue/art/invented/0").status_code == 404
+    assert (
+        client.post("/catalogue/add", data={"action": "want", "token": token(page)}).status_code
+        == 200
+    )
+    assert db.want(1)["refs"] and db.want(1)["tcgplayer"] == 12
+    assert "Already in Sleeper" in choose(client, query + "&source=wallet").text
+    assert "Already in Sleeper" in choose(client, "name=Fish&source=tcgdex").text
+    data_page = choose(client, query + "&source=data")
+    assert "Already in Sleeper" in data_page.text and "Finish unverified" in data_page.text
+    assert len(calls) == 3
+    assert (
+        db.one("SELECT COUNT(*) AS n FROM catalogue_cache WHERE body LIKE '%test-credential%'")["n"]
+        == 0
+    )
+
+
+def test_wallet_disabled_and_dataset_set_required(env):
+    _, client, calls = env
+    assert "PokeWallet" not in client.get("/catalogue").text
+    assert client.get("/catalogue?source=wallet&name=Fish").status_code == 400
+    assert client.get("/catalogue?source=data&name=Fish").status_code == 400
+    assert client.get("/catalogue?source=data&code=PAL&lang=ja").status_code == 400
+    assert not calls
+
+
+def test_wallet_refusal_does_not_block_primary(extra):
+    _, client, calls, _ = extra
+    assert "TCGdex" in choose(client, "name=Fish").text and not calls
+    assert client.get("/catalogue?source=wallet&name=blocked").status_code == 502
+    assert client.get("/catalogue?source=wallet&name=Fish").status_code == 502
+    assert "TCGdex" in choose(client, "name=Fish").text and len(calls) == 2
+
+
+def test_wallet_language_comes_from_set(extra):
+    db, client, _, data = extra
+    data["results"][0]["card_info"]["set_id"] = "52"
+    query = "source=wallet&name=Fish"
+    assert "No matching" in client.get("/catalogue?" + query).text
+    page = choose(client, query + "&lang=ja")
+    assert (
+        client.post("/catalogue/add", data={"token": token(page), "action": "want"}).status_code
+        == 200
+    )
+    assert db.want(1)["lang"] == "japanese"
+
+
+def test_collectr_missing_print_uses_wallet_only_on_confirmation(extra, monkeypatch):
+    db, client, calls, _ = extra
+    monkeypatch.setattr(catalogue, "pokemon", lambda *_: [])
+    page = preview(client, sample())
+    assert not calls
+    assert confirm(client, token(page), 0).status_code == 200
+    assert db.want(1)["pokemon_finish"] == "Holofoil" and db.want(1)["refs"]
+    assert db.owned()[1]["market_usd"] == 1234.56
+    assert "1 current" in preview(client, sample()).text
+
+
+@pytest.mark.parametrize(
+    "case", ["name", "total", "language", "finish", "partial", "ambiguous", "primary conflict"]
+)
+def test_collectr_never_guesses_from_wallet(extra, monkeypatch, case):
+    db, client, calls, data = extra
+    info = data["results"][0]["card_info"]
+    if case != "primary conflict":
+        monkeypatch.setattr(catalogue, "pokemon", lambda *_: [])
+    if case == "name":
+        info["clean_name"] = "Fish V"
+    if case == "total":
+        info["card_number"] = "203/194"
+    if case == "language":
+        info["set_id"] = "52"
+    if case == "finish":
+        info["variants"] = ["Normal"]
+    if case == "partial":
+        data["pagination"]["total_pages"] = 2
+    if case == "ambiguous":
+        data["results"] *= 2
+    if case == "primary conflict":
+        info["variants"] = ["Normal"]
+    page = preview(client, sample(Variance="Normal" if case == "primary conflict" else "Holofoil"))
+    assert confirm(client, token(page), 0).status_code == 400
+    assert not db.wants() and not db.owned()
+    if case == "primary conflict":
+        assert not calls
+
+
+def test_wallet_fallback_when_primary_down(extra, monkeypatch):
+    _, client, calls, _ = extra
+
+    def unavailable(*_):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(catalogue, "pokemon", unavailable)
+    assert client.get("/catalogue?source=tcgdex&name=Fish").status_code == 502
+    assert not calls
+    assert "PokeWallet" in choose(client, "name=Fish&no=203").text
+
+
+@pytest.mark.parametrize("status", [200, 429])
+def test_justtcg_prices_only_by_request_and_for_this_product(env, monkeypatch, status):
+    db, plain, _ = env
+    assert "JustTCG" not in choose(plain, "name=Fish").text
+    monkeypatch.setenv("SLEEPER_JUSTTCG_API_KEY", "quote-credential")
+    settings = config.load()
+    assert "quote-credential" not in repr(settings)
+    client = TestClient(create_app(settings, db))
+    calls = []
+    current = {
+        "printing": "Holofoil",
+        "price": 3.45,
+        "condition": "Near Mint",
+        "priceStatus": "current",
+    }
+
+    def request(method, url, **kwargs):
+        assert method == "GET" and url.startswith(
+            "https://api.justtcg.com/v1/cards?tcgplayerId=12&"
+        )
+        assert "quote-credential" not in url and kwargs["redirects"] == 0
+        assert kwargs["headers"]["X-API-Key"] == "quote-credential"
+        calls.append(url)
+        raw = json.dumps(
+            {
+                "data": [
+                    {
+                        "tcgplayerId": "12",
+                        "variants": [
+                            current,
+                            current | {"condition": "Damaged", "price": 1.23},
+                            current | {"priceStatus": "stale", "price": 1.23},
+                        ],
+                    },
+                    {"tcgplayerId": "13", "variants": [current | {"price": 1.23}]},
+                ]
+            }
+        ).encode()
+        return net.Response(status, {}, raw, len(raw), 1, 0)
+
+    monkeypatch.setattr(net, "request", request)
+    page = choose(client, "name=Fish")
+    assert "Check JustTCG" in page.text and not calls
+    for _ in range(2):
+        detail = client.get(page.url.path + "?compare=true")
+        assert token(detail) and "quote-credential" not in detail.text
+        assert "$1.23" not in detail.text
+        assert ("$3.45" if status == 200 else "JustTCG is unavailable") in detail.text
+    assert len(calls) == 1 and not db.owned() and not db.wants()

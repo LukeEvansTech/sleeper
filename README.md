@@ -28,11 +28,23 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   searches or to Owned or Grading with searches paused. An existing printing links to its record.
   Source replies are cached for a day. Selected art stays in the reference folder. No catalogue
   download or scheduled sync is needed.
+  - With `SLEEPER_POKEWALLET_API_KEY` set, Automatic tries PokeWallet after an empty or failed
+    English or Japanese TCGdex search by name or number. You can also choose PokeWallet directly.
+    Check the set language and artwork before adding a card. Only opening a printing or confirming
+    a new card fetches its image. A refused or rate-limited provider pauses for an hour.
+  - Choose Pokémon TCG Data for English cards by exact set name or code. It provides artwork
+    without finish verification, so only manual additions use this source.
+  - With `SLEEPER_JUSTTCG_API_KEY` set, open a printing with a TCGplayer ID and choose **Check
+    JustTCG prices** to compare current Near Mint prices by finish. Raw market prices shown in
+    the catalogue never change graded values, purchases or ceilings.
 - **Import Collectr CSV** (`/collectr` from Owned) previews a dated USD export for graded Pokémon
   and Magic cards. Only newer prices on matching holdings start checked. Select individual new
   cards or existing wants to add to Owned. Watchlist entries are skipped. Check conflicting grades,
   quantities, duplicate rows, other owners and unsupported editions manually. Pokémon prices require
   a matching finish. For older cards, open the record to confirm the finish and preview the CSV again.
+  When TCGdex has no results or is unreachable, selected new English Pokémon cards can use
+  PokeWallet. The set, name, number and finish must match one unambiguous printing. Partial
+  results or a conflicting TCGdex finish stop the import. CSV previews make no provider calls.
   The preview expires after 30 minutes. A changed collection or failed lookup cancels the selection.
 - **Sub-sets.** The Wants page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the

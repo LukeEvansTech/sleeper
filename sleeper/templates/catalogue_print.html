@@ -5,15 +5,27 @@
 {{ fkp.page_head(row.name, level=1, crumbs=[("Catalogue","/catalogue"), (row.code ~ " #" ~ row.no, "")]) }}
 <section class="panel pad">
   <div class="item">
-    {% if row.art %}<a href="{{ row.art }}" rel="noreferrer"><img class="thumb medium" src="{{ row.art }}" referrerpolicy="no-referrer" alt="{{ row.name }}"></a>{% endif %}
+    {% if art %}<a href="{{ art }}" rel="noreferrer"><img class="thumb medium" src="{{ art }}" referrerpolicy="no-referrer" alt="{{ row.name }}"></a>{% endif %}
     <div><b>{{ row.set_name }} · {{ row.code }} #{{ row.no }}</b>
+      {% if row.game == "pokemon" %}<small>{{ row.source or "TCGdex" }}</small>{% endif %}
       {% if row.finish %}<p>{{ row.finish }}{% if row.rarity %} · {{ row.rarity }}{% endif %}</p>{% endif %}
+      {% if row.game == "pokemon" and not row.finish %}<p>Finish unverified{% if row.variants %} · {{ row.variants | join(", ") }}{% endif %}</p>{% endif %}
       {% if row.treatments %}<small>{{ row.treatments }}</small>{% endif %}
       {% if fields.tcgplayer %}<p><a href="https://www.tcgplayer.com/product/{{ fields.tcgplayer }}">TCGplayer {{ fields.tcgplayer }}</a></p>{% endif %}
+      {% for finish, amount in row.quotes %}<small>TCGplayer raw market · {{ finish }} · ${{ "%.2f" | format(amount) }}</small>{% endfor %}
       {% if fields.cardmarket %}<p>Cardmarket {{ fields.cardmarket }}</p>{% endif %}
+      {% if row.cardmarket_url %}<p><a href="{{ row.cardmarket_url }}" rel="noreferrer">Cardmarket</a></p>{% endif %}
+      {% if can_compare %}
+        {% if not compare %}<a class="btn" href="?compare=true">Check JustTCG prices</a>
+        {% elif just_quotes is none %}<small>JustTCG is unavailable. Try again later.</small>
+        {% else %}
+          {% for finish, amount in just_quotes %}<small>JustTCG · Near Mint · {{ finish }} · ${{ "%.2f" | format(amount) }}</small>
+          {% else %}<small>JustTCG has no current Near Mint prices for this product.</small>{% endfor %}
+        {% endif %}
+      {% endif %}
     </div>
   </div>
-  {% if not row.art %}<p>No official artwork available for this printing.</p>{% endif %}
+  {% if not art %}<p>No official artwork available for this printing.</p>{% endif %}
 </section>
 {% if hits %}
 <section class="panel">

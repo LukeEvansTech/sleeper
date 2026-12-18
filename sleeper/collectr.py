@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 from fieldkit.db import fingerprint
 
-from . import catalogue, printings
+from . import catalogue, pokemon_sources, printings
 from .db import DB
 
 MAX_BYTES = 2_000_000
@@ -274,11 +274,26 @@ def plan(rows: list[dict], wants: list[dict]) -> list[dict]:
     return plans
 
 
-def resolve(db: DB, item: dict) -> dict:
+def resolve(db: DB, item: dict, wallet_key: str = "") -> dict:
     """Only use art for an unambiguous printing. Never assign a near match."""
     card = item["card"]
     if card["game"] == "pokemon":
-        found = catalogue.pokemon(db, "", card["set_name"], card["no"], card["lang"])
+        try:
+            found = catalogue.pokemon(db, "", card["set_name"], card["no"], card["lang"])
+        except pokemon_sources.ERRORS:
+            if not wallet_key:
+                raise
+            found = []
+        if not found and wallet_key and card["lang"] == "en":
+            found, _ = pokemon_sources.wallet(
+                db,
+                wallet_key,
+                card["name"].split(" (")[0],
+                card["set_name"],
+                card["no"],
+                "en",
+                exact=True,
+            )
     else:
         found = catalogue.magic(db, "", card["code"], card["no"])
     hits = [
@@ -295,6 +310,10 @@ def resolve(db: DB, item: dict) -> dict:
     ]
     if len(hits) != 1:
         return {}
+    if hits[0].get("source") == "PokeWallet":
+        if card["finish"] not in hits[0]["variants"]:
+            return {}
+        return hits[0] | {"finish": card["finish"]}
     return catalogue.details(db, hits[0], requested_finish=card.get("finish", ""))
 
 

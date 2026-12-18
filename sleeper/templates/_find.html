@@ -18,6 +18,8 @@
 (() => {
   const box = document.querySelector("input[type=search][name=q]");
   if (!box) return;
+  const missing = document.querySelector("#missing-prices input");
+  if (missing) missing.closest("div").hidden = false;
   const tiles = JSON.parse(document.getElementById("find-tiles").textContent);
   const none = document.getElementById("find-none");
   const fold = (s) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
@@ -26,7 +28,7 @@
     const words = fold(box.value).split(/\s+/).filter(Boolean);
     const hit = (text) => { const t = fold(text || ""); return words.every((w) => t.includes(w)); };
     let shown = 0;
-    document.querySelectorAll("tr[data-q]").forEach((el) => { shown += show(el, hit(el.dataset.q)); });
+    document.querySelectorAll("tr[data-q]").forEach((el) => { shown += show(el, hit(el.dataset.q) && (!missing?.checked || el.dataset.missing === "1")); });
     document.querySelectorAll("ul.grid > li[id]").forEach((el) => { shown += show(el, hit(tiles[el.id] ?? el.textContent)); });
     document.querySelectorAll("tbody").forEach((g) => {
       const rows = [...g.querySelectorAll("tr[data-q]")];
@@ -42,10 +44,12 @@
       const head = g.previousElementSibling;
       if (head && head.classList.contains("page-head")) show(head, on);
     });
-    none.hidden = !(words.length > 0 && shown === 0);
+    none.hidden = !((words.length > 0 || missing?.checked) && shown === 0);
     const keep = (href) => {
       const url = new URL(href, location.href);
       if (box.value.trim()) url.searchParams.set("q", box.value.trim()); else url.searchParams.delete("q");
+      if (missing?.checked && url.searchParams.get("view") === "purchases") url.searchParams.set("missing", "1");
+      else if (missing) url.searchParams.delete("missing");
       return url;
     };
     history.replaceState(history.state, "", keep(location.href));
@@ -53,6 +57,7 @@
     document.querySelectorAll(".filter-links a").forEach((a) => { a.href = keep(a.href); });
     document.querySelectorAll('form[action^="/wants/sets/move"]').forEach((f) => { f.setAttribute("action", keep(f.action).pathname + keep(f.action).search); });
   };
+  missing?.addEventListener("change", apply);
   box.addEventListener("input", apply);
   box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.value = ""; apply(); } });
   document.addEventListener("keydown", (e) => {

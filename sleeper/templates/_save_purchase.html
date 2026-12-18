@@ -1,0 +1,62 @@
+{# Keep other drafts intact when saving a row. Each form also works as a normal POST. #}
+<script>
+(() => {
+  const missing = document.querySelector("#missing-prices input");
+  const rows = [...document.querySelectorAll("tr[data-missing]")];
+  const progress = document.getElementById("purchase-progress");
+  function updateProgress() {
+    const filled = rows.filter((r) => r.dataset.missing === "0").length;
+    progress.textContent = filled + " of " + rows.length + " prices recorded";
+  }
+  updateProgress();
+  const dirty = new Set();
+  window.addEventListener("beforeunload", (event) => {
+    if (dirty.size) { event.preventDefault(); event.returnValue = true; }
+  });
+  for (const row of rows) {
+    const form = row.querySelector("form");
+    const output = form.querySelector("output");
+    form.addEventListener("input", () => {
+      dirty.add(form);
+      output.textContent = "Unsaved";
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (form.hasAttribute("aria-busy")) return;
+      const data = new FormData(form);
+      form.setAttribute("aria-busy", "true");
+      output.textContent = "Saving…";
+      try {
+        const answer = await fetch(form.action, {
+          method: "POST", body: data, headers: { Accept: "application/json" }, redirect: "error"
+        });
+        const result = await answer.json();
+        if (!answer.ok || !result.version) {
+          output.textContent = result.error || "Could not save. Check the card and retry.";
+          return;
+        }
+        form.elements.version.value = result.version;
+        if (["bought_on", "paid", "currency"].some((key) => form.elements[key].value !== data.get(key))) {
+          output.textContent = "New changes unsaved";
+          return;
+        }
+        dirty.delete(form);
+        output.textContent = result.paid ? "Saved " + result.paid : "Saved";
+        row.dataset.missing = result.paid ? "0" : "1";
+        updateProgress();
+        if (missing.checked && result.paid) {
+          const move = form.contains(document.activeElement);
+          missing.dispatchEvent(new Event("change"));
+          const visible = rows.filter((r) => r.style.display !== "none");
+          const next = visible.find((r) => row.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING) || visible[0];
+          if (move) (next?.querySelector("input[name=paid]") || missing).focus();
+        }
+      } catch {
+        output.textContent = "Save unconfirmed. Check the card before retrying.";
+      } finally {
+        form.removeAttribute("aria-busy");
+      }
+    });
+  }
+})();
+</script>

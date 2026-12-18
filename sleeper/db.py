@@ -207,6 +207,9 @@ def migrate(c: sqlite3.Connection) -> None:
     # an owned card's market price per copy from a price guide (Collectr), and its date, 2026-12-03
     fkdb.add_column(c, "owned", "market_usd", "REAL")
     fkdb.add_column(c, "owned", "market_on", "TEXT")
+    # The actual purchase, independent of price guides and sold listings.
+    fkdb.add_column(c, "owned", "paid_minor", "INTEGER")
+    fkdb.add_column(c, "owned", "paid_currency", "TEXT")
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
 
 
@@ -233,12 +236,21 @@ class DB(fkdb.DB):
         return out
 
     def want(self, want_id: int) -> dict | None:
-        r = self.one("SELECT id, spec, enabled FROM wants WHERE id = ?", want_id)
+        with self.tx() as c:
+            c.execute("BEGIN")
+            return self.read_want(c, want_id)
+
+    @staticmethod
+    def read_want(c: sqlite3.Connection, want_id: int) -> dict | None:
+        """Read the want and its ownership from the same snapshot."""
+        if not 0 < want_id < 2**63:
+            return None
+        r = c.execute("SELECT id, spec, enabled FROM wants WHERE id = ?", (want_id,)).fetchone()
         if not r:
             return None
         w = json.loads(r["spec"])
         w["_id"], w["_enabled"] = r["id"], bool(r["enabled"])
-        w["_owned"] = self.owned().get(want_id)
+        w["_owned"] = DB.holding(c, want_id)
         return w
 
     def save_want(self, spec: dict, want_id: int | None = None, enabled: bool = True) -> int:
@@ -265,13 +277,21 @@ class DB(fkdb.DB):
         return want_id
 
     # --- owned ---
+    @staticmethod
+    def ownership(row: sqlite3.Row) -> dict:
+        details = dict(row)
+        del details["want_id"]
+        return details
+
+    @staticmethod
+    def holding(c: sqlite3.Connection, want_id: int) -> dict | None:
+        row = c.execute("SELECT * FROM owned WHERE want_id = ?", (want_id,)).fetchone()
+        return DB.ownership(row) if row else None
+
     def owned(self) -> dict[int, dict]:
-        """{want id: {grade, owned_on, market_usd, market_on}} for wants that still exist."""
-        rows = self.all(
-            "SELECT o.want_id, o.grade, o.owned_on, o.market_usd, o.market_on "
-            "FROM owned o JOIN wants w ON w.id = o.want_id"
-        )
-        return {r["want_id"]: {k: r[k] for k in r.keys() if k != "want_id"} for r in rows}
+        """Ownership, purchase and valuation details by want id."""
+        rows = self.all("SELECT o.* FROM owned o JOIN wants w ON w.id = o.want_id")
+        return {r["want_id"]: self.ownership(r) for r in rows}
 
     def mark_owned(self, want_id: int, grade: str) -> bool:
         """Claim a want once. Only moving another graded copy can amend an existing grade."""
@@ -315,13 +335,13 @@ class DB(fkdb.DB):
         )
         return self.wants(enabled_only=True)
 
-    def want_again(self, want_id: int) -> None:
-        with self.tx() as c:
-            c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
-            c.execute(  # an older pause for some days ends here too
-                "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume') WHERE id = ?",
-                (want_id,),
-            )
+    @staticmethod
+    def want_again(c: sqlite3.Connection, want_id: int) -> None:
+        c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
+        c.execute(  # an older pause for some days ends here too
+            "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume') WHERE id = ?",
+            (want_id,),
+        )
 
     def blocked(self) -> set[str]:
         return {r["item_id"] for r in self.all("SELECT item_id FROM blocked")}

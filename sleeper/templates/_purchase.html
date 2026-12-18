@@ -1,0 +1,17 @@
+{% import "fieldkit_page.html" as fkp %}
+{% macro form(w, today, draft={}, errors={}, inline=false) %}
+{% set holding = w._owned or {} %}
+  <form class="row" method="post" action="/wants/{{ w._id }}/{{ 'purchase' if holding else 'owned' }}" aria-label="{{ 'Edit purchase for ' ~ w.who if holding else own.title }}">
+    <input type="hidden" name="version" value="{{ want_form.revision(w) }}">
+    {% if inline %}<input type="hidden" name="view" value="purchases">{% endif %}
+    {% if not holding %}
+    {{ fkp.text("grade", own.grade_label, draft.get("grade", own.grade), list="grades", placeholder=own.grade_placeholder, maxlength=grade_max) }}
+    <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
+    {% endif %}
+    {{ fkp.text("bought_on", "Bought on", draft.get("bought_on", holding.owned_on or today), type="date", max=today, required=true, error=errors.bought_on) }}
+    {{ fkp.text("paid", "Amount paid", draft.get("paid", paid(holding, display=false)), inputmode="decimal", placeholder="Optional", error=errors.paid) }}
+    {{ fkp.select("currency", "Currency", currencies, draft.get("currency", holding.paid_currency or "USD"), error=errors.currency) }}
+    {{ fkp.button(("Save" if inline else "Save purchase") if holding else own.submit_label, "primary") }}
+    {% if inline %}<output class="muted" aria-live="polite"></output>{% endif %}
+  </form>
+{% endmacro %}

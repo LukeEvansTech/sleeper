@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 
-from . import catalogue, collectr, grading, owned, pokemon_sources
+from . import catalogue, catalogue_quota, collectr, grading, owned, pokemon_sources
 from .config import Settings
 from .db import DB
 
@@ -50,6 +50,11 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         resp.status_code = status
         return resp
 
+    def exhausted(request: Request, exc: catalogue_quota.Limited, explanation: str = ""):
+        resp = problem(request, f"{exc} {explanation}".strip(), 429)
+        resp.headers.update(exc.headers)
+        return resp
+
     @app.get("/catalogue")
     def lookup(
         request: Request,
@@ -79,6 +84,8 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             result, limited = pokemon_sources.search(
                 db, wallet_key, source, game, name, code, no, lang, start
             )
+        except catalogue_quota.Limited as exc:
+            return exhausted(request, exc, "You can still search TCGdex or use cached results.")
         except SOURCE_ERRORS:
             return problem(
                 request,
@@ -97,6 +104,11 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             sources=sources,
             limited=limited,
             wallet=bool(wallet_key),
+            quotas=[
+                catalogue_quota.status(db, k)
+                for k in catalogue_quota.PLANS
+                if getattr(settings, k + "_key")
+            ],
             langs=list(catalogue.LANGS.items()),
             game=game,
             term=name,
@@ -118,6 +130,8 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             return Response(status_code=404)
         try:
             jpeg = pokemon_sources.artwork(db, wallet_key, rows[index]["image_id"])
+        except catalogue_quota.Limited as exc:
+            return Response(status_code=429, headers=exc.headers)
         except SOURCE_ERRORS:
             return Response(status_code=502)
         return Response(
@@ -140,13 +154,21 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         hits = catalogue.matching(wants, row)
         can_compare = bool(settings.justtcg_key and fields.get("tcgplayer"))
         quotes = None
+        comparison_wait = ""
+        art_wait = ""
+        if row.get("image_id"):
+            pause = catalogue_quota.status(db, "pokewallet").message
+            if pause and not catalogue.recall(db, "wallet:art:" + row["image_id"]):
+                art_wait = pause
         if can_compare and compare:
             try:
                 quotes = catalogue.just_quotes(db, settings.justtcg_key, fields["tcgplayer"])
+            except catalogue_quota.Limited as exc:
+                comparison_wait = str(exc)
             except SOURCE_ERRORS:
                 pass
         key = secrets.token_hex(16)
-        if not hits:
+        if not hits and not art_wait:
             catalogue.remember(db, "print:" + key, [row, version], PREVIEW)
         return page(
             request,
@@ -158,6 +180,8 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             can_compare=can_compare,
             compare=compare,
             just_quotes=quotes,
+            comparison_wait=comparison_wait,
+            art_wait=art_wait,
             token=key,
             grades=owned.OWN["grades"],
         )
@@ -176,6 +200,8 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         fields = catalogue.spec(row)
         try:
             ref = reference(row)
+        except catalogue_quota.Limited as exc:
+            return exhausted(request, exc, "Nothing was added.")
         except SOURCE_ERRORS:
             return problem(
                 request, "The artwork could not be saved. Nothing was added. Try again later.", 502
@@ -255,6 +281,12 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
                     fields["refs"] = [art]
                 item["spec"] = fields
                 item["printing"] = row
+            except catalogue_quota.Limited as exc:
+                return exhausted(
+                    request,
+                    exc,
+                    "Nothing was applied. Retry with fewer new cards or preview the CSV again later.",
+                )
             except SOURCE_ERRORS:
                 return problem(
                     request,

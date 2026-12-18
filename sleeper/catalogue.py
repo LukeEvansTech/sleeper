@@ -9,13 +9,14 @@ import sqlite3
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 
 from fieldkit import images, net
 from fieldkit.db import fingerprint
 
-from . import photos, printings
+from . import catalogue_quota, photos, printings
 from .db import DB
 
 GAMES = [("pokemon", "Pokémon"), ("mtg", "Magic"), ("ua", "Union Arena")]
@@ -95,9 +96,26 @@ def request(url: str):
 KEYED_HOSTS = {"pokewallet": "https://api.pokewallet.io", "justtcg": "https://api.justtcg.com"}
 
 
+PROVIDER_LOCKS = {service: threading.Lock() for service in KEYED_HOSTS}
+
+
+def metered(db: DB, service: str, cache: str, load: Callable, seconds: int = 86400):
+    """Only the first concurrent miss should spend a call. Cache normalized results."""
+    cached = recall(db, cache)
+    if cached is not None:
+        return cached
+    with PROVIDER_LOCKS[service]:
+        cached = recall(db, cache)
+        if cached is None:
+            cached = load()
+            remember(db, cache, cached, seconds)
+        return cached
+
+
 def keyed(db: DB, service: str, key: str, path: str) -> bytes:
-    if not key or db.get(service + ".pause", 0) > time.time():
+    if not key:
         raise ValueError("Card service unavailable.")
+    call = catalogue_quota.reserve(db, service)
     response = net.request(
         "GET",
         KEYED_HOSTS[service] + path,
@@ -107,8 +125,9 @@ def keyed(db: DB, service: str, key: str, path: str) -> bytes:
         raise_for_status=False,
         redirects=0,
     )
-    if response.status in (401, 403, 429):
-        db.put(service + ".pause", time.time() + 3600)
+    state = catalogue_quota.record(db, service, call, response)
+    if response.status == 429:
+        raise catalogue_quota.Limited(state)
     if response.status != 200:
         raise ValueError("Card service unavailable.")
     return response.body
@@ -116,25 +135,25 @@ def keyed(db: DB, service: str, key: str, path: str) -> bytes:
 
 def just_quotes(db: DB, key: str, product: int) -> list:
     """Only current, raw Near Mint quotes for this exact TCGplayer product."""
-    cache = f"justtcg:{product}"
-    quotes = recall(db, cache)
-    if quotes is not None:
-        return quotes
-    query = urlencode({"tcgplayerId": product, "condition": "NM", "include_price_history": "false"})
-    cards = json.loads(keyed(db, "justtcg", key, "/v1/cards?" + query))["data"]
-    quotes = [
-        (variant["printing"], variant["price"])
-        for card in cards
-        if str(card.get("tcgplayerId")) == str(product)
-        for variant in card.get("variants") or []
-        if variant.get("condition") == "Near Mint"
-        and variant.get("priceStatus") == "current"
-        and variant.get("printing")
-        and isinstance(variant.get("price"), (float, int))
-        and 0 < variant["price"] < 1e8
-    ]
-    remember(db, cache, quotes)
-    return quotes
+
+    def load():
+        query = urlencode(
+            {"tcgplayerId": product, "condition": "NM", "include_price_history": "false"}
+        )
+        cards = json.loads(keyed(db, "justtcg", key, "/v1/cards?" + query))["data"]
+        return [
+            (variant["printing"], variant["price"])
+            for card in cards
+            if str(card.get("tcgplayerId")) == str(product)
+            for variant in card.get("variants") or []
+            if variant.get("condition") == "Near Mint"
+            and variant.get("priceStatus") == "current"
+            and variant.get("printing")
+            and isinstance(variant.get("price"), (float, int))
+            and 0 < variant["price"] < 1e8
+        ]
+
+    return metered(db, "justtcg", f"justtcg:{product}", load)
 
 
 def number(value: str) -> str:

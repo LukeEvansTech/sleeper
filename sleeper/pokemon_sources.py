@@ -125,8 +125,8 @@ def wallet(
         return [], False
     query = " ".join(filter(None, (name, no.split("/")[0] if name else no)))
     cache = "wallet:" + fingerprint(query.casefold())
-    cached = catalogue.recall(db, cache)
-    if cached is None:
+
+    def load():
         languages = catalogue.recall(db, "wallet:sets")
         if languages is None:
             codes = {v: k for k, v in WALLET_LANGS.items()}
@@ -142,9 +142,9 @@ def wallet(
         )
         cards = [wallet_card(c, languages) for c in data["results"]]
         limited = data["pagination"]["total_pages"] > 1
-        cached = ([c for c in cards if c], limited)
-        catalogue.remember(db, cache, cached)
-    cards, limited = cached
+        return [c for c in cards if c], limited
+
+    cards, limited = catalogue.metered(db, "pokewallet", cache, load)
     if exact and limited:
         return [], limited
     out = []
@@ -167,14 +167,16 @@ def artwork(db: DB, key: str, ident: str) -> bytes:
     if not key or not re.fullmatch(r"pk_[0-9a-f]{96}", ident):
         raise ValueError("Invalid artwork.")
     cache = "wallet:art:" + ident
-    cached = catalogue.recall(db, cache)
-    if cached:
-        return base64.b64decode(cached)
-    jpeg = images.as_jpeg(catalogue.keyed(db, "pokewallet", key, "/images/" + ident + "?size=high"))
-    if not jpeg:
-        raise ValueError("Invalid artwork.")
-    catalogue.remember(db, cache, base64.b64encode(jpeg).decode("ascii"), 1800)
-    return jpeg
+
+    def load():
+        jpeg = images.as_jpeg(
+            catalogue.keyed(db, "pokewallet", key, "/images/" + ident + "?size=high")
+        )
+        if not jpeg:
+            raise ValueError("Invalid artwork.")
+        return base64.b64encode(jpeg).decode("ascii")
+
+    return base64.b64decode(catalogue.metered(db, "pokewallet", cache, load, 1800))
 
 
 def search(

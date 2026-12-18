@@ -5,7 +5,7 @@
 {{ fkp.page_head(row.name, level=1, crumbs=[("Catalogue","/catalogue"), (row.code ~ " #" ~ row.no, "")]) }}
 <section class="panel pad">
   <div class="item">
-    {% if art %}<a href="{{ art }}" rel="noreferrer"><img class="thumb medium" src="{{ art }}" referrerpolicy="no-referrer" alt="{{ row.name }}"></a>{% endif %}
+    {% if art and not art_wait %}<a href="{{ art }}" rel="noreferrer"><img class="thumb medium" src="{{ art }}" referrerpolicy="no-referrer" alt="{{ row.name }}"></a>{% endif %}
     <div><b>{{ row.set_name }} · {{ row.code }} #{{ row.no }}</b>
       {% if row.game == "pokemon" %}<small>{{ row.source or "TCGdex" }}</small>{% endif %}
       {% if row.finish %}<p>{{ row.finish }}{% if row.rarity %} · {{ row.rarity }}{% endif %}</p>{% endif %}
@@ -17,6 +17,7 @@
       {% if row.cardmarket_url %}<p><a href="{{ row.cardmarket_url }}" rel="noreferrer">Cardmarket</a></p>{% endif %}
       {% if can_compare %}
         {% if not compare %}<a class="btn" href="?compare=true">Check JustTCG prices</a>
+        {% elif comparison_wait %}<small>{{ comparison_wait }}</small>
         {% elif just_quotes is none %}<small>JustTCG is unavailable. Try again later.</small>
         {% else %}
           {% for finish, amount in just_quotes %}<small>JustTCG · Near Mint · {{ finish }} · ${{ "%.2f" | format(amount) }}</small>
@@ -25,7 +26,8 @@
       {% endif %}
     </div>
   </div>
-  {% if not art %}<p>No official artwork available for this printing.</p>{% endif %}
+  {% if art_wait %}<p>{{ art_wait }} Artwork is required before adding this printing.</p>
+  {% elif not art %}<p>No official artwork available for this printing.</p>{% endif %}
 </section>
 {% if hits %}
 <section class="panel">
@@ -34,7 +36,7 @@
   <a class="item pad" href="/wants/{{ w._id }}"><b>{{ w.who }}</b><small>{{ w._owned.grade if w._owned else ("Watching" if w._enabled else "Paused") }}</small></a>
   {% endfor %}
 </section>
-{% else %}
+{% elif not art_wait %}
 <form class="panel" action="/catalogue/add" method="post">
   <input type="hidden" name="token" value="{{ token }}">
   <div class="pad">

@@ -3,7 +3,7 @@
 {% import "_find.html" as filter_box %}
 {% block title %}Grading{% endblock %}
 {% block main %}
-{% call fkp.page_head("Grading", rows | length, "card", level=1) %}<a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
+{% call fkp.page_head("Grading", rows | length, "card", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
 {% set grid = request.query_params.get("view") == "cards" %}
 <form class="panel filters" method="get" action="/grading" aria-label="Filter cards">
   {{ fkp.select("owner", "Owner", owners, cur_owner, "Everyone") }}

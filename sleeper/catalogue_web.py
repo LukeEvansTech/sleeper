@@ -1,0 +1,225 @@
+"""Catalogue and Collectr pages. Confirmation posts only identify a server-side choice."""
+
+from __future__ import annotations
+
+import csv
+import secrets
+import sqlite3
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import RedirectResponse
+from fieldkit import net
+
+from . import catalogue, collectr, grading, owned
+from .db import DB
+
+SOURCE_ERRORS = (net.RequestError, OSError, KeyError, TypeError, ValueError, AttributeError)
+STALE = "The collection changed or this preview expired. Start again to see the current records."
+PREVIEW = 1800
+
+
+def valid(c: sqlite3.Connection, key: str) -> bool:
+    """Recheck the confirmation token after fetching art and taking the write lock."""
+    return bool(
+        c.execute(
+            "SELECT 1 FROM catalogue_cache WHERE key=? AND expires>unixepoch()", (key,)
+        ).fetchone()
+    )
+
+
+def add_routes(app: FastAPI, db: DB, folder: Path, page: Callable) -> None:
+    def problem(request: Request, message: str, status: int = 400):
+        resp = page(request, "catalogue_error.html", message=message)
+        resp.status_code = status
+        return resp
+
+    @app.get("/catalogue")
+    def lookup(
+        request: Request,
+        game: str = "pokemon",
+        name: str = "",
+        code: str = "",
+        no: str = "",
+        lang: str = "en",
+        start: int = 0,
+    ):
+        name, code, no = name.strip(), code.strip(), no.strip()
+        if start < 0 or start > 10000:
+            return problem(request, "Check the page number.")
+        try:
+            result = catalogue.search(db, game, name, code, no, lang, start)
+        except SOURCE_ERRORS:
+            return problem(
+                request,
+                "The catalogue could not complete this search. Check the terms or try again later.",
+                502,
+            )
+        rows = result[start : start + catalogue.LIMIT]
+        token = secrets.token_hex(16)
+        if rows:
+            catalogue.remember(db, "search:" + token, rows, PREVIEW)
+        return page(
+            request,
+            "catalogue.html",
+            games=catalogue.GAMES,
+            langs=list(catalogue.LANGS.items()),
+            game=game,
+            term=name,
+            code=code,
+            no=no,
+            lang=lang,
+            rows=rows,
+            token=token,
+            more=len(result) > start + len(rows),
+            start=start,
+            limit=catalogue.LIMIT,
+            query=urlencode({k: v for k, v in request.query_params.items() if k != "start"}),
+        )
+
+    @app.get("/catalogue/print/{token}/{index}")
+    def detail(request: Request, token: str, index: int):
+        rows = catalogue.recall(db, "search:" + token)
+        if not rows or not 0 <= index < len(rows):
+            return problem(request, STALE, 409)
+        try:
+            row = catalogue.details(db, rows[index])
+            fields = catalogue.spec(row)
+        except SOURCE_ERRORS:
+            return problem(request, "Could not verify this printing. Try again later.", 502)
+        with db.tx() as c:
+            c.execute("BEGIN")
+            wants, version = collectr.snapshot(c)
+        hits = catalogue.matching(wants, row)
+        key = secrets.token_hex(16)
+        if not hits:
+            catalogue.remember(db, "print:" + key, [row, version], PREVIEW)
+        return page(
+            request,
+            "catalogue_print.html",
+            row=row,
+            fields=fields,
+            hits=hits,
+            token=key,
+            grades=owned.OWN["grades"],
+        )
+
+    @app.post("/catalogue/add")
+    def add(request: Request, token: str = Form(), action: str = Form(), grade: str = Form("")):
+        key = "print:" + token
+        cached = catalogue.recall(db, key)
+        if not cached:
+            return problem(request, STALE, 409)
+        if action not in ("want", "own", "submit") or (
+            action == "own" and grade not in owned.OWN["grades"]
+        ):
+            return problem(request, "Choose an action and a valid grade.")
+        row, version = cached
+        fields = catalogue.spec(row)
+        try:
+            ref = catalogue.reference(row, folder)
+        except SOURCE_ERRORS:
+            return problem(
+                request, "The artwork could not be saved. Nothing was added. Try again later.", 502
+            )
+        if ref:
+            fields["refs"] = [ref]
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            wants, current = collectr.snapshot(c)
+            if current != version or catalogue.matching(wants, row) or not valid(c, key):
+                return problem(request, STALE, 409)
+            wid = catalogue.insert(c, fields, action == "want")
+            dest = f"/wants/{wid}"
+            if action == "own":
+                DB.own(c, wid, grade)
+                dest = f"/owned#own-{wid}"
+            elif action == "submit":
+                gid = grading.insert_submission_card(c, fields | {"_id": wid})
+                dest = f"/grading/cards/{gid}?done=tosubmit"
+            c.execute("DELETE FROM catalogue_cache WHERE key=?", (key,))
+        return RedirectResponse(dest, status_code=303)
+
+    @app.get("/collectr")
+    def upload(request: Request):
+        return page(request, "collectr.html")
+
+    @app.post("/collectr/preview")
+    def preview(request: Request, file: UploadFile = File()):
+        try:
+            rows = collectr.parse(file.file.read(collectr.MAX_BYTES + 1))
+        except (csv.Error, UnicodeError):
+            return problem(request, "Use an unmodified UTF-8 CSV file.")
+        except ValueError as exc:
+            return problem(request, str(exc))
+        with db.tx() as c:
+            c.execute("BEGIN")
+            wants, version = collectr.snapshot(c)
+        plans = collectr.plan(rows, wants)
+        token = secrets.token_hex(16)
+        catalogue.remember(db, "import:" + token, [plans, version], PREVIEW)
+        return page(
+            request,
+            "collectr.html",
+            plans=plans,
+            token=token,
+            day=rows[0]["day"],
+            counts=Counter(p["status"] for p in plans),
+            changes=sum(bool(p["action"]) for p in plans),
+        )
+
+    @app.post("/collectr/apply")
+    def confirm(request: Request, token: str = Form(), selected: list[int] = Form(default=[])):
+        key = "import:" + token
+        saved = catalogue.recall(db, key)
+        if not saved:
+            return problem(request, STALE, 409)
+        plans, version = saved
+        if (
+            not selected
+            or len(set(selected)) != len(selected)
+            or any(not 0 <= i < len(plans) or not plans[i]["action"] for i in selected)
+        ):
+            return problem(request, "Select one or more available changes from the preview.")
+        chosen = [plans[i] for i in selected]
+        for item in chosen:
+            if item["action"] != "new":
+                continue
+            try:
+                row = collectr.resolve(db, item)
+                if not row:
+                    raise ValueError("Ambiguous printing")
+                fields = catalogue.spec(row)
+                if row["game"] == "pokemon":
+                    fields["who"] = item["card"]["who"]
+                art = catalogue.reference(row, folder)
+                if art:
+                    fields["refs"] = [art]
+                item["spec"] = fields
+            except SOURCE_ERRORS:
+                return problem(
+                    request,
+                    f"Could not verify {item['name']}. Nothing was applied. Deselect this row and find it in the catalogue.",
+                )
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            wants, current = collectr.snapshot(c)
+            if current != version or not valid(c, key):
+                return problem(request, STALE, 409)
+            seen = set()
+            for item in chosen:
+                if item["action"] == "new":
+                    ident = item["spec"]["catalogue"]
+                    if ident in seen or any(w.get("catalogue") == ident for w in wants):
+                        return problem(
+                            request,
+                            "A printing is already in Sleeper or selected twice. Nothing was applied.",
+                            409,
+                        )
+                    seen.add(ident)
+            collectr.apply(c, chosen)
+            c.execute("DELETE FROM catalogue_cache WHERE key=?", (key,))
+        return page(request, "collectr.html", done=Counter(p["action"] for p in chosen))

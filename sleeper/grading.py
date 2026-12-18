@@ -215,15 +215,24 @@ def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple
 
 def to_submit(db: DB, want: dict) -> int:
     """Add a copy Luke has of the card a want names, to send for grading; the new card's id."""
-    return db.run(
+    with db.tx() as c:
+        return insert_submission_card(c, want)
+
+
+def insert_submission_card(c: sqlite3.Connection, want: dict) -> int:
+    """Add a raw copy in the same transaction as its new catalogue record."""
+    cur = c.execute(
         "INSERT INTO grading_cards (owner, line, game, name, want_id, state) VALUES (?, ?, ?, ?, ?, ?)",
-        ME,
-        str(want["who"])[:300],
-        str(want.get("set") or ""),
-        str(want["who"])[:300],
-        want["_id"],
-        TO_SUBMIT,
+        (
+            ME,
+            str(want["who"])[:300],
+            str(want.get("set") or ""),
+            str(want["who"])[:300],
+            want["_id"],
+            TO_SUBMIT,
+        ),
     )
+    return int(cur.lastrowid or 0)
 
 
 def money(raw: str, label: str) -> float | None:

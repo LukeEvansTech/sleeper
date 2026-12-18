@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Import Collectr CSV{% endblock %}
+{% block main %}
+{{ fkp.page_head("Import Collectr CSV",level=1,crumbs=[("Owned","/owned"),("Import","")]) }}
+{% if done %}
+<section class="panel pad" role="status">
+  <h2>Import complete</h2>
+  <p>{{ done.new + done.own }} added to Owned · {{ done.price }} existing market prices updated</p>
+  <a class="btn primary" href="/owned">View Owned</a>
+</section>
+{% elif plans %}
+<section class="panel pad">
+  <h2>Review {{ plans|length }} rows</h2>
+  <p>{{ counts.New }} new · {{ counts.Want }} wanted · {{ counts.Price }} newer prices · {{ counts.Current }} current · {{ counts.Review }} to review · {{ counts.Skipped }} skipped</p>
+  <p>Prices are USD per copy on {{ day }}. Only newer prices are preselected. Adding a want to Owned stops its search. Nothing is removed. Existing purchases, grades and quantities stay as they are.</p>
+</section>
+<form method="post" action="/collectr/apply">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="panel"><div class="scroll" role="region" tabindex="0" aria-label="Collectr preview">
+    <table class="wide-table">
+      <thead><tr><th>Card</th><th>Apply</th><th>CSV grade</th><th>Market</th><th>Decision</th></tr></thead>
+      <tbody>
+      {% for p in plans %}
+      <tr>
+        <td>{% if p.id %}<a href="/wants/{{ p.id }}">{{ p.name }}</a>{% elif p.lookup %}<a href="{{ p.lookup }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}{% if p.card and p.card.finish %} · {{ p.card.finish }}{% endif %}</td>
+        <td data-label="Apply">{% if p.action %}<input type="checkbox" name="selected" value="{{ p.i }}" aria-label="{{ p.note }} · {{ p.name }}"{% if p.action == 'price' %} checked{% endif %}>{% else %}—{% endif %}</td>
+        <td data-label="CSV grade">{{ p.grade or "—" }}</td>
+        <td data-label="Market">{{ p.usd | money if p.usd else "—" }}</td>
+        <td data-label="Decision"><b>{{ p.status }}</b> <small>{{ p.note }}</small></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div></div>
+  <div class="row">
+    {% if changes %}{{ fkp.button("Apply selected changes","primary") }}{% endif %}
+    <a class="btn" href="/collectr">Cancel</a>
+  </div>
+</form>
+{% else %}
+<form class="panel pad" method="post" action="/collectr/preview" enctype="multipart/form-data">
+  <p>Choose a Collectr export with market prices in US dollars. Check the proposed changes before adding any cards or updating valuations.</p>
+  <p class="muted">Graded Pokémon and Magic cards · up to 1,000 rows and 2 MB. Watchlist entries are skipped. Preview expires after 30 minutes.</p>
+  <div class="row">
+    <label>Collectr CSV <input type="file" name="file" required accept=".csv,text/csv"></label>
+    {{ fkp.button("Preview import", "primary") }}
+  </div>
+</form>
+{% endif %}
+{% endblock %}

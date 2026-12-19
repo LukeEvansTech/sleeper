@@ -40,6 +40,7 @@ from . import (
     pictures,
     quota,
     reports,
+    snipes,
     snipes_web,
     summary,
     sweep,
@@ -171,7 +172,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
     )
-    tabs = [*TABS, ("snipes", "Snipes", "/snipes")] if s.sniping else TABS
+    tracking = snipes.tracking(db, s)
+    tabs = [*TABS, ("snipes", "Snipes", "/snipes")] if tracking else TABS
     pages.register(tpl.env, "sleeper", tabs, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
@@ -324,7 +326,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             # Gixen bids in the listing's own currency, so a dollar figure goes only on USD listings.
             r["gixen_bid"] = r["bid_to"] if r.get("cur") == "USD" else None
             out.append(r)
-        if s.sniping:
+        if tracking:
             snipes_web.links(db, s, out)
         return out
 
@@ -697,7 +699,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     grading_web.add_routes(app, db, s.refs_dir, page)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
-    if s.sniping:
+    if tracking:
         snipes_web.add_routes(app, db, s, page)
     wantform.add_routes(app, db, page)
 

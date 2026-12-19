@@ -218,8 +218,8 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
                        changed_photo = listings.changed_photo OR full_size(excluded.img) != full_size(listings.img)
-                            OR (excluded.gallery != '' AND listings.gallery != ''
-                                AND NOT same_gallery(listings.gallery, excluded.gallery)),
+                            OR CASE WHEN '' IN (listings.gallery, excluded.gallery) THEN 0
+                                    ELSE NOT same_gallery(listings.gallery, excluded.gallery) END,
                        -- a browser search reads no gallery: what was kept stays
                        gallery_pics = CASE WHEN excluded.gallery IN (gallery, '') THEN gallery_pics ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
@@ -943,7 +943,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
             say(f"slab check: {slab_check(db, s, run_id)} not a PSA 10 slab")
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
-        if s.sniping:  # Recover interrupted approvals even when every eBay search failed.
+        tracking = snipes.tracking(db, s)
+        if tracking:  # Recover interrupted approvals even when every eBay search failed.
             snipes.update(db, s, run_id)
         row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
         deals = row["n"] if row else 0
@@ -956,7 +957,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             sent, status = alert(db, s, run_id, by_id)
         else:
             sent, status = 0, "off for this run"
-        if s.sniping and notify_on:
+        if tracking and notify_on:
             status = snipes.alerts(db, s, run_id if answered and not first else None, status)
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""

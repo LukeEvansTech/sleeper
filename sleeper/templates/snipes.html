@@ -3,7 +3,8 @@
 {% block title %}Snipes{% endblock %}
 {% block main %}
 {{ fkp.page_head("Snipes", level=1) }}
-<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery. Each bid needs your approval.</p>
+{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery, before taxes and fees. Each bid needs your approval.</p>
+{% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Check Gixen for active bids and results.</p>{% endif %}
 {% if rows %}
 <section class="panel">
   {{ fkp.panel_head("PSA 10 auctions") }}
@@ -12,10 +13,16 @@
     <div>
       <a href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
       <p>{{ fkp.badge(labels[q.state], 'warn' if q.state in ('review', 'uncertain') else 'ok' if q.state == 'scheduled' else '') }}
-        · {{ q.ends | when }} · Bid {{ (q.bid / 100) | bid }} · {{ ((q.bid + q.delivery) / 100) | bid }} delivered</p>
+        · {{ q.ends | when }} · Bid {{ (q.bid / 100) | bid }} · {{ ((q.bid + q.delivery) / 100) | bid }} with delivery</p>
     </div>
   </div>
   {% endfor %}
 </section>
-{% else %}<section class="panel">{{ fkp.empty("No snipes yet", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
+{% elif p == 1 %}<section class="panel">{{ fkp.empty("No snipes yet", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
+{% if p > 1 or more %}
+<nav class="row" aria-label="Snipe pages">
+  {% if p > 1 %}<a rel="prev" href="/snipes?p={{ p - 1 }}">Previous page</a>{% endif %}
+  {% if more %}<a rel="next" href="/snipes?p={{ p + 1 }}">Next page</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

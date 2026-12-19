@@ -36,7 +36,7 @@ SITE = r"""
       if (scenario === "changed") html = html.replace("value=Add", "value=Add formaction=/new");
     } else if (path === "/autosnipe.php" && posted) {
       const data = req.postData();
-      if (data.includes("itemid=123456789012&maxbid=34.98") &&
+      if (data.includes("itemid=123456789012&maxbid=MAX_BID") &&
           data.includes("username=tester&password=fake")) {
         headers["Set-Cookie"] = "done=yes; Path=/";
       }
@@ -52,6 +52,8 @@ SITE = r"""
     "scenario,price,expected",
     [
         ("login", "34.98", "scheduled"),
+        ("grouped", "US $1,034.98", "scheduled"),
+        ("grouped", "US $10,34.98", "uncertain"),
         ("signed-in", "34.98", "scheduled"),
         ("signed-in", "19.99", "uncertain"),
         ("login", "19.99", "uncertain"),
@@ -68,12 +70,14 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expec
     source = source.replace("await route.continue();", "await respond(route);")
     assert SITE in source and "route.continue()" not in source
     source = source.replace("www.gixen.com", "gixen.example").replace("RECEIPT", price)
+    bid = 103498 if scenario == "grouped" else 3498
+    source = source.replace("MAX_BID", f"{bid/100:.2f}")
     script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
     monkeypatch.setattr(gixen, "SCRIPT", script)
     settings = Snipes(username="tester", password="fake")
     approved = []
     assert (
-        gixen.schedule(settings, "123456789012", 3498, lambda: approved.append(1) or True)
+        gixen.schedule(settings, "123456789012", bid, lambda: approved.append(1) or True)
         == expected
     )
     assert approved == ([] if scenario in ("missing", "existing") else [1])

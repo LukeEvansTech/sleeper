@@ -7,12 +7,14 @@ import hmac
 import time
 from typing import Callable
 
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
 from . import snipes
 from .config import Settings
 from .db import DB
+
+PER_PAGE = 50
 
 
 def links(db: DB, s: Settings, rows: list[dict]) -> None:
@@ -20,7 +22,9 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     bids = {
         x["item_id"]: x
         for x in db.all(
-            "SELECT item_id,bid,state FROM snipes WHERE state IN ('review','checking','sending','scheduled','uncertain')"
+            "SELECT item_id,bid,state FROM snipes WHERE state IN (?,?,?,?) OR (? AND state='review')",
+            *snipes.RESERVED,
+            s.sniping,
         )
     }
     for r in rows:
@@ -30,10 +34,15 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
-    def render(request: Request, item: str = "", error: str = "", status: int = 200):
+    def render(request: Request, item: str = "", error: str = "", status: int = 200, *, p: int = 1):
         with db.tx() as c:
             total, held, prints = snipes.reserved(c)
-        common = {"reserved": total, "budget": s.snipes.budget, "labels": snipes.LABELS}
+        common = {
+            "reserved": total,
+            "budget": s.snipes.budget,
+            "labels": snipes.LABELS,
+            "enabled": s.sniping,
+        }
         if item:
             row = db.one(
                 """SELECT s.*, l.img, l.usd, l.active, l.ends AS listing_end FROM snipes s
@@ -41,7 +50,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                            WHERE s.item_id=?""",
                 item,
             )
-            if not row:
+            if not row or (not s.sniping and row["state"] == "review"):
                 raise HTTPException(404, "Snipe not found")
             q = dict(row)
             if q["state"] == "scheduled":
@@ -79,11 +88,24 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             ):
                 response.headers["Refresh"] = "5"
         else:
-            rows = db.all("""SELECT * FROM snipes
-                           ORDER BY CASE state WHEN 'review' THEN 1 WHEN 'checking' THEN 2
-                           WHEN 'uncertain' THEN 2 WHEN 'scheduled' THEN 3 ELSE 4 END,
-                           CASE WHEN state='review' THEN ends END, updated DESC""")
-            response = page(request, "snipes.html", rows=rows, **common)
+            rows = db.all(
+                """SELECT * FROM snipes WHERE ? OR state!='review'
+                   ORDER BY CASE state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
+                            WHEN 'sending' THEN 1 WHEN 'review' THEN 2 WHEN 'scheduled' THEN 3 ELSE 4 END,
+                            CASE WHEN state='review' THEN ends END, updated DESC, item_id
+                   LIMIT ? OFFSET ?""",
+                s.sniping,
+                PER_PAGE + 1,
+                (p - 1) * PER_PAGE,
+            )
+            response = page(
+                request,
+                "snipes.html",
+                rows=rows[:PER_PAGE],
+                p=p,
+                more=len(rows) > PER_PAGE,
+                **common,
+            )
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -95,12 +117,15 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         return response
 
     @app.get("/snipes")
-    def index(request: Request):
-        return render(request)
+    def index(request: Request, p: int = Query(1, ge=1, le=1_000_000)):
+        return render(request, p=p)
 
     @app.get("/snipes/{item}")
     def review(request: Request, item: str):
         return render(request, item)
+
+    if not s.sniping:
+        return
 
     @app.post("/snipes/{item}")
     def decide(

@@ -126,8 +126,10 @@ async (page) => {
           const price = cells[columns.amount]
             ?.replace(/^(?:USD|US)?\s*\$?\s*/i, "")
             .replace(/\s*USD$/i, "");
+          // Compare both exact USD displays without accepting arbitrary separators.
+          const grouped = bid.replace(/\B(?=(?:\d{3})+\.)/g, ",");
           return cells[columns.state]?.toUpperCase() === "SCHEDULED" &&
-            price === bid
+            (price === bid || price === grouped)
             ? "scheduled"
             : "exists";
         }

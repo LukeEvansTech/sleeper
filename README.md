@@ -139,7 +139,9 @@ label read, known delivery, a USD auction and at least three comparable sales in
 auction can qualify even if its expected finish keeps it out of Deals. Sleeper uses the lowest
 of the ceiling for that card, half the sale median and $50, subtracts delivery, then rounds down and
 checks the next bid. Sleeper needs a Browse API search to verify the currency and photo gallery.
-It skips auctions with five minutes or less left or replaced photos.
+It skips auctions with five minutes or less left. A different main photo or a changed set
+of gallery photos rules out the auction, even if the old pictures later return. Sleeper
+recognizes common eBay thumbnail sizes but treats unfamiliar photo URLs as changes.
 
 To enable this feature, use an authenticated internal HTTPS route and set `SLEEPER_PUBLIC_URL`
 to its origin. Configure the Browse API and slab reader. New proposals and approvals require
@@ -155,8 +157,12 @@ in the service environment and restart Sleeper.
 - Set `SLEEPER_SNIPES=1`. Optional whole-number settings are `SLEEPER_SNIPE_PERCENT` (50),
   `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
   An invalid or blank limit disables sniping. Both dollar limits include delivery to the
-  forwarding address. Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing
-  Gixen snipes stay live.
+  forwarding address. Taxes, import charges and onward shipping are extra.
+
+Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing Gixen snipes stay live.
+The Snipes pages stay available read-only for existing reservations. Sweeps still recover
+interrupted checks and send outstanding results when a notification channel is available.
+Re-enable sniping to release reservations in Sleeper. Each new bid still needs approval.
 
 Approval reserves the full delivered amount. The page refreshes while Sleeper checks Gixen
 and sends an alert with the result. Sleeper uses the bundled Playwright CLI in a

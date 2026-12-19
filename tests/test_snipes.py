@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit import push
-from sleeper import config, ebay_api, gixen, snipes, sweep
+from sleeper import config, ebay_api, gixen, snipes, snipes_web, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 from test_web import FakeBrowser
@@ -125,6 +125,7 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert detail["gixen_url"] == URL + PATH and detail["links"][0]["url"] == URL + PATH
     page = e.client.get(PATH)
     assert "Approve bid of $34.98" in page.text and "$39.98" in page.text
+    assert "Taxes, import charges and onward shipping are extra" in page.text
     assert KEY not in page.text and KEY not in repr(e.s)
     assert "no-store" in page.headers["cache-control"]
     assert re.search('name="ticket" value="([^"]+)"', page.text)[1] == e.q()["ticket"]
@@ -157,6 +158,37 @@ def test_closed_by_default(env):
         assert client.get(PATH).status_code == 404
         assert client.post(PATH, data={"key": KEY, "decision": "approve"}).status_code == 404
         assert not e.calls
+
+
+@pytest.mark.parametrize("before,after", [("sending", "uncertain"), ("scheduled", "scheduled")])
+def test_disabled_sniping_keeps_reservations_and_sends_results(env, before, after):
+    off = replace(env.s, snipes=config.Snipes(enabled=False, key=""))
+    env.db.run("UPDATE snipes SET state=?, updated=updated-310, notified=0", before)
+    env.notices.clear()
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    for _ in range(2):
+        sweep.run(env.db, off, browser=lambda: FakeBrowser([ebay_api.row(env.item)]))
+    assert env.q()["state"] == after and env.q()["notified"]
+    assert [a[1] for a, _ in env.notices] == ["PSA 10 · " + snipes.LABELS[after]]
+    assert snipes.LABELS[after] in client.get("/snipes").text
+    assert client.get(f"/api/v1/deals/{ITEM}/psa").json()["gixen_url"] == URL + PATH
+    page = client.get(PATH).text
+    assert "Sniping is off" in page and "$39.98" in page and "Approval key" not in page
+    for action in ("release", "approve"):
+        data = {"decision": action, "key": KEY, "ticket": env.q()["ticket"]}
+        assert client.post(PATH, data=data, headers={"origin": URL}).status_code == 405
+    assert env.q()["state"] == after and not env.calls
+
+
+def test_snipe_pages_put_uncertain_bids_first(env, monkeypatch):
+    monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
+    env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
+               sales,ends,revision,'other','uncertain',1,updated,0 FROM snipes""")
+    first = env.client.get("/snipes").text
+    second = env.client.get("/snipes?p=2").text
+    assert snipes.LABELS["uncertain"] in first and PATH not in first
+    assert 'href="/snipes?p=2"' in first and 'href="/snipes?p=1"' in second
+    assert PATH in second and "Next page" not in second
 
 
 def test_approval_uses_browser_origin(env):

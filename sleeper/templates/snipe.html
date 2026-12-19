@@ -4,6 +4,7 @@
 {% block main %}
 {{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("PSA 10", "")]) }}
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
+{% if not enabled %}<p>Sniping is off. This page is read-only. Check Gixen for active bids and results.</p>{% endif %}
 <section class="panel">
   {{ fkp.panel_head(labels[q.state]) }}
   <div class="pad">
@@ -16,10 +17,11 @@
         <dt>90-day median</dt><dd>{{ q.median | bid }} from {{ q.sales }} PSA 10 sales</dd>
         <dt>Gixen max bid</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
         <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
-        <dt>Maximum delivered</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>
-        <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }} of {{ budget | bid }}</dd>
+        <dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>
+        <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}{% if enabled %} of {{ budget | bid }}{% endif %}</dd>
       </dl>
     </div>
+    <p>The budget includes delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
     <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a> · <a href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a></p>
     {% if q.state == 'review' %}
       {% if why %}<p>{{ why }}</p>{% else %}
@@ -31,7 +33,7 @@
       <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
       {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
     {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
-    {% if q.state == 'review' or release %}
+    {% if enabled and (q.state == 'review' or release) %}
     <form method="post" action="/snipes/{{ q.item_id }}">
       <input type="hidden" name="ticket" value="{{ q.ticket }}">
       <label>Approval key <input type="password" name="key" required autocomplete="current-password"></label>

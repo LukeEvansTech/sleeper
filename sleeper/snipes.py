@@ -100,6 +100,13 @@ def has_recipient(db: DB, s: Settings) -> bool:
     return bool(s.common.apprise_urls.strip() or (s.common.push_on and push.phones(db)))
 
 
+def tracking(db: DB, s: Settings) -> bool:
+    """Disabling new bids must leave existing commitments and stop notices visible."""
+    return s.sniping or bool(
+        db.one("SELECT 1 FROM snipes WHERE state IN (?,?,?,?,'stopped') LIMIT 1", *RESERVED)
+    )
+
+
 def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, dict]:
     if not s.sniping or not has_recipient(db, s):
         return {}
@@ -203,6 +210,8 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       notified=0,notifying_until=0 WHERE state IN ('checking','sending') AND updated < ?""",
             (now - 300,),
         )
+        if not s.sniping:
+            return
         c.execute(
             """UPDATE snipes SET state='expired', updated=? WHERE state='review' AND
                   (ends <= ? OR item_id NOT IN (SELECT item_id FROM listings WHERE active AND kind='psa')
@@ -228,7 +237,7 @@ def update(db: DB, s: Settings, run_id: int) -> None:
 
 
 def alerts(db: DB, s: Settings, run_id: int | None, status: str) -> str:
-    extra = tell(db, s, run_id)
+    extra = tell(db, s, run_id if s.sniping else None)
     if not extra:
         return status
     return ", ".join(sorted(set(extra + ([] if status == "nothing new" else [status]))))
@@ -264,7 +273,7 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
         ends = dt.datetime.fromisoformat(row["ends"]).astimezone(ZoneInfo(s.common.timezone))
         body = (
             f"{row['title']} · bid ${row['bid']/100:.2f}, "
-            f"${(row['bid']+row['delivery'])/100:.2f} delivered. "
+            f"${(row['bid']+row['delivery'])/100:.2f} with delivery before taxes and fees. "
             f"Ends {ends:%a %d %b %H:%M %Z}."
         )
         status = ""
@@ -273,7 +282,7 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
                 s.common.apprise_urls,
                 f"PSA 10 · {LABELS[row['state']]}",
                 body,
-                s.common.link(f"/snipes/{i}"),
+                s.common.link(f"/snipes/{i}") if s.snipe_origin else "",
                 "Review snipe",
                 db=db,
                 common=s.common,

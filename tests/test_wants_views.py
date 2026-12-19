@@ -2,7 +2,6 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from pagetext import plain
 from sleeper import checklists, config, grading
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -35,17 +34,15 @@ def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
     assert "<table" in page and 'class="grid"' not in page
 
 
-def test_the_cards_view_shows_pictures_only_grouped_by_franchise_in_the_tables_order(client):
+def test_cards_separate_the_photo_from_the_want_in_table_order(client):
     page = client.get("/wants?view=cards").text
-    assert "<table" not in page and "popover" not in page  # a click opens the want, not the picture
-    assert (
-        '<li class="cell" id="want-1"><a class="cell-link" '
-        'href="/?want=1&amp;show=all" title="Vegito"><span class="ph tall">'
-        '<img loading="lazy" src="/refs/a.jpg" alt="Vegito"></span></a></li>'
-    ) in page
-    words = plain(page)
-    assert "Vegito" not in words and "Goku" not in words  # names only in alt and title
-    assert '<span class="no-ph">Scar</span>' in page  # no picture: the name, not a blank
+    assert "<table" not in page
+    tile = page.split('id="want-1">', 1)[1].split("</li>", 1)[0]
+    photo, detail = tile.split('<a class="cell-link" href="/?want=1&amp;show=all">')
+    assert 'class="ph tall"' in photo and 'src="/refs/a.jpg"' in photo and "popover" in photo
+    assert "Vegito" in detail and "<button" not in detail
+    missing = page.split('id="want-2">', 1)[1].split("</li>", 1)[0]
+    assert "No photo" in missing and "Scar" in missing and "popover" not in missing
     table = client.get("/wants?view=table").text
     order = [
         table.index(f'id="want-{n}"') for n in (3, 1, 2)
@@ -241,6 +238,7 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     assert head["cards"][1]["href"] == "https://scryfall.com/card/fin/520"
     assert head["cards"][1]["image"] == "https://img.example/520.jpg"
     dbs = next(f for f in got["subsets"] if f["franchise"] != "Final Fantasy")
+    assert [c["image_full"] for x in dbs["sets"] for c in x["cards"]][0] == "/refs/a.jpg"
     assert [c["image"] for x in dbs["sets"] for c in x["cards"]][0] == "/small/a.jpg"
     assert client.get("/api/v1/wants?q=nomatch").json()["subsets"] == []
     # a search keeps the cards it names, the owned one too, and the count stays whole

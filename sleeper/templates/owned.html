@@ -21,7 +21,7 @@
 {% if not cards %}
 <div class="panel">{{ fkp.empty("No owned cards yet", "Use Owned on a want once the card is yours.", "Open wants", "/wants") }}</div>
 {% elif grid %}
-{{ fkp.picture_grid(tiles, "card") }}
+{{ fkp.picture_grid(tiles, "card", preview="owned") }}
 {% else %}
 <div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="{{ 'form-table' if buying else 'wide-table' }}">
   <thead><tr><th>Card</th>{% if buying %}<th>Purchase</th>{% else %}<th>Grade</th><th>Since</th><th>Paid</th><th>Worth</th><th class="r">Actions</th>{% endif %}</tr></thead>
@@ -30,15 +30,15 @@
   <tr id="own-{{ c.w._id }}" data-q="{{ find.want(c.w, c.grade) }}"{% if buying %} data-missing="{{ 1 if c.paid_minor is none else 0 }}"{% endif %}>
     <td><div class="item">
       {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
-      <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small>{{ c.w.set }}{% if buying %} · {{ c.grade }}{% endif %}</small></div>
+      <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small><a href="/wants/{{ c.w._id }}">{{ c.w.set }}{% if buying %} · {{ c.grade }}{% endif %}</a></small></div>
     </div></td>
     {% if buying %}
     <td>{{ purchase.form(c.w, today, inline=true) }}</td>
     {% else %}
-    <td data-label="Grade">{{ c.grade }}</td>
-    <td data-label="Since">{{ fkp.day(c.owned_on) }}</td>
-    <td data-label="Paid"><span class="num">{{ paid(c) or "—" }}</span></td>
-    <td data-label="Worth">{% if not c.value %}<span class="muted">{{ no_price }}</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</td>
+    <td data-label="Grade"><a href="/wants/{{ c.w._id }}">{{ c.grade }}</a></td>
+    <td data-label="Since"><a href="/wants/{{ c.w._id }}">{{ fkp.day(c.owned_on) }}</a></td>
+    <td data-label="Paid"><a href="/wants/{{ c.w._id }}"><span class="num">{{ paid(c) or "—" }}</span></a></td>
+    <td data-label="Worth"><a href="/wants/{{ c.w._id }}">{% if not c.value %}<span class="muted">{{ no_price }}</span>{% else %}<span class="num">{{ c.value.usd | money }}</span>{% if c.copies > 1 %} <small class="muted">each</small>{% endif %} <small class="muted">{% if c.value.source == 'sold' %}median of {{ c.value.n }} sales, last {{ fkp.day(c.value.last) }}{% else %}Collectr market{% if c.value.last %}, {{ fkp.day(c.value.last) }}{% endif %}{% endif %}</small>{% endif %}</a></td>
     <td class="r"><form class="acts" method="post" action="/wants/{{ c.w._id }}/want-again"><a class="btn" href="/wants/{{ c.w._id }}">Edit</a>{{ fkp.button("Want again") }}</form></td>
     {% endif %}
   </tr>

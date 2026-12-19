@@ -11,7 +11,7 @@
 <div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}</div>
 {{ fkp.view_switch("/ended", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if rows and cards %}
-{{ fkp.picture_grid(tiles, "ended deal") }}
+{{ fkp.picture_grid(tiles, "ended deal", preview="ended") }}
 {% elif rows %}
 {{ table(rows, 'Ended deals', true) }}
 {% else %}

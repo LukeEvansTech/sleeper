@@ -611,11 +611,12 @@ def test_cardtrader_tiles_use_the_selected_art_but_never_as_a_seller_photo(env):
     thumb = "/small/chosen.jpg"
     for show in ("new", "deals", "all"):
         (row,) = client.get(f"/api/v1/deals?show={show}").json()["deals"]
-        assert row["image"] == thumb
+        assert row["image"] == thumb and row["image_full"] == "/refs/chosen.jpg"
     assert client.get(thumb).headers["content-type"] == "image/jpeg"
     assert client.get("/api/search").json()["deals"][0]["img"] == thumb
     for view in ("table", "cards"):
-        assert f'src="{thumb}"' in client.get(f"/?show=all&view={view}").text
+        page = client.get(f"/?show=all&view={view}").text
+        assert f'src="{thumb}"' in page and 'src="/refs/chosen.jpg"' in page
     detail = client.get("/api/v1/deals/ct327-1/raw").json()
     assert detail["image"] == thumb and detail["photo"] == "" and not detail["gallery"]
     assert detail["seller_info"] == {

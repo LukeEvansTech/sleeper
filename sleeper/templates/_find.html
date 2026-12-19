@@ -61,6 +61,7 @@
   box.addEventListener("input", apply);
   box.addEventListener("keydown", (e) => { if (e.key === "Escape") { box.value = ""; apply(); } });
   document.addEventListener("keydown", (e) => {
+    if (document.querySelector(".zoom-pop:popover-open")) return;
     if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest("input, textarea, select, [contenteditable]")) return;
     e.preventDefault();

@@ -317,6 +317,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             r["want"] = w
             r["mark"] = checklists.mark(w["_id"], have, mine)
             r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
+            r["figure"] = (bid if r["item_id"].startswith("ct") else money)(r["v"].total)
             if r["outcome"] and r.get("auction"):
                 if sold_rows is None:
                     sold_rows = [dict(x) for x in db.all("SELECT * FROM sold")]

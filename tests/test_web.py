@@ -912,7 +912,7 @@ def test_export_checklist(env, monkeypatch):
         assert f'name="code" value="{"EVA" if code == "UE15BT" else "FIN"}:{code}"' in page
     assert 'name="kind" value="Surge foil"' in page and 'name="kind" value="SR★★"' in page
     r = client.get("/export/download?code=EVA:UE15BT")
-    assert r.status_code == 200
+    assert r.status_code == 200 and 'popovertarget="photo" aria-label="Enlarge ' in r.text
     assert 'filename="card-wants-UE15BT-' in r.headers["content-disposition"]
     assert "data:image/jpeg;base64," in r.text and "UE15BT/EVA-1-005_p1 SR★★" in r.text
     every = client.get("/export/download").text

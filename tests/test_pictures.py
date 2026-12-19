@@ -28,7 +28,10 @@ def test_a_sweep_keeps_a_photo_once_and_pages_load_the_kept_copy(env, monkeypatc
     assert asked == ["https://i.ebayimg.com/images/g/x/s-l500.jpg"]
     assert pictures.keep(db, img_dir) == 0  # kept once, never asked for again
     shown = client.get("/api/v1/deals?show=all").json()["deals"]
-    assert "/img/abc.jpg" in [d["image"] for d in shown]
+    listing = next(d for d in shown if d["image"] == "/img/abc.jpg")
+    assert listing["image_full"] == "https://i.ebayimg.com/images/g/x/s-l1600.jpg"
+    cards = client.get("/?show=all&view=cards").text
+    assert 'src="/img/abc.jpg"' in cards and listing["image_full"] in cards
     assert 'src="/img/abc.jpg"' in client.get("/?show=all").text
     got = client.get("/img/abc.jpg")
     assert got.status_code == 200 and "immutable" in got.headers["cache-control"]

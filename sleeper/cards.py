@@ -1,4 +1,4 @@
-"""The Cards view every list page can switch to: pictures only, a heading per franchise."""
+"""The Cards view every list page can switch to: photos and linked captions, a heading per franchise."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from fieldkit import pages
 from markupsafe import Markup
 
-from . import find
+from . import find, pictures
 from .export import MTG_NUMBER, print_set
 from .match import card_numbers
 
@@ -145,6 +145,8 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
                 if str(r.get("img") or "").startswith(("https://", "http://"))
                 else r.get("card_art", "")
             ),
+            "full": pictures.preview(r),
+            "figure": r.get("figure", ""),
             "closed": False,
             "franchise": of(r["want"]),
             "caption": pills(r.get("mark", ""), finish(r)),

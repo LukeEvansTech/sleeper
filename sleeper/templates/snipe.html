@@ -9,7 +9,7 @@
   {{ fkp.panel_head(labels[q.state]) }}
   <div class="pad">
     <div class="row">
-      {% if q.img and q.img.startswith('https://') %}{{ fkp.picture(q.img, "Listing photo", full=q.img | ebay_img(1600), cls="medium") }}{% endif %}
+      {% if q.img and q.img.startswith('https://') %}{{ fkp.picture(q.img, "Listing photo", full=q.img | ebay_img(1600), id="listing", cls="medium") }}{% endif %}
       <dl class="facts">
         <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
         <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>

@@ -124,6 +124,9 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     detail = e.client.get(f"/api/v1/deals/{ITEM}/psa").json()
     assert detail["gixen_url"] == URL + PATH and detail["links"][0]["url"] == URL + PATH
     page = e.client.get(PATH)
+    photo, approval = page.text.split('<form method="post" action="/snipes/', 1)
+    assert 'popovertarget="fk-zoom-listing"' in photo and "s-l1600.jpg" in photo
+    assert "popover" not in approval
     assert "Approve bid of $34.98" in page.text and "$39.98" in page.text
     assert "Taxes, import charges and onward shipping are extra" in page.text
     assert KEY not in page.text and KEY not in repr(e.s)

@@ -70,7 +70,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   keeps listings whose title agrees with that print's number and star count. Prints split from one
   card carry `family` (the card's want ID) and `match` (its name): they share one eBay search and
   one set of sold comps, each listing goes to one print, and a deal whose photo matches a sibling's
-  art moves to that sibling. Clicking a want opens its live listings and deals.
+  art moves to that sibling. Click a photo to enlarge it. Click the name of a want to open its
+  live listings and deals. Closing a photo keeps your place, filters and sort order.
 - **Deal**: under the ceiling and either `great`, `good` or `unknown` (no sold prices yet). A raw
   copy rated `fair` or `high` still counts when grading it costs under 85% of the PSA 10 sold
   median. Anything else under the ceiling is listed but not alerted.

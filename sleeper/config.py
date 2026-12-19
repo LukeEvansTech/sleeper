@@ -95,17 +95,30 @@ class Settings:
     snipes: Snipes = field(default_factory=Snipes)
 
     @property
+    def snipe_origin(self) -> str:
+        """Match the browser's HTTPS Origin, including only a non-default port."""
+        try:
+            url = urlsplit(self.common.public_url)
+            host, port = url.hostname, url.port
+        except ValueError:
+            return ""
+        if url.scheme != "https" or not host or url.username is not None:
+            return ""
+        if url.path or url.query or url.fragment:
+            return ""
+        if ":" in host:
+            host = f"[{host}]"
+        return f"https://{host}" + ("" if port in (None, 443) else f":{port}")
+
+    @property
     def sniping(self) -> bool:
         opts = self.snipes
-        origin = urlsplit(self.common.public_url)
         return bool(
             opts.enabled
             and self.ebay_api
             and self.common.llm_url
             and (self.common.apprise_urls.strip() or self.common.push_on)
-            and origin.scheme == "https"
-            and origin.hostname
-            and not origin.path
+            and self.snipe_origin
             and opts.username
             and opts.password
             and len(opts.key.strip()) >= 24

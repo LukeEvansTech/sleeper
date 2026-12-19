@@ -116,6 +116,8 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
     )
     if not rows:
         return {}
+    with db.tx() as c:
+        owned = owned_prints(c)
     wants = {w["_id"]: w for w in db.wants(enabled_only=True)}
     comps = value.comps([dict(x) for x in db.all("SELECT * FROM sold")], dt.date.today())
     defaults = db.defaults()
@@ -123,7 +125,7 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
     for row in rows:
         r = dict(row)
         w = wants.get(r["want_id"])
-        if not w:
+        if not w or overlaps(printing(w), owned):
             continue
         q = proposal(s, r, w, comps, defaults) if checked else quote(s, r, w, comps, defaults)
         if q:
@@ -136,6 +138,11 @@ def printing(w: dict) -> str:
     name = checklists.NUMBER.sub(" ", w["who"])
     fallback = (str(w.get("set") or "").strip().casefold(), " ".join(name.casefold().split()))
     return json.dumps([w.get("lang") or "english", checklists.key(w), fallback])
+
+
+def owned_prints(c: sqlite3.Connection) -> set[str]:
+    rows = c.execute("SELECT w.spec FROM wants w JOIN owned o ON o.want_id=w.id")
+    return {printing(json.loads(r[0])) for r in rows}
 
 
 def overlaps(candidate: str, held: set[str]) -> bool:
@@ -220,7 +227,7 @@ def update(db: DB, s: Settings, run_id: int) -> None:
             )
 
 
-def alerts(db: DB, s: Settings, run_id: int, status: str) -> str:
+def alerts(db: DB, s: Settings, run_id: int | None, status: str) -> str:
     extra = tell(db, s, run_id)
     if not extra:
         return status
@@ -234,11 +241,11 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
     results = []
     for row in db.all(
         """SELECT * FROM snipes WHERE notified=0 AND
-             ((state IN ('scheduled','uncertain','stopped') AND (item_id=? OR ? IS NOT NULL))
+             ((state IN ('scheduled','uncertain','stopped') AND (item_id=? OR ?=''))
               OR (state='review' AND item_id IN (SELECT item_id FROM listings
                   WHERE kind='psa' AND active AND last_run=?)))""",
         item,
-        run_id,
+        item,
         run_id,
     ):
         # Claim just this ticket and status. Release the database before sending, and let a
@@ -302,7 +309,7 @@ def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> dict | None:
                   AND item_id NOT IN (SELECT item_id FROM outcomes WHERE status IN ('sold','unsold'))""",
         (q["item_id"], q["want_id"]),
     ).fetchone()
-    if not w or not r:
+    if not w or not r or overlaps(q["printing"], owned_prints(c)):
         return None
     sales = c.execute(
         "SELECT * FROM sold WHERE want_id=? AND kind='psa' AND star=?",
@@ -360,8 +367,20 @@ class Refused(ValueError):
     """A conflicting decision, safe to show without any request data."""
 
 
+def auction_end(q: dict) -> str:
+    """Honour a later end seen since approval, even if the listing is no longer active."""
+    return max(q["ends"], q.get("listing_end") or "")
+
+
 def releasable(q: dict) -> bool:
-    return q["state"] in RESERVED and int(time.time()) - q["updated"] >= 300
+    now = int(time.time())
+    if now - q["updated"] < 300:
+        return False
+    if q["state"] == "scheduled":
+        # Browse stores local time truncated to minutes. Wait out the whole ending minute.
+        end = dt.datetime.fromisoformat(auction_end(q)).replace(fold=1)
+        return now >= end.timestamp() + 60
+    return q["state"] == "uncertain"
 
 
 def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | None:
@@ -374,12 +393,17 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | N
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
         row = c.execute(
-            "SELECT * FROM snipes WHERE item_id=? AND ticket=?", (item, ticket)
+            """SELECT s.*, l.ends AS listing_end FROM snipes s
+                   LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+                   WHERE s.item_id=? AND s.ticket=?""",
+            (item, ticket),
         ).fetchone()
         if not row:
             raise Refused("This proposal changed. Review it again.")
         q = dict(row)
-        if action == "release" and releasable(q):
+        if action == "release":
+            if not releasable(q):
+                raise Refused("This reservation cannot be released yet.")
             c.execute("UPDATE snipes SET state='closed',updated=? WHERE ticket=?", (now, ticket))
             return None
         if q["state"] != "review" or action not in ("approve", "skip"):

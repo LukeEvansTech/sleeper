@@ -943,21 +943,21 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
             say(f"slab check: {slab_check(db, s, run_id)} not a PSA 10 slab")
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
-        if s.sniping and answered:
+        if s.sniping:  # Recover interrupted approvals even when every eBay search failed.
             snipes.update(db, s, run_id)
         row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
         deals = row["n"] if row else 0
-        first = not db.get("baseline_done", False)
+        first = not db.get("baseline_done", False) and not only and not want_ids
         if not searched and not offers:
             sent, status = 0, "nothing searched"
-        elif notify_on and first and not only and not want_ids:
+        elif notify_on and first:
             sent, status = baseline(db, s, run_id, deals)
         elif notify_on:
             sent, status = alert(db, s, run_id, by_id)
-            if s.sniping and answered:
-                status = snipes.alerts(db, s, run_id, status)
         else:
             sent, status = 0, "off for this run"
+        if s.sniping and notify_on:
+            status = snipes.alerts(db, s, run_id if answered and not first else None, status)
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.

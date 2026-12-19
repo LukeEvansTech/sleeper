@@ -147,7 +147,9 @@ an Apprise destination or a registered phone with Apple push configured. Set the
 in the service environment and restart Sleeper.
 
 - Set `SLEEPER_GIXEN_USERNAME` and `SLEEPER_GIXEN_PASSWORD` from your secret store. Use
-  Gixen credentials for an account already linked to eBay.
+  Gixen credentials for an account already linked to eBay. Sleeper blocks a form submission
+  if the encoded credentials differ from what you configured. This can affect non-ASCII
+  characters on older pages.
 - Generate a separate random `SLEEPER_SNIPE_APPROVAL_KEY` of at least 24 characters.
   Save it in your password manager. Never put these secrets in a URL.
 - Set `SLEEPER_SNIPES=1`. Optional whole-number settings are `SLEEPER_SNIPE_PERCENT` (50),
@@ -167,10 +169,12 @@ While a bid is reserved, Sleeper blocks other bids for that want or printing. If
 lacks a collector number, Sleeper compares the name, set and language. The budget covers
 Sleeper submissions only.
 
-Check the result in Gixen. After a snipe ends or you confirm it is absent, use **Release
-reservation** on the snipe page. This action becomes available after five minutes and only
-changes Sleeper's budget. Cancel or change an active snipe directly in Gixen. Record wins in
-Owned before releasing the reservation.
+Check the result in Gixen and record wins in Owned before using **Release reservation**.
+Sleeper also checks Owned for duplicate wants of the same printing. Confirmed bids stay
+locked through the auction's final minute, even if you cancel in Gixen. For an uncertain
+result, wait at least five minutes and confirm the bid has ended or is absent before
+releasing. Release only frees the budget and the want in Sleeper. Cancel or change an
+active snipe directly in Gixen.
 
 ## Market reports
 

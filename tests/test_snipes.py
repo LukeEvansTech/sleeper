@@ -159,6 +159,24 @@ def test_closed_by_default(env):
         assert not e.calls
 
 
+def test_approval_uses_browser_origin(env):
+    def configured(url):
+        return replace(env.s, common=replace(env.s.common, public_url=url))
+
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    for invalid in ("http://sleeper.example", URL + ":bad", URL + "/other", URL + "?test"):
+        assert not configured(invalid).sniping
+    port = configured(URL + ":8443")
+    assert port.snipe_origin == URL + ":8443"
+    client = TestClient(create_app(port, env.db), base_url=URL)
+    assert client.post(PATH, headers={"origin": URL}, data=data).status_code == 403
+    assert not env.calls
+    standard = configured("https://SLEEPER.EXAMPLE:443")
+    client = TestClient(create_app(standard, env.db), base_url=URL)
+    response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
+    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+
+
 def test_skip_is_final(env):
     assert env.post("skip").status_code == 303
     env.run()
@@ -256,6 +274,7 @@ def test_double_tap_and_crash_after_add(env, monkeypatch):
     assert env.post().status_code == 303
     env.run()
     assert env.q()["state"] == "uncertain" and env.post().status_code == 409
+    assert env.post("release").status_code == 409
     env.db.run("UPDATE snipes SET updated=updated-310")
     assert env.post("release").status_code == 303 and env.q()["state"] == "closed"
     assert env.post().status_code == 409
@@ -277,6 +296,26 @@ def test_crash_reserves_the_bid_and_alerts_without_retry(env, monkeypatch):
     env.run()
     assert env.q()["notified"] and not env.calls
     assert env.post().status_code == 409
+
+
+@pytest.mark.parametrize("before,after", [("checking", "stopped"), ("sending", "uncertain")])
+def test_crash_recovery_during_ebay_outage(env, before, after):
+    env.db.run("UPDATE snipes SET state=?,updated=updated-310", before)
+    assert env.post("release").status_code == 409
+    env.notices.clear()
+
+    def offline(notify_on):
+        run_id = sweep.run(
+            env.db, env.s, browser=lambda: FakeBrowser(None), want_ids=[1], notify_on=notify_on
+        )
+        assert env.db.one("SELECT status FROM runs WHERE id=?", run_id)["status"] == "failed"
+
+    offline(False)
+    assert env.q()["state"] == after and not env.q()["notified"] and not env.notices
+    offline(True)
+    offline(True)
+    assert env.q()["notified"] and not env.calls
+    assert [a[1] for a, _ in env.notices] == ["PSA 10 · " + snipes.LABELS[after]]
 
 
 def test_no_snipe_for_a_newly_owned_want_during_browse(env, monkeypatch):
@@ -369,13 +408,24 @@ def test_same_photo_at_different_sizes(env):
     assert env.calls == [(ITEM, 3498)]
 
 
-def test_release_only_after_five_minutes(env, monkeypatch):
+def test_scheduled_reservation_covers_the_whole_auction(env, monkeypatch):
     assert env.post().status_code == 303
-    start = env.q()["updated"]
-    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: start + 299))
+    q = env.q()
+    end = dt.datetime.fromisoformat(q["ends"])
+    clock = SimpleNamespace(time=lambda: q["updated"] + 300)
+    monkeypatch.setattr(snipes, "time", clock)
     assert "Release reservation" not in env.client.get(PATH).text
     assert env.post("release").status_code == 409
-    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: start + 300))
+    clock.time = lambda: end.timestamp() + 59
+    assert env.post("release").status_code == 409
+    later = end + dt.timedelta(minutes=10)
+    env.db.run("UPDATE listings SET ends=?", later.isoformat(timespec="minutes"))
+    clock.time = lambda: end.timestamp() + 60
+    assert "Release reservation" not in env.client.get(PATH).text
+    assert env.post("release").status_code == 409
+    with env.db.tx() as c:
+        assert snipes.reserved(c)[0] == q["bid"] + q["delivery"]
+    clock.time = lambda: later.timestamp() + 60
     assert "Release reservation" in env.client.get(PATH).text
     assert env.post("release", key="").status_code == 403
     assert env.post("release").status_code == 303
@@ -505,6 +555,15 @@ def test_numbered_and_unnumbered_wants_share_the_reservation(env):
     )
     assert "Approve bid" not in env.client.get(PATH).text
     assert env.post().status_code == 409 and not env.calls
+
+
+def test_recording_a_win_also_blocks_a_duplicate_want(env):
+    other = env.db.save_want(env.w | {"who": "Vegito #12"})
+    env.db.mark_owned(other, "PSA 10")
+    assert "Approve bid" not in env.client.get(PATH).text
+    assert env.post().status_code == 409 and not env.calls
+    env.run()
+    assert env.q()["state"] == "expired" and len(env.notices) == 1
 
 
 def test_bad_browse_response_stops_before_submission(env):

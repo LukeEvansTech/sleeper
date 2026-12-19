@@ -51,59 +51,61 @@ def _cli(root: Path, session: str, *args: str) -> str:
 
 def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> str:
     """Check My Snipes first, then make at most one submission and read it back."""
-    session = secrets.token_hex(6)
     result = "stopped"
-    # A late daemon write during cleanup must not change a confirmed result. The credential
-    # file is removed explicitly after each command, before the session is closed.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        root = Path(folder)
-        config = {
-            "browser": {
-                # An empty channel makes the CLI treat bundled Chromium as a system browser on Linux.
-                "browserName": "chromium",
-                "contextOptions": {"javaScriptEnabled": False, "serviceWorkers": "block"},
+    try:
+        session = secrets.token_hex(6)
+        # The credential file is removed explicitly before the daemon closes.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            root = Path(folder)
+            config = {
+                "browser": {
+                    # An empty channel makes the CLI treat bundled Chromium as a system browser on Linux.
+                    "browserName": "chromium",
+                    "contextOptions": {"javaScriptEnabled": False, "serviceWorkers": "block"},
+                }
             }
-        }
-        (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
-        script = SCRIPT.read_text(encoding="utf-8").strip().removesuffix(";")
+            (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+            script = SCRIPT.read_text(encoding="utf-8").strip().removesuffix(";")
 
-        def action(step: str) -> str:
-            # --filename keeps secrets out of argv. All CLI output and artifacts are private
-            # to the temporary directory. Only exact result codes ever leave this function.
-            data = {
-                "step": step,
-                "item": item,
-                "bid": f"{bid/100:.2f}",
-                "username": opts.username,
-                "password": opts.password,
-            }
-            path = root / "action.js"
-            path.write_text(
-                script.replace("/* input */ null", json.dumps(data), 1), encoding="utf-8"
-            )
+            def action(step: str) -> str:
+                # --filename keeps secrets out of argv. All CLI output and artifacts are private
+                # to the temporary directory. Only exact result codes ever leave this function.
+                data = {
+                    "step": step,
+                    "item": item,
+                    "bid": f"{bid/100:.2f}",
+                    "username": opts.username,
+                    "password": opts.password,
+                }
+                path = root / "action.js"
+                path.write_text(
+                    script.replace("/* input */ null", json.dumps(data), 1), encoding="utf-8"
+                )
+                try:
+                    return json.loads(_cli(root, session, "run-code", "--filename=action.js"))
+                finally:
+                    path.unlink(missing_ok=True)
+
             try:
-                return json.loads(_cli(root, session, "run-code", "--filename=action.js"))
+                _cli(root, session, "open", "--config=config.json", "--idle-timeout=60000")
+                before = action("inspect")
+                if before in ("exists", "scheduled"):
+                    result = "uncertain"  # never edit or take credit for a manual bid
+                    return result
+                if before != "clear" or not ready():
+                    return "stopped"
+                result = "uncertain"
+                added = action("add")
+                if added == "unsent":
+                    return "stopped"
+                if added == "submitted" and action("verify") == "scheduled":
+                    result = "scheduled"
             finally:
-                path.unlink(missing_ok=True)
-
-        try:
-            _cli(root, session, "open", "--config=config.json", "--idle-timeout=60000")
-            before = action("inspect")
-            if before in ("exists", "scheduled"):
-                return "uncertain"  # never edit or take credit for a manual bid
-            if before != "clear" or not ready():
-                return "stopped"
-            result = "uncertain"
-            added = action("add")
-            if added == "unsent":
-                return "stopped"
-            if added == "submitted" and action("verify") == "scheduled":
-                result = "scheduled"
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass  # A timeout or unexpected output after Add must not free a reservation.
-        finally:
-            try:
-                _cli(root, session, "close")
-            except (OSError, subprocess.SubprocessError, ValueError):
-                pass  # The isolated session also has an idle timeout.
+                try:
+                    _cli(root, session, "close")
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    pass  # The isolated session also has an idle timeout.
+    except (OSError, subprocess.SubprocessError, ValueError):
+        # Setup failures are safe stops. Once Add may have run, keep the reservation.
+        pass
     return result

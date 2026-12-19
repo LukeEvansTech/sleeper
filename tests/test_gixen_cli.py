@@ -1,6 +1,7 @@
 """Playwright CLI contract test against synthetic HTML. No traffic to Gixen or eBay."""
 
 import subprocess
+from pathlib import Path
 
 import pytest
 from sleeper import gixen
@@ -76,6 +77,16 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expec
         == expected
     )
     assert approved == ([] if scenario in ("missing", "existing") else [1])
+
+
+def test_setup_failure_stops_before_submission(monkeypatch):
+    def fail_config(path, *_args, **_kwargs):
+        assert path.name == "config.json"
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr(Path, "write_text", fail_config)
+    monkeypatch.setattr(gixen, "_cli", lambda *_: pytest.fail("CLI started"))
+    assert gixen.schedule(Snipes(), "123456789012", 3498, lambda: True) == "stopped"
 
 
 @pytest.mark.parametrize(

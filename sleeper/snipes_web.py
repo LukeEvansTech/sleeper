@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hmac
+import time
 from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
@@ -35,7 +36,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         common = {"reserved": total, "budget": s.snipes.budget, "labels": snipes.LABELS}
         if item:
             row = db.one(
-                """SELECT s.*, l.img, l.usd, l.active FROM snipes s
+                """SELECT s.*, l.img, l.usd, l.active, l.ends AS listing_end FROM snipes s
                            LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
                            WHERE s.item_id=?""",
                 item,
@@ -43,6 +44,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             if not row:
                 raise HTTPException(404, "Snipe not found")
             q = dict(row)
+            if q["state"] == "scheduled":
+                q["ends"] = snipes.auction_end(q)
             why = ""
             if q["state"] == "review":
                 if (
@@ -72,7 +75,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             if (
                 request.method == "GET"
                 and q["state"] in ("checking", "sending")
-                and not snipes.releasable(q)
+                and time.time() - q["updated"] < 300
             ):
                 response.headers["Refresh"] = "5"
         else:
@@ -108,7 +111,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         decision: str = Form(""),
         key: str = Form(""),
     ):
-        if request.headers.get("origin") != s.common.public_url or not hmac.compare_digest(
+        if request.headers.get("origin") != s.snipe_origin or not hmac.compare_digest(
             key.strip().encode(), s.snipes.key.strip().encode()
         ):
             return render(

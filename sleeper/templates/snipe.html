@@ -29,13 +29,14 @@
       <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>
     {% elif q.state == 'scheduled' %}
       <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
+      {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
     {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
     {% if q.state == 'review' or release %}
     <form method="post" action="/snipes/{{ q.item_id }}">
       <input type="hidden" name="ticket" value="{{ q.ticket }}">
       <label>Approval key <input type="password" name="key" required autocomplete="current-password"></label>
       {% if release %}
-        <p>Only release the money once you have checked that this snipe has ended or is absent. This does not cancel anything in Gixen.</p>
+        <p>Check in Gixen that this snipe has ended or is absent. Record any win in Owned before releasing the money. Releasing does not cancel a bid.</p>
         <button type="submit" name="decision" value="release">Release reservation</button>
       {% else %}
       <div class="row">

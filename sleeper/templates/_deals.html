@@ -72,7 +72,7 @@
       </small>
       {% set fake_risk = caution(r.want, r.kind) %}
       {% if fake_risk %}<br>{{ fkp.badge('Fake risk', 'warn') }} <small>{{ fake_risk }}</small>{% endif %}
-      {% if r.auction and r.active and not r.outcome %}<br><a href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %}, max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
+      {% if r.review %}<a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<br><a href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %}, max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
     </td>
   </tr>
   {% endfor %}

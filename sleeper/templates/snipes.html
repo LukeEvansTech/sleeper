@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Snipes{% endblock %}
+{% block main %}
+{{ fkp.page_head("Snipes", level=1) }}
+<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery. Each bid needs your approval.</p>
+{% if rows %}
+<section class="panel">
+  {{ fkp.panel_head("PSA 10 auctions") }}
+  {% for q in rows %}
+  <div class="item">
+    <div>
+      <a href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
+      <p>{{ fkp.badge(labels[q.state], 'warn' if q.state in ('review', 'uncertain') else 'ok' if q.state == 'scheduled' else '') }}
+        · {{ q.ends | when }} · Bid {{ (q.bid / 100) | bid }} · {{ ((q.bid + q.delivery) / 100) | bid }} delivered</p>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% else %}<section class="panel">{{ fkp.empty("No snipes yet", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
+{% endblock %}

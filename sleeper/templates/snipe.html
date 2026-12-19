@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}{{ labels[q.state] }} · {{ q.title }}{% endblock %}
+{% block main %}
+{{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("PSA 10", "")]) }}
+{% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
+<section class="panel">
+  {{ fkp.panel_head(labels[q.state]) }}
+  <div class="pad">
+    <div class="row">
+      {% if q.img and q.img.startswith('https://') %}{{ fkp.picture(q.img, "Listing photo", full=q.img | ebay_img(1600), cls="medium") }}{% endif %}
+      <dl class="facts">
+        <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
+        <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>
+        <dt>Last seen bid</dt><dd>{{ q.usd | bid }}</dd>
+        <dt>90-day median</dt><dd>{{ q.median | bid }} from {{ q.sales }} PSA 10 sales</dd>
+        <dt>Gixen max bid</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
+        <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
+        <dt>Maximum delivered</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>
+        <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }} of {{ budget | bid }}</dd>
+      </dl>
+    </div>
+    <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a> · <a href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a></p>
+    {% if q.state == 'review' %}
+      {% if why %}<p>{{ why }}</p>{% else %}
+      <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
+      {% endif %}
+    {% elif q.state in ('checking', 'sending', 'uncertain') %}
+      <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>
+    {% elif q.state == 'scheduled' %}
+      <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
+    {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted.</p>{% endif %}
+    {% if q.state == 'review' or release %}
+    <form method="post" action="/snipes/{{ q.item_id }}">
+      <input type="hidden" name="ticket" value="{{ q.ticket }}">
+      <label>Approval key <input type="password" name="key" required autocomplete="current-password"></label>
+      {% if release %}
+        <p>Only release the money once you have checked that this snipe has ended or is absent. This does not cancel anything in Gixen.</p>
+        <button type="submit" name="decision" value="release">Release reservation</button>
+      {% else %}
+      <div class="row">
+        <button type="submit" name="decision" value="skip">Skip auction</button>
+        {% if not why %}<button type="submit" class="primary" name="decision" value="approve">Approve bid of {{ (q.bid / 100) | bid }}</button>{% endif %}
+      </div>
+      {% endif %}
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -147,7 +147,9 @@ def listing_json(
         "active": bool(r.get("active")),
         "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone's buy link, either shop
         "gixen_url": (
-            gixen(r["item_id"], r.get("gixen_bid")) if r.get("auction") and live else None
+            r.get("review") or gixen(r["item_id"], r.get("gixen_bid"))
+            if r.get("auction") and live
+            else None
         ),
         "outcome": outcome_json(r),
     }

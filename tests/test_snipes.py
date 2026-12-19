@@ -1,0 +1,276 @@
+"""An auction can qualify below the normal deal floor. Approval always concerns one exact bid."""
+
+import datetime as dt
+import re
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sleeper import config, ebay_api, gixen, snipes, sweep
+from sleeper.db import DB
+from sleeper.web import create_app
+from test_web import FakeBrowser
+
+URL = "https://sleeper.example"
+ITEM = "123456789012"
+PATH = "/snipes/" + ITEM
+KEY = "fictional-approval-for-testing"
+SLAB = {"grader": "PSA", "grade": "10", "sure": True, "lang": "", "foil": None}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", URL)
+    monkeypatch.setenv("SLEEPER_LLM_URL", "https://model.example")
+    s = replace(
+        config.load(),
+        ebay_client_id="test",
+        ebay_client_secret="test",
+        snipes=config.Snipes(enabled=True, username="test", password="fictional", key=KEY),
+    )
+    assert s.sniping
+    db = DB(s.common.db_path)
+    w = {"set": "DBS", "who": "Vegito", "q": "vegito psa 10", "max": {"any": 60}}
+    wid = db.save_want(w)
+    db.put("baseline_done", True)
+    for n, price in enumerate([75, 80, 90]):
+        db.run(
+            "INSERT INTO sold VALUES(?,?,'psa','-',?,?,'Example')",
+            str(n),
+            wid,
+            price,
+            dt.date.today().isoformat(),
+        )
+    item = {
+        "legacyItemId": ITEM,
+        "title": "PSA 10 Vegito Dragon Ball Super",
+        "buyingOptions": ["AUCTION"],
+        "currentBidPrice": {"value": "12", "currency": "USD"},
+        "bidCount": 2,
+        "itemEndDate": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=22)).isoformat(),
+        "image": {"imageUrl": "https://i.ebayimg.com/images/g/abc/s-l225.jpg"},
+        "shippingOptions": [{"shippingCost": {"currency": "USD", "value": "5.00"}}],
+    }
+    calls = []
+    notices = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: notices.append((a, k)) or "sent")
+    monkeypatch.setattr(
+        sweep.photos, "check", lambda *a: {"verdict": "match", "score": 90, "photo": "main.jpg"}
+    )
+    monkeypatch.setattr(sweep.photos, "download", lambda _url, dest: dest)
+    monkeypatch.setattr(sweep.slab, "read", lambda *_args: SLAB.copy())
+    monkeypatch.setattr(
+        ebay_api.BrowseAPI,
+        "item",
+        lambda _self, i, *, zip_code: item if zip_code == snipes.match.US_ZIP else None,
+    )
+
+    def schedule(_opts, i, bid, ready):
+        if not ready():
+            return "stopped"
+        calls.append((i, bid))
+        return "scheduled"
+
+    monkeypatch.setattr(gixen, "schedule", schedule)
+
+    def run(**kwargs):
+        return sweep.run(db, s, browser=lambda: FakeBrowser([ebay_api.row(item)]), **kwargs)
+
+    run()
+    client = TestClient(create_app(s, db), base_url=URL)
+
+    def get():
+        return dict(db.one("SELECT * FROM snipes WHERE item_id=?", ITEM))
+
+    def post(decision="approve", key=KEY, origin=URL, **args):
+        data = {"key": key, "decision": decision, "ticket": get()["ticket"]}
+        return client.post(
+            PATH, headers={"origin": origin}, data=data | args, follow_redirects=False
+        )
+
+    return SimpleNamespace(
+        db=db,
+        s=s,
+        client=client,
+        run=run,
+        post=post,
+        q=get,
+        calls=calls,
+        notices=notices,
+        item=item,
+        w=w,
+    )
+
+
+def test_low_snipe_without_a_deal_and_exact_approval(env):
+    e = env
+    assert not e.db.one("SELECT deal FROM listings")["deal"]
+    assert e.q()["state"] == "review" and e.q()["bid"] == 3498 and e.q()["delivery"] == 500
+    assert len(e.notices) == 1 and e.notices[0][0][3] == URL + PATH
+    assert e.notices[0][1]["open"] == f"deals/{ITEM}/psa"
+    e.run()
+    assert len(e.notices) == 1 and e.q()["notified"]
+    assert "Needs approval" in e.client.get("/snipes").text
+    assert URL + PATH in e.client.get(f"/deal/{ITEM}/psa").text
+    detail = e.client.get(f"/api/v1/deals/{ITEM}/psa").json()
+    assert detail["gixen_url"] == URL + PATH and detail["links"][0]["url"] == URL + PATH
+    page = e.client.get(PATH)
+    assert "Approve bid of $34.98" in page.text and "$39.98" in page.text
+    assert KEY not in page.text and KEY not in repr(e.s)
+    assert "no-store" in page.headers["cache-control"]
+    assert re.search('name="ticket" value="([^"]+)"', page.text)[1] == e.q()["ticket"]
+    assert not e.calls
+    assert e.post(key="wrong").status_code == 403
+    assert e.post(origin="https://other.example").status_code == 403
+    assert e.post(ticket="forged").status_code == 409
+    assert not e.calls
+    assert e.post(bid="99999").status_code == 303
+    assert e.q()["state"] == "scheduled" and e.q()["notified"]
+    assert "Scheduled on Gixen" in e.notices[-1][0][1]
+    assert e.post().status_code == 409
+    e.run()
+    assert e.calls == [(ITEM, 3498)] and len(e.notices) == 2
+    assert "Approve bid" not in e.client.get(PATH).text
+    assert "$39.98" in e.client.get("/snipes").text
+
+
+def test_closed_by_default(env):
+    e = env
+    for opts in (
+        config.Snipes(),
+        replace(e.s.snipes, key="short"),
+        replace(e.s.snipes, enabled=False),
+    ):
+        off = replace(e.s, snipes=opts)
+        assert not off.sniping
+        client = TestClient(create_app(off, e.db), base_url=URL)
+        assert client.get(PATH).status_code == 404
+        assert client.post(PATH, data={"key": KEY, "decision": "approve"}).status_code == 404
+        assert not e.calls
+
+
+def test_skip_is_final(env):
+    assert env.post("skip").status_code == 303
+    env.run()
+    assert env.q()["state"] == "skipped" and env.post().status_code == 409
+    assert not env.calls
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE listings SET active=0",
+        "UPDATE listings SET auction=0",
+        "UPDATE listings SET star='g9'",
+        "UPDATE listings SET cur='GBP'",
+        "UPDATE listings SET ship=NULL",
+        "UPDATE listings SET ship=8",
+        "UPDATE listings SET usd=34.50",
+        "UPDATE listings SET ends='2000-01-01T12:00'",
+        "UPDATE listings SET slab=NULL",
+        """UPDATE listings SET slab='{"sure":true,"grade":"9","grader":"PSA","lang":""}'""",
+        """UPDATE listings SET slab='{"sure":true,"grade":"10","grader":"CGC","lang":""}'""",
+        """UPDATE listings SET art='{"verdict":"unclear"}'""",
+        "UPDATE wants SET enabled=0",
+        "INSERT INTO owned(want_id,grade) VALUES(1,'10')",
+        "DELETE FROM sold WHERE item_id='1'",
+        "INSERT INTO blocked(item_id,reason) VALUES('123456789012','no')",
+    ],
+)
+def test_stale_approval_rejected(env, change):
+    env.db.run(change)
+    assert env.post().status_code == 409 and not env.calls
+
+
+def test_new_quote_replaces_ticket_and_failed_notice_retries(env, monkeypatch):
+    old = env.q()["ticket"]
+    env.db.save_want(env.w | {"max": {"any": 30}}, 1)
+    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+    env.run()
+    assert env.q()["bid"] == 2498 and not env.q()["notified"]
+    assert env.q()["ticket"] != old and env.post(ticket=old).status_code == 409
+    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "sent")
+    env.run(notify_on=False)
+    assert not env.q()["notified"]
+    env.run()
+    assert env.q()["notified"] and not env.calls
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"legacyItemId": "123456789099"},
+        {"buyingOptions": ["FIXED_PRICE"]},
+        {"shippingOptions": []},
+        {"bidCount": None},
+        {"title": "Other card"},
+        {"currentBidPrice": {"currency": "USD", "convertedFromCurrency": "CAD", "value": "12"}},
+        {"currentBidPrice": {"currency": "USD", "value": "35"}},
+        {"estimatedAvailabilities": [{"estimatedAvailabilityStatus": "OUT_OF_STOCK"}]},
+    ],
+)
+def test_browse_reread_before_add(env, change):
+    env.item.update(change)
+    assert env.post().status_code == 303 and env.q()["state"] == "stopped" and not env.calls
+
+
+def test_only_one_reservation_and_budget(env):
+    q = env.q()
+    env.db.run(
+        """INSERT INTO snipes SELECT '123456789013',want_id,title,printing,bid,delivery,median,
+               sales,ends,revision,'other','uncertain',0,updated FROM snipes"""
+    )
+    assert env.post().status_code == 409
+    env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
+    assert env.post().status_code == 409
+    env.db.run("UPDATE snipes SET printing='different',bid=6500 WHERE ticket='other'")
+    assert env.post().status_code == 409 and not env.calls
+    env.db.run("UPDATE snipes SET state='closed' WHERE ticket='other'")
+    assert env.post().status_code == 303 and env.calls == [(ITEM, q["bid"])]
+
+
+def test_double_tap_and_crash_after_add(env, monkeypatch):
+    def uncertain(_opts, _item, _bid, ready):
+        assert env.post().status_code == 409
+        assert ready()
+        assert env.q()["state"] == "sending"
+        raise TimeoutError
+
+    monkeypatch.setattr(gixen, "schedule", uncertain)
+    assert env.post().status_code == 303
+    env.run()
+    assert env.q()["state"] == "uncertain" and env.post().status_code == 409
+    env.db.run("UPDATE snipes SET updated=updated-310")
+    assert env.post("release").status_code == 303 and env.q()["state"] == "closed"
+    assert env.post().status_code == 409
+
+
+def test_replaced_photos_expire_the_bid_even_with_cached_checks(env):
+    env.item["image"]["imageUrl"] = "https://i.ebayimg.com/images/g/different/s-l225.jpg"
+    env.run()
+    assert env.q()["state"] == "expired"
+    assert env.post().status_code == 409 and not env.calls
+
+
+def test_crash_reserves_the_bid_and_alerts_without_retry(env, monkeypatch):
+    env.db.run("UPDATE snipes SET state='sending', updated=updated-310")
+    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+    env.run()
+    assert env.q()["state"] == "uncertain" and not env.q()["notified"]
+    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "sent")
+    env.run()
+    assert env.q()["notified"] and not env.calls
+    assert env.post().status_code == 409
+
+
+def test_no_snipe_for_a_newly_owned_want_during_browse(env, monkeypatch):
+    def sold(_self, _item, *, zip_code):
+        assert zip_code
+        env.db.mark_owned(1, "PSA 10")
+        return env.item
+
+    monkeypatch.setattr(ebay_api.BrowseAPI, "item", sold)
+    env.post()
+    assert env.q()["state"] == "stopped" and not env.calls

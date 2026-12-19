@@ -1,0 +1,102 @@
+"""Playwright CLI contract test against synthetic HTML. No traffic to Gixen or eBay."""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import sync_playwright
+from sleeper import gixen
+from sleeper.config import Snipes
+
+# Playwright's context stays offline and each fake document is served by a route.
+SITE = r"""
+  await page.context().setOffline(true);
+  const added = (await page.context().cookies()).some(c => c.name === "done");
+  const respond = async route => {
+    const headers = {};
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const posted = req.method() === "POST";
+    let html = "";
+    const credentials = '<input name=username><input type=password name=password>';
+    if (path === "/main/index.php") {
+      html = '<form method=post action="https://www.gixen.com/main/home_1.php">' +
+             credentials + '<input type=submit value="Log in Now"></form>';
+    } else if (path === "/main/home_1.php" && posted) {
+
+      html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
+             (added ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
+    } else if (path === "/autosnipe.php" && !posted) {
+      html = '<table><tr><form method=post action="https://www.gixen.com/autosnipe.php"><td>' +
+             credentials + '</td></tr><tr><td><input name=itemid><input name=maxbid>' +
+             '<input type=submit value=Add></td></tr></form></table>';
+    } else if (path === "/autosnipe.php" && posted) {
+      const data = req.postData();
+      if (data.includes("itemid=123456789012&maxbid=34.98") &&
+          data.includes("username=tester&password=fake")) {
+        headers["Set-Cookie"] = "done=yes; Path=/";
+      }
+      html = "<p>Check My Snipes</p>";
+    }
+    await route.fulfill({ headers,contentType: "text/html",body: html });
+  };
+"""
+
+
+@pytest.mark.parametrize("price,expected", [("34.98", "scheduled"), ("19.99", "uncertain")])
+def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
+    with sync_playwright() as pw:
+        binary = Path(pw.chromium.executable_path)
+        folder = next((p for p in binary.parents if p.name.startswith("chromium-")), binary)
+        shell = folder.with_name(folder.name.replace("chromium-", "chromium_headless_shell-"))
+        if not binary.exists() and not shell.exists():
+            pytest.skip("Playwright Chromium is not installed")
+    script = tmp_path / "mock.js"
+    source = gixen.SCRIPT.read_text(encoding="utf-8")
+    source = source.replace("  let posted = false;", SITE + "  let posted = false;")
+    source = source.replace("await route.continue();", "await respond(route);")
+    assert SITE in source and "route.continue()" not in source
+    source = source.replace("www.gixen.com", "gixen.example").replace("RECEIPT", price)
+    script.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(gixen, "SCRIPT", script)
+    settings = Snipes(username="tester", password="fake")
+    approved = []
+    assert (
+        gixen.schedule(settings, "123456789012", 3498, lambda: approved.append(1) or True)
+        == expected
+    )
+    assert approved == [1]
+
+
+@pytest.mark.parametrize(
+    "steps,expected",
+    [
+        (['"scheduled"'], "uncertain"),
+        (['"exists"'], "uncertain"),
+        (['"unknown"'], "stopped"),
+        (["unexpected output"], "stopped"),
+        (['"clear"', None], "uncertain"),
+        (['"clear"', '"submitted"', None], "uncertain"),
+    ],
+)
+def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
+    runs = []
+    key = "fixture-only-password"
+
+    def cli(root, _session, *args):
+        assert key not in repr(args)
+        if args[0] == "run-code":
+            assert key in (root / "action.js").read_text(encoding="utf-8")
+            runs.append(args)
+            response = steps[len(runs) - 1]
+            if response is None:
+                raise subprocess.TimeoutExpired("playwright", 40)
+            return response
+        if args[0] == "close":
+            assert not (root / "action.js").exists()
+        return ""
+
+    monkeypatch.setattr(gixen, "_cli", cli)
+    settings = Snipes(username="example", password=key)
+    assert gixen.schedule(settings, "123456789012", 3498, lambda: True) == expected
+    assert len(runs) == len(steps)

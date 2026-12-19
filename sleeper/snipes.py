@@ -1,0 +1,386 @@
+"""Every low bid is a separate decision. Only the approval POST can spend a ticket."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import re
+import secrets
+import sqlite3
+import time
+from zoneinfo import ZoneInfo
+
+from fieldkit import notify
+from fieldkit.db import fingerprint
+
+from . import checklists, ebay_api, gixen, match, photos, slab, value
+from .config import Settings
+from .db import DB
+
+RESERVED = ("checking", "sending", "uncertain", "scheduled")
+LABELS = {
+    "review": "Needs approval",
+    "checking": "Checking Gixen",
+    "sending": "Confirming with Gixen",
+    "skipped": "Skipped",
+    "expired": "No longer eligible",
+    "stopped": "Stopped before submission",
+    "scheduled": "Scheduled on Gixen",
+    "uncertain": "Check My Snipes before bidding again",
+    "closed": "Reservation released",
+}
+BUFFER = dt.timedelta(minutes=5)
+
+
+def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
+    """A candidate before the photo check. The maximum and the budget include delivery."""
+    if (
+        not r["active"]
+        or not r["auction"]
+        or r["kind"] != "psa"
+        or r["star"].startswith("g")
+        or r["changed_photo"]
+    ):
+        return None
+    if (
+        not w["_enabled"]
+        or w.get("_owned")
+        or r["cur"] != "USD"
+        or not re.fullmatch(r"[0-9]{9,15}", r["item_id"])
+    ):
+        return None
+    if (
+        not r["img"]
+        or not re.fullmatch(r"[0-9]+ bids?", r["bids"])
+        or not match.keep(w, "psa", r["title"], r["title"])
+        or match.bucket(w, "psa", r["title"]) != r["star"]
+    ):
+        return None
+    comp = comps.get((match.comp_id(w), "psa", r["star"]))
+    ship = r["ship"]
+    cap = match.ceiling(w, "psa", r["star"], defaults)
+    left = value.hours_left(r)
+    if not comp or comp.count < 3 or not math.isfinite(comp.median):
+        return None
+    if (
+        ship is None
+        or not math.isfinite(ship)
+        or ship < 0
+        or not math.isfinite(r["usd"])
+        or r["usd"] <= 0
+    ):
+        return None
+    if (
+        cap is None
+        or not math.isfinite(cap)
+        or left is None
+        or left * 3600 <= BUFFER.total_seconds()
+    ):
+        return None
+    limit = min(cap, s.snipes.maximum, comp.median * s.snipes.percent / 100)
+    bid = value.snipe_bid(limit - ship, r["usd"], int(r["bids"].split()[0]))
+    if bid is None:
+        return None
+    return {
+        "item_id": r["item_id"],
+        "want_id": w["_id"],
+        "title": r["title"],
+        "bid": round(bid * 100),
+        "delivery": round(ship * 100),
+        "median": comp.median,
+        "sales": comp.count,
+        "ends": r["ends"],
+    }
+
+
+def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, dict]:
+    if not s.sniping:
+        return {}
+    rows = db.all(
+        """SELECT l.* FROM listings l
+                   WHERE l.last_run = ? AND l.active AND l.auction AND l.kind = 'psa'
+                   AND NOT EXISTS (SELECT 1 FROM blocked WHERE item_id=l.item_id)
+                   AND NOT EXISTS (SELECT 1 FROM owned WHERE want_id=l.want_id)
+                   AND NOT EXISTS (SELECT 1 FROM snipes WHERE item_id=l.item_id
+                                   AND state NOT IN ('review','expired'))
+                   ORDER BY l.ends, l.item_id""",
+        run_id,
+    )
+    if not rows:
+        return {}
+    wants = {w["_id"]: w for w in db.wants(enabled_only=True)}
+    comps = value.comps([dict(x) for x in db.all("SELECT * FROM sold")], dt.date.today())
+    defaults = db.defaults()
+    result = {}
+    for row in rows:
+        r = dict(row)
+        w = wants.get(r["want_id"])
+        if not w:
+            continue
+        q = proposal(s, r, w, comps, defaults) if checked else quote(s, r, w, comps, defaults)
+        if q:
+            result[r["item_id"]] = q
+    return result
+
+
+def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
+    """A failed or inconclusive label read may allow a deal alert, never a bid."""
+    art, read = json.loads(r["art"] or "{}"), json.loads(r["slab"] or "{}")
+    if (
+        art.get("verdict") != "match"
+        or art.get("retry")
+        or read.get("grader") != "PSA"
+        or read.get("sure") is not True
+        or slab.grade_of(read) != 10
+    ):
+        return None
+    if (
+        any(read.get(k) for k in ("pending", "hold", "failed"))
+        or slab.stale(read, w)
+        or slab.unsure(read, w)
+        or slab.wrong(read, w, r["star"])
+    ):
+        return None
+    if w.get("lang") not in (None, "", "english") and not read.get("lang"):
+        return None
+    q = quote(s, r, w, comps, defaults)
+    if q:
+        # Also protect a print duplicated under a second want.
+        identity = (
+            checklists.key(w)
+            or art.get("print")
+            or art.get("ref")
+            or [w.get("set"), w["who"].casefold()]
+        )
+        q["printing"] = json.dumps([identity, w.get("lang") or "english"])
+        basis = [
+            q,
+            r["img"],
+            r["star"],
+            art.get("ref"),
+            {k: v for k, v in w.items() if not k.startswith("_")},
+            s.snipes.username,
+        ]
+        q["revision"] = fingerprint(json.dumps(basis, sort_keys=True))
+    return q
+
+
+def update(db: DB, s: Settings, run_id: int) -> None:
+    """Replace changed terms with a fresh ticket. Never reopen a decision or a possible submission."""
+    choices = candidates(db, s, run_id, checked=True)
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        # A crashed process cannot prove what the browser sent. Alert without replaying.
+        c.execute(
+            "UPDATE snipes SET state='uncertain',notified=0 WHERE state IN ('checking','sending') AND updated < ?",
+            (now - 300,),
+        )
+        c.execute(
+            """UPDATE snipes SET state='expired', updated=? WHERE state='review' AND
+                  (ends <= ? OR item_id NOT IN (SELECT item_id FROM listings WHERE active AND kind='psa')
+                  OR (item_id IN (SELECT item_id FROM listings WHERE last_run=? AND kind='psa')
+                  AND item_id NOT IN (SELECT key FROM json_each(?))))""",
+            (now, (dt.datetime.now() + BUFFER).isoformat(), run_id, json.dumps(choices)),
+        )
+        for q in choices.values():
+            c.execute(
+                """INSERT INTO snipes(item_id,want_id,title,printing,bid,delivery,median,sales,ends,
+                      revision,ticket,state,updated)
+                      VALUES(:item_id,:want_id,:title,:printing,:bid,:delivery,:median,:sales,:ends,
+                      :revision,:ticket,'review',:now)
+                      ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
+                      delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
+                      ticket=:ticket,state='review',notified=0,updated=:now
+                      WHERE state='expired' OR (state='review' AND revision!=:revision)""",
+                dict(q, ticket=secrets.token_urlsafe(24), now=now),
+            )
+
+
+def alerts(db: DB, s: Settings, run_id: int, status: str) -> str:
+    extra = tell(db, s, run_id)
+    if not extra:
+        return status
+    return ", ".join(sorted(set(extra + ([] if status == "nothing new" else [status]))))
+
+
+def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list[str]:
+    """Keep a failed notification due without ever repeating the browser action."""
+    results = []
+    for row in db.all(
+        """SELECT * FROM snipes WHERE notified=0 AND
+             ((? != '' AND item_id=?) OR (? IS NOT NULL AND
+               (state IN ('scheduled','uncertain','stopped') OR
+                (state='review' AND item_id IN (SELECT item_id FROM listings
+                 WHERE kind='psa' AND active AND last_run=?)))))""",
+        item,
+        item,
+        run_id,
+        run_id,
+    ):
+        i = row["item_id"]
+        ends = dt.datetime.fromisoformat(row["ends"]).astimezone(ZoneInfo(s.common.timezone))
+        body = (
+            f"{row['title']} · bid ${row['bid']/100:.2f}, "
+            f"${(row['bid']+row['delivery'])/100:.2f} delivered. "
+            f"Ends {ends:%a %d %b %H:%M %Z}."
+        )
+        status = notify.send(
+            s.common.apprise_urls,
+            f"PSA 10 · {LABELS[row['state']]}",
+            body,
+            s.common.link(f"/snipes/{i}"),
+            "Review snipe",
+            db=db,
+            common=s.common,
+            open=f"deals/{i}/psa",
+            collapse=f"snipe/{i}",
+        )
+        results.append(status)
+        if status == "sent":
+            db.run(
+                "UPDATE snipes SET notified=1 WHERE ticket=? AND state=?",
+                row["ticket"],
+                row["state"],
+            )
+    return results
+
+
+def reserved(c: sqlite3.Connection) -> tuple[int, set[int], set[str]]:
+    rows = c.execute(
+        "SELECT want_id, bid+delivery,printing FROM snipes WHERE state IN (?,?,?,?)", RESERVED
+    ).fetchall()
+    return sum(r[1] for r in rows), {r[0] for r in rows}, {r[2] for r in rows}
+
+
+def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> dict | None:
+    """Recompute from the current want and price history under a write lock."""
+    w = DB.read_want(c, q["want_id"])
+    r = c.execute(
+        """SELECT * FROM listings WHERE item_id=? AND kind='psa' AND want_id=?
+                  AND item_id NOT IN (SELECT item_id FROM blocked)
+                  AND item_id NOT IN (SELECT item_id FROM outcomes WHERE status IN ('sold','unsold'))""",
+        (q["item_id"], q["want_id"]),
+    ).fetchone()
+    if not w or not r:
+        return None
+    sales = c.execute(
+        "SELECT * FROM sold WHERE want_id=? AND kind='psa' AND star=?",
+        (match.comp_id(w), r["star"]),
+    )
+    comps = value.comps([dict(x) for x in sales], dt.date.today())
+    wants = {x["_id"]: x for x in db.wants(enabled_only=True)}
+    if json.loads(r["art"] or "{}").get("refs") != photos.cache_key(s, w, wants):
+        return None
+    check = proposal(s, dict(r), w, comps, db.defaults())
+    return dict(r) if check and check["revision"] == q["revision"] else None
+
+
+def live(s: Settings, q: dict, r: dict) -> bool:
+    """The last Browse read must independently support this exact USD bid."""
+    item = ebay_api.BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1).item(
+        q["item_id"], zip_code=match.US_ZIP
+    )
+    if not item or "AUCTION" not in item.get("buyingOptions", []):
+        return False
+    row = ebay_api.row(item)
+    bids = item.get("bidCount")
+    price = item.get("currentBidPrice") or (
+        item.get("price") if bids == 0 and "FIXED_PRICE" not in item["buyingOptions"] else None
+    )
+    option: dict = next(iter(item.get("shippingOptions") or []), {})
+    ship = option.get("shippingCost")
+    if not row or not price or not ship or not isinstance(bids, int) or bids < 0:
+        return False
+    if any(
+        x.get("currency") != "USD" or x.get("convertedFromCurrency") not in (None, "USD")
+        for x in (price, ship)
+    ):
+        return False
+    usd = float(price["value"])
+    return bool(
+        row["id"] == q["item_id"]
+        and row["title"] == q["title"]
+        and row.get("ends") == q["ends"]
+        and dt.datetime.fromisoformat(q["ends"]) > dt.datetime.now() + BUFFER
+        and row["gallery"] == r["gallery"]
+        and photos.upgrade(row["img"]) == photos.upgrade(r["img"])
+        and float(ship["value"]) == q["delivery"] / 100
+        and not any(
+            a.get("estimatedAvailabilityStatus") == "OUT_OF_STOCK"
+            for a in item.get("estimatedAvailabilities", [])
+        )
+        and math.isfinite(usd)
+        and usd > 0
+        and value.snipe_bid(q["bid"] / 100, usd, bids) == q["bid"] / 100
+    )
+
+
+class Refused(ValueError):
+    """A conflicting decision, safe to show without any request data."""
+
+
+def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> None:
+    """Serialize the reservation, never hold SQLite open during browser or Browse calls."""
+    if not s.sniping:
+        raise Refused("Snipes are off.")
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT * FROM snipes WHERE item_id=? AND ticket=?", (item, ticket)
+        ).fetchone()
+        if not row:
+            raise Refused("This proposal changed. Review it again.")
+        q = dict(row)
+        if action == "release" and q["state"] in RESERVED and now - q["updated"] > 300:
+            c.execute("UPDATE snipes SET state='closed',updated=? WHERE ticket=?", (now, ticket))
+            return
+        if q["state"] != "review" or action not in ("approve", "skip"):
+            raise Refused("This snipe is no longer awaiting a decision.")
+        if action == "skip":
+            c.execute("UPDATE snipes SET state='skipped',updated=? WHERE ticket=?", (now, ticket))
+            return
+        total, held, prints = reserved(c)
+        if q["want_id"] in held or q["printing"] in prints:
+            raise Refused("Another snipe for this want is still reserved.")
+        if total + q["delivery"] + q["bid"] > s.snipes.budget * 100:
+            raise Refused("This would exceed your budget for open snipes.")
+        if not current(c, db, s, q):
+            raise Refused("The listing or want changed. Wait for a new sweep.")
+        c.execute("UPDATE snipes SET state='checking',updated=? WHERE ticket=?", (now, ticket))
+
+    def ready() -> bool:
+        # The account is open. Check eBay now and commit the possible spend before clicking.
+        if time.time() - now > 90:
+            return False
+        listing = db.one("SELECT * FROM listings WHERE item_id=? AND kind='psa'", item)
+        if not listing or not live(s, q, dict(listing)):
+            return False
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if time.time() - now > 120 or not current(c, db, s, q):
+                return False
+            return (
+                c.execute(
+                    """UPDATE snipes SET state='sending', updated=?
+                              WHERE ticket=? AND state='checking'""",
+                    (int(time.time()), ticket),
+                ).rowcount
+                == 1
+            )
+
+    try:
+        state = gixen.schedule(s.snipes, item, q["bid"], ready)
+    except Exception:
+        # Includes process failures after approval. Keep the money reserved if we may have sent it.
+        state = "uncertain"
+    db.run(
+        """UPDATE snipes SET state=?,notified=0,updated=?
+              WHERE ticket=? AND state IN ('checking','sending')""",
+        state,
+        int(time.time()),
+        ticket,
+    )
+    tell(db, s, item=item)

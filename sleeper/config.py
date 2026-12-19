@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fieldkit.config import Common
 
@@ -12,6 +13,23 @@ from fieldkit.config import Common
 def _float(name: str, default: float) -> float:
     raw = os.environ.get(name, "")
     return float(raw) if raw.strip() else default
+
+
+@dataclass(frozen=True)
+class Snipes:
+    enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
+    username: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_GIXEN_USERNAME", ""), repr=False
+    )
+    password: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_GIXEN_PASSWORD", ""), repr=False
+    )
+    key: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False
+    )
+    percent: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_PERCENT", "50")))
+    maximum: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_MAX_USD", "50")))
+    budget: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_BUDGET_USD", "100")))
 
 
 @dataclass(frozen=True)
@@ -61,6 +79,27 @@ class Settings:
         default_factory=lambda: os.environ.get("SLEEPER_SUMMARY_SCHEDULE", "30 8 * * *")
     )
     headless: bool = field(default_factory=lambda: os.environ.get("SLEEPER_HEADLESS", "1") != "0")
+
+    snipes: Snipes = field(default_factory=Snipes)
+
+    @property
+    def sniping(self) -> bool:
+        opts = self.snipes
+        origin = urlsplit(self.common.public_url)
+        return bool(
+            opts.enabled
+            and self.ebay_api
+            and self.common.llm_url
+            and origin.scheme == "https"
+            and origin.hostname
+            and not origin.path
+            and opts.username
+            and opts.password
+            and len(opts.key.strip()) >= 24
+            and opts.key != opts.password
+            and 0 < opts.percent <= 100
+            and 0 < opts.maximum <= opts.budget <= 1_000_000
+        )
 
     @property
     def ebay_api(self) -> bool:

@@ -259,15 +259,17 @@ def retire_unsearched(db: DB, w: dict) -> None:
 
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
     """Check official art for deals, scarce slabs and otherwise eligible low bids."""
-    extra = {r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x}
-    extra.update(snipes.candidates(db, s, run_id, checked=False))
+    scarce = {r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x}
+    extra = scarce | snipes.candidates(db, s, run_id, checked=False).keys()
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
         "WHERE active = 1 AND last_run = ? AND item_id NOT LIKE 'ct%' "
         "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?))) "
-        "ORDER BY deal DESC",
+        # The gallery call budget goes to deals and fresh alerts before snipe-only listings.
+        "ORDER BY deal DESC, item_id IN (SELECT value FROM json_each(?)) DESC",
         run_id,
         json.dumps(sorted(extra)),
+        json.dumps(sorted(scarce)),
     )
     pages = PHOTO_CALLS
     everyone = {x["_id"]: x for x in db.wants(enabled_only=True)}  # siblings outside this sweep too

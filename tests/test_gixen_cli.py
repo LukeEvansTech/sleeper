@@ -24,8 +24,9 @@ SITE = r"""
       html = '<form method=post action="https://www.gixen.com/main/home_1.php">' +
              credentials + '<input type=submit value="Log in Now"></form>';
     } else if ((index && signedIn) || (path === "/main/home_1.php" && posted)) {
+      const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
-             (added ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
+             (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
       if (scenario === "missing") html = "<p>My Snipes</p>";
     } else if (path === "/autosnipe.php" && !posted) {
       html = '<table><tr><form method=post action="https://www.gixen.com/autosnipe.php"><td>' +
@@ -53,6 +54,8 @@ SITE = r"""
         ("signed-in", "34.98", "scheduled"),
         ("signed-in", "19.99", "uncertain"),
         ("login", "19.99", "uncertain"),
+        ("existing", "34.98", "uncertain"),
+        ("unconfirmed", "", "uncertain"),
         ("missing", "", "stopped"),
         ("changed", "", "stopped"),
     ],
@@ -72,7 +75,7 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expec
         gixen.schedule(settings, "123456789012", 3498, lambda: approved.append(1) or True)
         == expected
     )
-    assert approved == ([] if scenario == "missing" else [1])
+    assert approved == ([] if scenario in ("missing", "existing") else [1])
 
 
 @pytest.mark.parametrize(

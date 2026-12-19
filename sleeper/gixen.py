@@ -53,7 +53,9 @@ def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> st
     """Check My Snipes first, then make at most one submission and read it back."""
     session = secrets.token_hex(6)
     result = "stopped"
-    with tempfile.TemporaryDirectory() as folder:
+    # A late daemon write during cleanup must not change a confirmed result. The credential
+    # file is removed explicitly after each command, before the session is closed.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         root = Path(folder)
         config = {
             "browser": {

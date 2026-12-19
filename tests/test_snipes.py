@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import re
+import sqlite3
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -545,4 +546,51 @@ def test_search_reordering_preserves_only_unchanged_photos(env):
     env.item["additionalImages"].pop()
     env.run()
     assert env.q()["state"] == "expired"
+    assert env.post(ticket=ticket).status_code == 409 and not env.calls
+
+
+def test_deals_and_fresh_alerts_get_gallery_calls_before_snipe_only_rows(env, monkeypatch):
+    run = env.db.one("SELECT last_run FROM listings")["last_run"]
+    env.db.run("UPDATE listings SET art=NULL")
+    scarce, deal = "123456789013", "123456789014"
+    for item in (scarce, deal):
+        env.db.run(
+            """INSERT INTO listings(item_id,kind,want_id,title,usd,star,first_seen,last_seen,last_run,deal)
+               SELECT ?,kind,want_id,title,usd,star,first_seen,last_seen,last_run,? FROM listings WHERE item_id=?""",
+            item,
+            item == deal,
+            ITEM,
+        )
+    assert set(snipes.candidates(env.db, env.s, run, checked=False)) == {ITEM}
+    monkeypatch.setattr(sweep, "PHOTO_CALLS", 2)
+    monkeypatch.setattr(sweep.fresh, "candidates", lambda *_: {1: [{"item_id": scarce}]})
+    monkeypatch.setattr(sweep.photos, "check", lambda *_: {"verdict": "unclear", "score": 20})
+    calls = []
+    source = SimpleNamespace(item_photos=lambda item: calls.append(item) or [])
+    sweep.photo_check(env.db, env.s, source, {1: env.db.wants()[0]}, run)
+    assert calls == [deal, scarce]
+
+
+def test_locked_database_during_final_check_stops_before_add(env, monkeypatch):
+    approved = snipes.decide(env.db, env.s, ITEM, env.q()["ticket"], "approve")
+
+    def locked(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(snipes, "current", locked)
+    snipes.submit(env.db, env.s, approved)
+    assert env.q()["state"] == "stopped" and not env.calls
+    with env.db.tx() as c:
+        assert snipes.reserved(c)[0] == 0
+
+
+def test_crash_before_sending_still_needs_new_approval(env):
+    ticket = env.q()["ticket"]
+    snipes.decide(env.db, env.s, ITEM, ticket, "approve")
+    assert env.q()["state"] == "checking"
+    env.db.run("UPDATE snipes SET updated=updated-310")
+    env.run()
+    assert env.q()["state"] == "stopped" and env.q()["notified"]
+    env.run()
+    assert env.q()["state"] == "review" and env.q()["ticket"] != ticket
     assert env.post(ticket=ticket).status_code == 409 and not env.calls

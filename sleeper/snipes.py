@@ -190,9 +190,10 @@ def update(db: DB, s: Settings, run_id: int) -> None:
     now = int(time.time())
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
-        # A crashed process cannot prove what the browser sent. Alert without replaying.
+        # Add is impossible until 'sending' is committed. Neither state is ever replayed.
         c.execute(
-            "UPDATE snipes SET state='uncertain',notified=0,notifying_until=0 WHERE state IN ('checking','sending') AND updated < ?",
+            """UPDATE snipes SET state=CASE state WHEN 'checking' THEN 'stopped' ELSE 'uncertain' END,
+                      notified=0,notifying_until=0 WHERE state IN ('checking','sending') AND updated < ?""",
             (now - 300,),
         )
         c.execute(
@@ -399,34 +400,31 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | N
 
 
 def submit(db: DB, s: Settings, q: dict) -> None:
-    """Run once after sending the approval response. A crash leaves a reservation, never a retry."""
+    """Run once after sending the approval response. Never replay a possible submission."""
     item, ticket, now = q["item_id"], q["ticket"], q["updated"]
 
     def ready() -> bool:
-        # The account is open. Check eBay now and commit the possible spend before clicking.
-        if time.time() - now > 90:
-            return False
-        listing = db.one("SELECT * FROM listings WHERE item_id=? AND kind='psa'", item)
-        if not listing or not has_recipient(db, s):
-            return False
+        # Failures here are known to precede Add, including a failed database commit.
         try:
-            if not live(s, q, dict(listing)):
+            if time.time() - now > 90:
                 return False
+            listing = db.one("SELECT * FROM listings WHERE item_id=? AND kind='psa'", item)
+            if not listing or not has_recipient(db, s) or not live(s, q, dict(listing)):
+                return False
+            with db.tx() as c:
+                c.execute("BEGIN IMMEDIATE")
+                if time.time() - now > 120 or not current(c, db, s, q):
+                    return False
+                return (
+                    c.execute(
+                        """UPDATE snipes SET state='sending', updated=?
+                                  WHERE ticket=? AND state='checking'""",
+                        (int(time.time()), ticket),
+                    ).rowcount
+                    == 1
+                )
         except Exception:
-            # The auction could not be checked. Add has not been attempted yet.
             return False
-        with db.tx() as c:
-            c.execute("BEGIN IMMEDIATE")
-            if time.time() - now > 120 or not current(c, db, s, q):
-                return False
-            return (
-                c.execute(
-                    """UPDATE snipes SET state='sending', updated=?
-                              WHERE ticket=? AND state='checking'""",
-                    (int(time.time()), ticket),
-                ).rowcount
-                == 1
-            )
 
     try:
         state = gixen.schedule(s.snipes, item, q["bid"], ready)

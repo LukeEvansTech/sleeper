@@ -383,6 +383,9 @@ def test_psa_alert_is_seller_reported_and_never_counts_towards_ebay_scarcity(env
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
     assert len(sent) == 2 and "PSA 9" in sent[-1][1]
     assert db.one("SELECT star FROM listings WHERE item_id='ct327-3'")["star"] == "g9"
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    deals = client.get("/api/v1/deals?want=1").json()["deals"]
+    assert {d["kind_label"] for d in deals} == {"PSA 9", "PSA 10"}
 
 
 def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
@@ -404,6 +407,9 @@ def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
     assert len(sent) == 1 and "$5.00" in sent[0][1]
     assert "Converted from GBP" in sent[0][2]
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    (deal,) = client.get("/api/v1/deals?want=1").json()["deals"]
+    assert deal["quote_currency"] == "GBP" and deal["total"] == 5
     feed = catalogue.recall(db, "ct:offers:327")
     feed["checked"] -= ct.STALE_AFTER
     catalogue.remember(db, "ct:offers:327", feed)
@@ -454,12 +460,13 @@ def test_unknown_condition_and_seller_metadata_do_not_hide_other_offers():
     assert rows[0]["country"] == "Unknown" and rows[0]["zero"] is None
 
 
-def test_evening_sweep_keeps_offers_until_after_daily_refresh(env, monkeypatch):
+@pytest.mark.parametrize("age", [22.5, 23.5])
+def test_evening_sweep_keeps_offers_until_after_daily_refresh(env, monkeypatch, age):
     db, s, w, calls, _ = env
     now = int(time.time())
     monkeypatch.setattr(time, "time", lambda: now)
     ct.refresh(db, s, w)
-    now += 23 * 3600 + 1800
+    now += int(age * 3600)
     assert ct.collect(ct.view(db, s, w), w, db.defaults(), None)
     ct.daily(db, s)
     assert len(calls) == 4 and ct.view(db, s, w)["checked"] == now
@@ -472,7 +479,7 @@ def test_failed_printings_do_not_starve_the_remaining_wants(env, monkeypatch, fa
         db.save_want(CARD | {"cardtrader": key})
     seen = []
 
-    def check(_db, _s, w):
+    def check(_db, _s, w, **_kwargs):
         seen.append(w["_id"])
         if w["_id"] < 4:
             raise failure()
@@ -539,3 +546,52 @@ def test_empty_expansion_and_missing_magic_finish(env):
     ct.refresh(db, s, manual)
     snapshot = ct.view(db, s, manual)
     assert snapshot["unverified"] == 1 and snapshot["rows"] == []
+
+
+@pytest.mark.parametrize("status,recovers", [(429, True), (503, True), (503, False), (401, False)])
+def test_daily_retries_one_short_pause_then_checks_later_wants(env, monkeypatch, status, recovers):
+    db, s, w, calls, _ = env
+    db.save_want(CARD | {"cardtrader": 327})
+    request = net.request
+    now = time.time()
+    waits = []
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+        if seconds > 1:
+            waits.append(seconds)
+
+    def transient(*args, **kwargs):
+        if not waits or not recovers:
+            return net.Response(status, {"retry-after": "60"}, b"", 0, 1, 0)
+        return request(*args, **kwargs)
+
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(net, "request", transient)
+    if not recovers:
+        with pytest.raises(RuntimeError):
+            ct.daily(db, s)
+        assert waits == ([] if status == 401 else [60])
+        assert db.get("cardtrader.after", 0) == 1
+        return
+    ct.daily(db, s)
+    assert waits == [60] and len(calls) == 3
+    assert ct.view(db, s, w)["rows"] == ct.view(db, s, db.want(2))["rows"]
+
+
+def test_cardtrader_can_alert_when_ebay_does_not_answer(env, monkeypatch):
+    db, s, w, _, _ = env
+    db.save_want(w | {"raw_max": 10}, 1)
+    ct.daily(db, s)
+    db.put("baseline_done", True)
+    sent = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
+    run = sweep.run(db, s, want_ids=[1], browser=lambda: FakeBrowser(None))
+    assert db.one("SELECT status FROM runs WHERE id=?", run)["status"] == "failed"
+    assert len(sent) == 1 and "CardTrader UK" in sent[0][1]
+    assert (
+        db.one("SELECT count FROM run_sources WHERE run_id=? AND name='CardTrader'", run)["count"]
+        == 1
+    )

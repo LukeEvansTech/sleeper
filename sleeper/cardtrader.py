@@ -19,13 +19,17 @@ LOCK = threading.Lock()
 WEEK = 7 * market.DAY
 RECHECK = 2 * WEEK
 FIRST = re.compile(r"\b(?:1st|first) ed(?:ition)?\b", re.I)
-# Allow for the time a batch takes, so a slightly earlier run tomorrow still checks each card.
+# Manual checks and unsuccessful printing lookups can reuse the result for most of a day.
 REFRESH_AFTER = 23 * 3600
 # The evening sweep can run just before the next daily refresh. Keep yesterday's
 # listings through that overlap, even on the longer day when the clocks change.
 STALE_AFTER = 26 * 3600
 BASE_SETS = {"FMA": "ue09bt", "EVA": "ue15bt", "CSM": "ue22bt", "AOT": "ue10bt"}
 LOG = logging.getLogger(__name__)
+
+
+class ShortPause(RuntimeError):
+    """A temporary refusal with a short wait before the next permitted request."""
 
 
 class MissingBlueprint(ValueError):
@@ -50,6 +54,8 @@ def get(db: DB, token: str, path: str, **params):
         retry = response.headers.get("retry-after", "")
         pause = int(retry) if retry.isdigit() else 3600 if response.status != 503 else 60
         db.put("cardtrader.pause", time.time() + max(1, pause))
+        if response.status in (429, 503) and pause <= 120:
+            raise ShortPause
     if response.status == 404 and path == "marketplace/products":
         raise MissingBlueprint
     if response.status != 200:
@@ -255,7 +261,7 @@ def key_for(w: dict) -> str:
     return f"ct:print:{market.identity(w)}:{w.get('cardtrader')}"
 
 
-def refresh(db: DB, s: Settings, w: dict) -> None:
+def refresh(db: DB, s: Settings, w: dict, *, since: float | None = None) -> None:
     token = s.cardtrader_token
     if not token or pricecharting.lang_of(w):
         raise ValueError("CardTrader needs an English printing")
@@ -273,7 +279,8 @@ def refresh(db: DB, s: Settings, w: dict) -> None:
         blueprint = card["id"]
         feed = f"ct:offers:{blueprint}"
         old = catalogue.recall(db, feed)
-        if not old or old["checked"] <= time.time() - REFRESH_AFTER:
+        cutoff = time.time() - REFRESH_AFTER if since is None else since
+        if not old or old["checked"] <= cutoff:
             try:
                 data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
             except MissingBlueprint:
@@ -325,6 +332,10 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
 
 
 def daily(db: DB, s: Settings) -> None:
+    # Only skip snapshots fresh enough to last until the next daily job. A manual
+    # check last night must not leave the card without alerts for most of tomorrow.
+    since = time.time() - 3600
+    retried = False
     failed = consecutive = 0
     after = db.get("cardtrader.after", 0)
     wants = db.wants(enabled_only=True)
@@ -332,7 +343,16 @@ def daily(db: DB, s: Settings) -> None:
         if pricecharting.lang_of(w):
             continue
         try:
-            refresh(db, s, w)
+            try:
+                refresh(db, s, w, since=since)
+            except ShortPause:
+                delay = db.get("cardtrader.pause", 0) - time.time()
+                if retried or delay > 120:
+                    raise
+                retried = True
+                # Wait outside the lock. A second refusal stops the batch as usual.
+                time.sleep(max(0, delay))
+                refresh(db, s, w, since=since)
             consecutive = 0
         except (
             net.RequestError,

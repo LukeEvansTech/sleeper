@@ -167,7 +167,8 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
     does not guarantee shipping to either country. Check the total and the grade on CardTrader.
     The normal ceilings, recent sales, PSA 10 under $50 rule and price-drop alerts apply.
     Sleeper uses USD quotes directly and converts GBP with a current ECB rate. Other currencies
-    stay in the worldwide list. Offers never count as sales, scarce eBay finds or grading costs.
+    stay in the worldwide list. The lowest current asking price in a trend can include a
+    CardTrader listing. Offers never count as sales, scarce eBay finds or grading costs.
   - Sleeper looks for one printing by set, number and name for Magic, Pokémon and Union Arena.
     It checks any saved TCGplayer and Cardmarket IDs. To choose a different printing or supply
     a missing match, open **Edit want** and add `"cardtrader": 327` under **Advanced (JSON)**.

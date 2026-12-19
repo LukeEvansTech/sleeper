@@ -18,6 +18,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import match
+from .config import Settings
 from .match import PRINT_ID, card_numbers
 
 MATCH, DIFFERS = 40, 15  # inlier thresholds: >= MATCH same art, < DIFFERS different art
@@ -472,3 +474,25 @@ def label(name: str, rarity: dict | None = None) -> str:
     if m:
         return f"{m.group(1).upper()} #{m.group(2)}"
     return Path(name).stem
+
+
+def cache_key(s: Settings, w: dict, wants: dict[int, dict]) -> list[str]:
+    """What a photo verdict was judged against: the art and skips of this want and of each sibling print,
+    since a listing that misses its own print may belong to a sibling."""
+    key = ref_key(w, refs_for(w, s.refs_dir), compared(w, s.refs_dir))
+    for sid in sorted(siblings(w, wants)):
+        sib = wants[sid]
+        sib_key = ref_key(sib, refs_for(sib, s.refs_dir), compared(sib, s.refs_dir))
+        key += [f"sib:{sid}:{x}" for x in sib_key]
+        key.append(f"sib:{sid}:raw={sib.get('raw', True) is not False}")
+    return key
+
+
+def siblings_of(wid: int, wants: dict[int, dict]) -> list[int]:
+    return siblings(wants[wid], wants) if wid in wants else []
+
+
+def siblings(w: dict, wants: dict[int, dict]) -> list[int]:
+    """Other prints split from the same card (the card's own want included, if it still exists)."""
+    fam = match.comp_id(w)
+    return [x["_id"] for x in wants.values() if x["_id"] != w["_id"] and match.comp_id(x) == fam]

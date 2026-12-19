@@ -12,6 +12,23 @@ from fieldkit import llm_cache, runs
 REPORT_RUNS = runs.Ledger(prefix="report_")
 
 SCHEMA = """
+-- Retain even if a want is deleted. Its Gixen commitment can outlive the want.
+CREATE TABLE IF NOT EXISTS snipes (
+    item_id TEXT PRIMARY KEY,
+    want_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    printing TEXT NOT NULL,
+    bid INTEGER NOT NULL,
+    delivery INTEGER NOT NULL,
+    median REAL NOT NULL,
+    sales INTEGER NOT NULL,
+    ends TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    ticket TEXT NOT NULL,
+    state TEXT NOT NULL,
+    notified INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS catalogue_cache (
     key TEXT PRIMARY KEY,
     body TEXT NOT NULL,
@@ -230,6 +247,8 @@ RETIRE_PAUSED = (
 
 
 def migrate(c: sqlite3.Connection) -> None:
+    # A sweep and the approval worker can both see the same unsent result.
+    fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")
@@ -237,6 +256,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # them (JSON list of file names, '' until a sweep downloads them), 2026-12-14
     fkdb.add_column(c, "listings", "gallery", "TEXT NOT NULL DEFAULT ''")
     fkdb.add_column(c, "listings", "gallery_pics", "TEXT NOT NULL DEFAULT ''")
+    # Cached checks are keyed by item number. Never bid on an auction with replaced photos.
+    fkdb.add_column(c, "listings", "changed_photo", "INTEGER NOT NULL DEFAULT 0")
     # Seller and condition from the same offer as the asking price. Older rows have none.
     fkdb.add_column(c, "listings", "seller_info", "TEXT")
     # the listing's own currency (API searches only), 2026-11-06

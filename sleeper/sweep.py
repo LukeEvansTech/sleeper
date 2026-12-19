@@ -16,11 +16,23 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import fresh, health, match, outcomes, photos, pictures, printings, slab, tcgplayer, value
+from . import (
+    fresh,
+    health,
+    match,
+    outcomes,
+    photos,
+    pictures,
+    printings,
+    slab,
+    snipes,
+    tcgplayer,
+    value,
+)
 from .config import Settings
 from .db import DB
 from .ebay import Browser
-from .ebay_api import BrowseAPI
+from .ebay_api import BrowseAPI, full_size, same_gallery
 from .quota import PHOTO_CALLS
 from .report_sources import cardtrader_listings
 
@@ -181,6 +193,8 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
     sold = [x for x in sold if x["want_id"] in live | {match.comp_id(w) for w in wants}]
     searched = [x for x in searched if x[0] in live]
     with db.tx() as c:
+        c.create_function("full_size", 1, full_size)
+        c.create_function("same_gallery", 2, same_gallery)
         for s in sold:
             c.execute(
                 "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "
@@ -204,6 +218,9 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                        seller_info = excluded.seller_info,
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
+                       changed_photo = listings.changed_photo OR full_size(excluded.img) != full_size(listings.img)
+                            OR CASE WHEN '' IN (listings.gallery, excluded.gallery) THEN 0
+                                    ELSE NOT same_gallery(listings.gallery, excluded.gallery) END,
                        -- a browser search reads no gallery: what was kept stays
                        gallery_pics = CASE WHEN excluded.gallery IN (gallery, '') THEN gallery_pics ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
@@ -242,20 +259,25 @@ def retire_unsearched(db: DB, w: dict) -> None:
 
 
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
-    """Score each live deal's photo against the official art, once per listing."""
+    """Check official art for deals, scarce slabs and otherwise eligible low bids."""
+    scarce = {r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x}
+    extra = scarce | snipes.candidates(db, s, run_id, checked=False).keys()
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
         "WHERE active = 1 AND last_run = ? AND item_id NOT LIKE 'ct%' "
-        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?)))",
+        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?))) "
+        # The gallery call budget goes to deals and fresh alerts before snipe-only listings.
+        "ORDER BY deal DESC, item_id IN (SELECT value FROM json_each(?)) DESC",
         run_id,
-        json.dumps([r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x]),
+        json.dumps(sorted(extra)),
+        json.dumps(sorted(scarce)),
     )
     pages = PHOTO_CALLS
     everyone = {x["_id"]: x for x in db.wants(enabled_only=True)}  # siblings outside this sweep too
     todo: dict[int, dict] = {}
     for wid in {r["want_id"] for r in rows}:
         for x in [everyone.get(wid) or wants.get(wid)] + [
-            everyone[i] for i in siblings_of(wid, everyone)
+            everyone[i] for i in photos.siblings_of(wid, everyone)
         ]:
             if x:
                 todo[x["_id"]] = x
@@ -272,7 +294,7 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
             for p in photos.refs_for(w, s.refs_dir)
             if p.name not in (w.get("skip") or [])
         )
-        refs_now = cache_key(s, w, everyone)
+        refs_now = photos.cache_key(s, w, everyone)
         moved = old.get("verdict") not in (None, "unchecked") and old.get("refs") != refs_now
         if (
             old
@@ -548,30 +570,6 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     return dropped
 
 
-def cache_key(s: Settings, w: dict, wants: dict[int, dict]) -> list[str]:
-    """What a photo verdict was judged against: the art and skips of this want and of each sibling print,
-    since a listing that misses its own print may belong to a sibling."""
-    key = photos.ref_key(w, photos.refs_for(w, s.refs_dir), photos.compared(w, s.refs_dir))
-    for sid in sorted(siblings(w, wants)):
-        sib = wants[sid]
-        sib_key = photos.ref_key(
-            sib, photos.refs_for(sib, s.refs_dir), photos.compared(sib, s.refs_dir)
-        )
-        key += [f"sib:{sid}:{x}" for x in sib_key]
-        key.append(f"sib:{sid}:raw={sib.get('raw', True) is not False}")
-    return key
-
-
-def siblings_of(wid: int, wants: dict[int, dict]) -> list[int]:
-    return siblings(wants[wid], wants) if wid in wants else []
-
-
-def siblings(w: dict, wants: dict[int, dict]) -> list[int]:
-    """Other prints split from the same card (the card's own want included, if it still exists)."""
-    fam = match.comp_id(w)
-    return [x["_id"] for x in wants.values() if x["_id"] != w["_id"] and match.comp_id(x) == fam]
-
-
 def move_to_sibling(
     db: DB,
     s: Settings,
@@ -609,7 +607,7 @@ def move_to_sibling(
         )
         if got is None:
             continue
-        got["refs"] = cache_key(s, sib, wants)  # the key photo_check compares next sweep
+        got["refs"] = photos.cache_key(s, sib, wants)  # the key photo_check compares next sweep
         cap = match.ceiling(sib, r["kind"], r["star"], db.defaults())
         db.run(
             "UPDATE listings SET want_id = ?, cap = ?, deal = ?, art = ? WHERE item_id = ? AND kind = ?",
@@ -946,17 +944,21 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
             say(f"slab check: {slab_check(db, s, run_id)} not a PSA 10 slab")
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
+        if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
+            snipes.update(db, s, run_id)
         row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
         deals = row["n"] if row else 0
-        first = not db.get("baseline_done", False)
+        first = not db.get("baseline_done", False) and not only and not want_ids
         if not searched and not offers:
             sent, status = 0, "nothing searched"
-        elif notify_on and first and not only and not want_ids:
+        elif notify_on and first:
             sent, status = baseline(db, s, run_id, deals)
         elif notify_on:
             sent, status = alert(db, s, run_id, by_id)
         else:
             sent, status = 0, "off for this run"
+        if tracking and notify_on:
+            status = snipes.alerts(db, s, run_id if answered and not first else None, status)
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.

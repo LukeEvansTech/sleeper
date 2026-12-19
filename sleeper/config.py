@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fieldkit.config import Common
 
@@ -12,6 +13,31 @@ from fieldkit.config import Common
 def _float(name: str, default: float) -> float:
     raw = os.environ.get(name, "")
     return float(raw) if raw.strip() else default
+
+
+def _snipe_limit(name: str, default: int) -> int:
+    """A malformed limit disables bidding without taking down the rest of Sleeper."""
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return 0
+
+
+@dataclass(frozen=True)
+class Snipes:
+    enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
+    username: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_GIXEN_USERNAME", ""), repr=False
+    )
+    password: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_GIXEN_PASSWORD", ""), repr=False
+    )
+    key: str = field(
+        default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False
+    )
+    percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 50))
+    maximum: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_MAX_USD", 50))
+    budget: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_BUDGET_USD", 100))
 
 
 @dataclass(frozen=True)
@@ -65,6 +91,41 @@ class Settings:
         default_factory=lambda: os.environ.get("SLEEPER_SUMMARY_SCHEDULE", "30 8 * * *")
     )
     headless: bool = field(default_factory=lambda: os.environ.get("SLEEPER_HEADLESS", "1") != "0")
+
+    snipes: Snipes = field(default_factory=Snipes)
+
+    @property
+    def snipe_origin(self) -> str:
+        """Match the browser's HTTPS Origin, including only a non-default port."""
+        try:
+            url = urlsplit(self.common.public_url)
+            host, port = url.hostname, url.port
+        except ValueError:
+            return ""
+        if url.scheme != "https" or not host or url.username is not None:
+            return ""
+        if url.path or url.query or url.fragment:
+            return ""
+        if ":" in host:
+            host = f"[{host}]"
+        return f"https://{host}" + ("" if port in (None, 443) else f":{port}")
+
+    @property
+    def sniping(self) -> bool:
+        opts = self.snipes
+        return bool(
+            opts.enabled
+            and self.ebay_api
+            and self.common.llm_url
+            and (self.common.apprise_urls.strip() or self.common.push_on)
+            and self.snipe_origin
+            and opts.username
+            and opts.password
+            and len(opts.key.strip()) >= 24
+            and opts.key.strip() != opts.password.strip()
+            and 0 < opts.percent <= 100
+            and 0 < opts.maximum <= opts.budget <= 1_000_000
+        )
 
     @property
     def ebay_api(self) -> bool:

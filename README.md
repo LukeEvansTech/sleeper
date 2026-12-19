@@ -127,6 +127,63 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   listing whose photo does not match the official art is held back. A listing is marked alerted
   only after the send succeeds.
 
+## Approving low bids on PSA 10 auctions
+
+Snipes are off by default. When enabled, open **Snipes** or follow a notification.
+On iPhone the notification opens the deal. Tap **Add to Gixen** to review the low bid.
+Check the auction and certificate, enter the separate approval key, then choose **Approve bid**
+or **Skip auction**. Opening a link or running a sweep never submits a bid. Before approving,
+check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
+or recognizes pagination or filters that could hide an existing bid.
+
+A proposal needs an active, unowned want with a ceiling, a matching photo, a confident PSA 10
+label read, known delivery, a USD auction and at least three comparable sales in 90 days. An
+auction can qualify even if its expected finish keeps it out of Deals. Sleeper uses the lowest
+of the ceiling for that card, half the sale median and $50, subtracts delivery, then rounds down and
+checks the next bid. Sleeper needs a Browse API search to verify the currency and photo gallery.
+It skips auctions with five minutes or less left. A different main photo or a changed set
+of gallery photos rules out the auction, even if the old pictures later return. Sleeper
+recognizes common eBay thumbnail sizes but treats unfamiliar photo URLs as changes.
+
+To enable this feature, use an authenticated internal HTTPS route and set `SLEEPER_PUBLIC_URL`
+to its origin. Configure the Browse API and slab reader. New proposals and approvals require
+an Apprise destination or a registered phone with Apple push configured. Set the following
+in the service environment and restart Sleeper.
+
+- Set `SLEEPER_GIXEN_USERNAME` and `SLEEPER_GIXEN_PASSWORD` from your secret store. Use
+  Gixen credentials for an account already linked to eBay. Sleeper blocks a form submission
+  if the encoded credentials differ from what you configured. This can affect non-ASCII
+  characters on older pages.
+- Generate a separate random `SLEEPER_SNIPE_APPROVAL_KEY` of at least 24 characters.
+  Save it in your password manager. Never put these secrets in a URL.
+- Set `SLEEPER_SNIPES=1`. Optional whole-number settings are `SLEEPER_SNIPE_PERCENT` (50),
+  `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
+  An invalid or blank limit disables sniping. Both dollar limits include delivery to the
+  forwarding address. Taxes, import charges and onward shipping are extra.
+
+Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing Gixen snipes stay live.
+The Snipes pages stay available read-only for existing reservations. Sweeps still recover
+interrupted checks and send outstanding results when a notification channel is available.
+Re-enable sniping to release reservations in Sleeper. Each new bid still needs approval.
+
+Approval reserves the full delivered amount. The page refreshes while Sleeper checks Gixen
+and sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
+temporary browser session to check My Snipes, refreshes the auction through eBay and submits
+once. It confirms the item, bid and scheduled status in Gixen. A changed form, failed login
+or missing confirmation can stop the process. Check Gixen if the result is uncertain.
+Sleeper retries failed notifications. If it stops before submitting anything, a later sweep
+can offer a fresh bid that needs its own approval. It never repeats a possible submission.
+While a bid is reserved, Sleeper blocks other bids for that want or printing. If either want
+lacks a collector number, Sleeper compares the name, set and language. The budget covers
+Sleeper submissions only.
+
+Check the result in Gixen and record wins in Owned before using **Release reservation**.
+Sleeper also checks Owned for duplicate wants of the same printing. Confirmed bids stay
+locked through the auction's final minute, even if you cancel in Gixen. For an uncertain
+result, wait at least five minutes and confirm the bid has ended or is absent before
+releasing. Release only frees the budget and the want in Sleeper. Cancel or change an
+active snipe directly in Gixen.
+
 ## Market reports
 
 Open `/reports` and choose Owned or Active wants. The report compares median sale prices over

@@ -17,6 +17,11 @@ holds what the code does not say.
 
 - **Mark an alert sent only after the send succeeded.** The alerts table is the ledger; writing it
   first loses the alert for good when the send fails.
+- **Every Gixen snipe needs its own approval.** Only a same-origin POST with the separate key
+  and current ticket can reserve a bid. Recheck the auction and reservation before Add. Never
+  retry a submission, even after a crash. Scheduled and uncertain bids hold the delivered amount
+  and block the same want or printing until the owner checks Gixen and releases the reservation.
+  Never release a confirmed bid before the end of the auction's final minute.
 - **A crashed sweep says so at once**: `Problem: the sweep crashed`, with the error's name only,
   unless the sweep ran with `--no-notify`. The cluster's alert on the last success is the net
   under it.

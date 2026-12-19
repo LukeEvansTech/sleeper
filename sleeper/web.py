@@ -40,6 +40,8 @@ from . import (
     pictures,
     quota,
     reports,
+    snipes,
+    snipes_web,
     summary,
     sweep,
     tcgplayer,
@@ -48,6 +50,7 @@ from . import (
 )
 from .config import Settings
 from .db import DB
+from .gixen import gixen_link, snipe_bid
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
@@ -132,19 +135,6 @@ SORTS: dict[str, Callable[[dict], Any]] = {
 }
 
 
-def snipe_bid(r: dict) -> float | None:
-    """The bid a Gixen snipe defaults to: the verdict's max bid (value.snipe_bid). None when there is
-    no bid that keeps it a deal, or it is below the next minimum bid."""
-    best = r["v"].snipe
-    return float(best) if best and best > 0 else None
-
-
-def gixen_link(item_id: str, bid: float | None) -> str:
-    """Gixen's add-snipe form with the item (and bid) filled in; Luke signs in and presses Add."""
-    q = {"itemid": item_id} | ({"maxbid": f"{bid:.2f}"} if bid else {})
-    return "https://www.gixen.com/autosnipe.php?" + urllib.parse.urlencode(q)
-
-
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
     app = FastAPI(
@@ -182,7 +172,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
     )
-    pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
+    tracking = snipes.tracking(db, s)
+    tabs = [*TABS, ("snipes", "Snipes", "/snipes")] if tracking else TABS
+    pages.register(tpl.env, "sleeper", tabs, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
     def when(iso: str) -> str:
@@ -334,6 +326,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             # Gixen bids in the listing's own currency, so a dollar figure goes only on USD listings.
             r["gixen_bid"] = r["bid_to"] if r.get("cur") == "USD" else None
             out.append(r)
+        if tracking:
+            snipes_web.links(db, s, out)
         return pictures.with_card_art(out, s.refs_dir)
 
     def seen_before(seen: str | None, end: str | None) -> bool:
@@ -624,7 +618,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "others": others,
             "pop": value.pop_for(pop, w)[:10],
             "refs": [p.name for p in photos.refs_for(w, s.refs_dir)],
-            "links": buy_links(w),
+            "links": ([(r["snipe_label"], r["review"])] if r.get("review") else []) + buy_links(w),
             "alerted": db.one("SELECT * FROM alerts WHERE item_id = ? AND kind = ?", item_id, kind),
             # first and last seen are the sweep's naive local time: give them its zone
             "seen": [
@@ -705,6 +699,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     grading_web.add_routes(app, db, s.refs_dir, page)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
+    # A delivered stop notice still links to its read-only result after a restart.
+    if tracking or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1"):
+        snipes_web.add_routes(app, db, s, page)
     wantform.add_routes(app, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)

@@ -104,7 +104,8 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
                    AND NOT EXISTS (SELECT 1 FROM blocked WHERE item_id=l.item_id)
                    AND NOT EXISTS (SELECT 1 FROM owned WHERE want_id=l.want_id)
                    AND NOT EXISTS (SELECT 1 FROM snipes WHERE item_id=l.item_id
-                                   AND state NOT IN ('review','expired'))
+                                   AND state NOT IN ('review','expired')
+                                   AND NOT (state='stopped' AND notified=1))
                    ORDER BY l.ends, l.item_id""",
         run_id,
     )
@@ -168,7 +169,7 @@ def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict
 
 
 def update(db: DB, s: Settings, run_id: int) -> None:
-    """Replace changed terms with a fresh ticket. Never reopen a decision or a possible submission."""
+    """Only a confirmed stop before Add can be proposed again after an approval."""
     choices = candidates(db, s, run_id, checked=True)
     now = int(time.time())
     with db.tx() as c:
@@ -194,9 +195,10 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
                       ticket=:ticket,state='review',updated=:now,
-                      notified=CASE WHEN want_id=:want_id AND printing=:printing AND title=:title
+                      notified=CASE WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
                         AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END
-                      WHERE state='expired' OR (state='review' AND revision!=:revision)""",
+                      WHERE state='expired' OR (state='review' AND revision!=:revision)
+                         OR (state='stopped' AND notified=1)""",
                 dict(q, ticket=secrets.token_urlsafe(24), now=now),
             )
 
@@ -307,7 +309,8 @@ def live(s: Settings, q: dict, r: dict) -> bool:
         and row["title"] == q["title"]
         and row.get("ends") == q["ends"]
         and dt.datetime.fromisoformat(q["ends"]) > dt.datetime.now() + BUFFER
-        and row["gallery"] == r["gallery"]
+        # Browse may order the secondary photos differently. Every photo must still be present.
+        and set(json.loads(row["gallery"])) == set(json.loads(r["gallery"]))
         and ebay_api.full_size(row["img"]) == ebay_api.full_size(r["img"])
         and float(ship["value"]) == q["delivery"] / 100
         and not any(

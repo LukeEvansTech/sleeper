@@ -260,7 +260,8 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
         "WHERE active = 1 AND last_run = ? "
-        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?)))",
+        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?))) "
+        "ORDER BY deal DESC",
         run_id,
         json.dumps(sorted(extra)),
     )

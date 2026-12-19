@@ -15,6 +15,14 @@ def _float(name: str, default: float) -> float:
     return float(raw) if raw.strip() else default
 
 
+def _snipe_limit(name: str, default: int) -> int:
+    """A malformed limit disables bidding without taking down the rest of Sleeper."""
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return 0
+
+
 @dataclass(frozen=True)
 class Snipes:
     enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
@@ -27,9 +35,9 @@ class Snipes:
     key: str = field(
         default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False
     )
-    percent: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_PERCENT", "50")))
-    maximum: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_MAX_USD", "50")))
-    budget: int = field(default_factory=lambda: int(os.getenv("SLEEPER_SNIPE_BUDGET_USD", "100")))
+    percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 50))
+    maximum: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_MAX_USD", 50))
+    budget: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_BUDGET_USD", 100))
 
 
 @dataclass(frozen=True)

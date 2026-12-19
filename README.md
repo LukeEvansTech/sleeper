@@ -151,16 +151,19 @@ the service environment and restart Sleeper.
   Save it in your password manager. Never put these secrets in a URL.
 - Set `SLEEPER_SNIPES=1`. Optional whole-number settings are `SLEEPER_SNIPE_PERCENT` (50),
   `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
-  The two dollar limits include delivery to the forwarding address. Set `SLEEPER_SNIPES=0`
-  and restart to stop new submissions. Existing Gixen snipes stay live.
+  An invalid or blank limit disables sniping. Both dollar limits include delivery to the
+  forwarding address. Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing
+  Gixen snipes stay live.
 
 Approval reserves the full delivered amount. The page refreshes while Sleeper checks Gixen
 and sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
 temporary browser session to check My Snipes, refreshes the auction through eBay and submits
 once. It confirms the item, bid and scheduled status in Gixen. A changed form, failed login
 or missing confirmation can stop the process. Check Gixen if the result is uncertain.
-Only a failed notification is retried. A second bid for the same want or identified printing
-is blocked while reserved. The budget covers Sleeper submissions only.
+Sleeper retries failed notifications. If it stops before submitting anything, a later sweep
+can offer a fresh bid that needs its own approval. It never repeats a possible submission.
+A second bid for the same want or identified printing is blocked while reserved. The budget
+covers Sleeper submissions only.
 
 Check the result in Gixen. After a snipe ends or you confirm it is absent, use **Release
 reservation** on the snipe page. This action becomes available after five minutes and only

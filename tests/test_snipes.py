@@ -51,6 +51,9 @@ def env(tmp_path, monkeypatch):
         "bidCount": 2,
         "itemEndDate": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=22)).isoformat(),
         "image": {"imageUrl": "https://i.ebayimg.com/images/g/abc/s-l225.jpg"},
+        "additionalImages": [
+            {"imageUrl": f"https://i.ebayimg.com/images/g/{x}/s-l225.jpg"} for x in ("b", "c")
+        ],
         "shippingOptions": [{"shippingCost": {"currency": "USD", "value": "5.00"}}],
     }
     calls = []
@@ -398,3 +401,43 @@ def test_approval_time_limits(env, monkeypatch, before, after):
     assert bool(checks) == (before <= 90)
     assert env.q()["state"] == ("scheduled" if before <= 90 and after <= 120 else "stopped")
     assert "refresh" not in env.client.get(PATH).headers
+
+
+@pytest.mark.parametrize("limit", ["PERCENT", "MAX_USD", "BUDGET_USD"])
+@pytest.mark.parametrize("bad", ["", "50.0"])
+def test_invalid_snipe_limit_disables_only_bidding(env, monkeypatch, limit, bad):
+    monkeypatch.setenv("SLEEPER_SNIPE_" + limit, bad)
+    opts = config.Snipes(enabled=True, username="test", password="fictional", key=KEY)
+    assert not replace(env.s, snipes=opts).sniping
+    assert not config.load().sniping
+
+
+def test_different_photo_order_on_browse_read(env):
+    env.item["additionalImages"].reverse()
+    assert env.post().status_code == 303 and env.calls == [(ITEM, 3498)]
+
+
+def test_changed_main_photo_with_same_gallery(env):
+    item = env.item
+    item["image"], item["additionalImages"][0] = item["additionalImages"][0], item["image"]
+    assert env.post().status_code == 303 and env.q()["state"] == "stopped"
+    assert not env.calls
+
+
+def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
+    ticket = env.q()["ticket"]
+    with monkeypatch.context() as patch:
+        patch.setattr(snipes, "live", lambda *_args: False)
+        patch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+        assert env.post().status_code == 303
+        env.run()
+        assert env.q()["state"] == "stopped" and not env.q()["notified"]
+    env.run()
+    assert env.q()["state"] == "stopped" and env.q()["notified"]
+    assert "Stopped before submission" in env.notices[-1][0][1]
+    assert env.post(ticket=ticket).status_code == 409
+    env.run()
+    assert env.q()["state"] == "review" and env.q()["ticket"] != ticket
+    assert "Needs approval" in env.notices[-1][0][1]
+    assert env.post(ticket=ticket).status_code == 409 and not env.calls
+    assert env.post().status_code == 303 and env.calls == [(ITEM, 3498)]

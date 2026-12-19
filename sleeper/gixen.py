@@ -57,8 +57,8 @@ def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> st
         root = Path(folder)
         config = {
             "browser": {
+                # An empty channel makes the CLI treat bundled Chromium as a system browser on Linux.
                 "browserName": "chromium",
-                "launchOptions": {"channel": ""},
                 "contextOptions": {"javaScriptEnabled": False, "serviceWorkers": "block"},
             }
         }

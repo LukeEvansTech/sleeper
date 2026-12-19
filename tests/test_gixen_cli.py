@@ -24,6 +24,7 @@ SITE = r"""
 
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (added ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
+      if ("RECEIPT" === "missing") html = "<p>My Snipes</p>";
     } else if (path === "/autosnipe.php" && !posted) {
       html = '<table><tr><form method=post action="https://www.gixen.com/autosnipe.php"><td>' +
              credentials + '</td></tr><tr><td><input name=itemid><input name=maxbid>' +
@@ -42,7 +43,9 @@ SITE = r"""
 
 
 @pytest.mark.usefixtures("require_chromium")
-@pytest.mark.parametrize("price,expected", [("34.98", "scheduled"), ("19.99", "uncertain")])
+@pytest.mark.parametrize(
+    "price,expected", [("34.98", "scheduled"), ("19.99", "uncertain"), ("missing", "stopped")]
+)
 def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
     script = tmp_path / "mock.js"
     source = gixen.SCRIPT.read_text(encoding="utf-8")
@@ -58,7 +61,7 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
         gixen.schedule(settings, "123456789012", 3498, lambda: approved.append(1) or True)
         == expected
     )
-    assert approved == [1]
+    assert approved == ([] if expected == "stopped" else [1])
 
 
 @pytest.mark.parametrize(

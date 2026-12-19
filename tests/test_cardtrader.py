@@ -1,4 +1,4 @@
-"""CardTrader has no delivery quote. The daily snapshot is read-only market evidence."""
+"""Read-only CardTrader offers worldwide, with deal alerts for US and UK sellers."""
 
 import json
 import time
@@ -9,9 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from fieldkit import net
 from sleeper import cardtrader as ct
-from sleeper import catalogue, config, market, report_sources, wantform
+from sleeper import catalogue, config, fresh, market, outcomes, report_sources, sweep, wantform
 from sleeper.db import DB
 from sleeper.web import create_app
+from test_web import FakeBrowser
 
 CARD = {
     "set": "FIN",
@@ -287,3 +288,164 @@ def test_mapping_survives_failed_recheck_until_offers_expire(env, monkeypatch, f
     assert stale["rows"] == saved["rows"] and stale["blueprint"] == 327
     now = saved["checked"] + ct.WEEK
     assert not ct.view(db, s, w).get("rows")
+
+
+def offer(key, country, cents, **props):
+    return OFFER | {
+        "id": key,
+        "user": OFFER["user"] | {"country_code": country, "username": f"store{key}"},
+        "price": {"currency": "USD", "cents": cents},
+        **props,
+    }
+
+
+def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
+    db, s, w, calls, responses = env
+    db.save_want(w | {"raw_max": 10}, w["_id"])
+    responses["marketplace/products"]["327"] = [
+        offer(1, "GB", 600),
+        offer(2, "US", 700),
+        offer(3, "CA", 100),
+        offer(4, "US", 1100),
+        offer(5, "IT", 200, graded=True, description="PSA 10"),
+    ]
+    ct.daily(db, s)
+    sent = []
+    db.put("baseline_done", True)
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "failed")
+
+    def run(**kw):
+        return sweep.run(db, s, browser=lambda: FakeBrowser([]), **kw)
+
+    run(notify_on=False)
+    assert not sent and not db.all("SELECT * FROM alerts")
+    run()
+    assert len(sent) == 2 and not db.all("SELECT * FROM alerts")
+    sent.clear()
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
+    run_id = run()
+    assert len(sent) == 2
+    for i, country in enumerate(("UK", "US"), 1):
+        assert f"CardTrader {country}" in sent[i - 1][1]
+        assert "before delivery and fees" in sent[i - 1][1]
+        assert f"store{i}" in sent[i - 1][2]
+        assert sent[i - 1][3].endswith(f"/deal/ct327-{i}/raw")
+    assert {r["item_id"] for r in db.all("SELECT * FROM alerts")} == {"ct327-1", "ct327-2"}
+    assert dict(db.all("SELECT name, count FROM run_sources WHERE run_id=?", run_id)) == {
+        "eBay": 0,
+        "CardTrader": 3,
+    }
+    assert not db.all("SELECT * FROM sold")
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    page = client.get("/deal/ct327-1/raw").text
+    assert "Open on CardTrader" in page and "www.cardtrader.com/en/cards/327" in page
+    assert "landed at" not in page and "free delivery" not in page
+    assert "store5" in client.get("/?want=1").text
+    api = client.get("/api/v1/deals?want=1").json()
+    assert len(api["cardtrader"]["rows"]) == 5 and len(api["deals"]) == 2
+    for row in api["deals"]:
+        assert row["delivery"] is None and row["ebay_url"].endswith("/en/cards/327")
+    run()
+    assert len(sent) == 2 and len(calls) == 3
+    db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
+    responses["marketplace/products"]["327"] = [offer(1, "GB", 540), offer(2, "US", 650)]
+    ct.daily(db, s)
+    run()
+    assert len(sent) == 3 and "price drop" in sent[-1][1] and "$5.40" in sent[-1][1]
+    db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
+    responses["marketplace/products"]["327"] = []
+    ct.daily(db, s)
+    run()
+    assert not db.all("SELECT * FROM listings WHERE active = 1")
+    assert not outcomes.candidates(db, sweep.dt.datetime.now())
+
+
+def test_psa_alert_is_seller_reported_and_never_counts_towards_ebay_scarcity(env, monkeypatch):
+    db, s, w, _, responses = env
+    db.save_want(w | {"raw": False, "raw_max": 20}, 1)
+    responses["marketplace/products"]["327"] = [
+        OFFER,
+        offer(2, "US", 2500, graded=True, description="PSA 10"),
+        offer(3, "GB", 1500, graded=True, description="PSA 9"),
+        offer(4, "GB", 1000, graded=True, description="BGS 10"),
+    ]
+    ct.daily(db, s)
+    sent = []
+    db.put("baseline_done", True)
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert len(sent) == 1 and "PSA 10" in sent[0][1] and "seller supplied" in sent[0][2]
+    assert not fresh.turned_up(db)(w, "-")
+    assert [r["item_id"] for r in db.all("SELECT * FROM listings")] == ["ct327-2"]
+    db.save_want(w | {"raw": False, "grades": "any", "max": {"g9": 20}}, 1)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert len(sent) == 2 and "PSA 9" in sent[-1][1]
+    assert db.one("SELECT star FROM listings WHERE item_id='ct327-3'")["star"] == "g9"
+
+
+def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
+    db, s, w, _, responses = env
+    db.save_want(w | {"raw_max": 10}, 1)
+    responses["marketplace/products"]["327"] = [
+        OFFER,
+        offer(2, "GB", 10, price={"currency": "GBP", "cents": 400}),
+        offer(3, "US", 10, price={"currency": "EUR", "cents": 400}),
+    ]
+    db.run("INSERT INTO blocked (item_id, reason) VALUES ('ct327-1', 'dismissed')")
+    ct.daily(db, s)
+    sent = []
+    db.put("baseline_done", True)
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert not sent and not db.all("SELECT * FROM listings")
+    db.put("reports.fx", {"rate": 0.8, "date": report_sources.today().isoformat()})
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert len(sent) == 1 and "$5.00" in sent[0][1]
+    feed = catalogue.recall(db, "ct:offers:327")
+    feed["checked"] -= market.DAY
+    catalogue.remember(db, "ct:offers:327", feed)
+    db.run("DELETE FROM alerts")
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert len(sent) == 1 and not db.all("SELECT * FROM listings WHERE active = 1")
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    page = client.get("/?want=1").text
+    assert "Older snapshot" in page and "Refresh in market report" in page
+    assert "3 offers from" not in page and "GBP 4.00" in page and "EUR 4.00" in page
+
+
+def test_union_arena_collector_number_language_and_star_ceiling(env):
+    db, s, _, _, responses = env
+    w = {
+        "set": "FMA",
+        "who": "Edward Elric",
+        "cards": "UE09BT/FMA-1-012_p1 SR★★★",
+        "_id": 1,
+        "rawmax": {"3": 10},
+    }
+    responses["expansions"] = [{"id": 8, "code": "ue09bt", "game_id": 21}]
+    responses["blueprints/export"] = [
+        BLUEPRINT
+        | {
+            "name": "Edward Elric",
+            "version": "Gold Signed",
+            "fixed_properties": {"collector_number": "UE09BT-012 ★ ★ ★"},
+        }
+    ]
+    responses["marketplace/products"]["327"] = [
+        OFFER | {"properties_hash": {"union_arena_language": "en", "condition": "Near Mint"}}
+    ]
+    ct.refresh(db, s, w)
+    (row,) = ct.collect(ct.view(db, s, w), w, db.defaults(), None)
+    assert row["star"] == "3" and row["cap"] == 10 and row["deal"]
+
+
+def test_unknown_condition_and_seller_metadata_do_not_hide_other_offers():
+    odd = OFFER | {
+        "user": {},
+        "bundle_size": None,
+        "graded": True,
+        "properties_hash": {"mtg_language": "en"},
+    }
+    rows = ct.offers({"327": [odd, OFFER]}, 327)
+    assert len(rows) == 2 and rows[0]["condition"] == "Unspecified"
+    assert rows[0]["country"] == "Unknown" and rows[0]["zero"] is None

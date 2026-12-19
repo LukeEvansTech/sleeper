@@ -257,6 +257,9 @@ def assess(
     now: dt.datetime | None = None,
 ) -> Verdict:
     kind, star, usd = listing["kind"], listing["star"], float(listing["usd"])
+    shop = (
+        listing["title"].partition(" · ")[0] if listing.get("item_id", "").startswith("ct") else ""
+    )
     ship = listing.get("ship")
     total = usd + (ship or 0)
     cap = listing.get("cap")
@@ -270,7 +273,10 @@ def assess(
     ship_txt = (
         "free delivery" if ship == 0 else f"${ship:,.2f} delivery" if ship else "delivery not shown"
     )
-    reasons.append(f"${usd:,.2f} + {ship_txt} = ${total:,.2f} landed at the Oregon address")
+    if shop:
+        reasons.append(f"{shop} asking price ${usd:,.2f} before delivery and fees")
+    else:
+        reasons.append(f"${usd:,.2f} + {ship_txt} = ${total:,.2f} landed at the Oregon address")
 
     if cap is not None:
         if total <= cap:
@@ -303,7 +309,7 @@ def assess(
 
     grade_cost = None
     buy_to_grade = False
-    if rate:
+    if rate and not shop:
         base, what = (expected, "this copy") if kind == "raw" else (None, "")
         if kind != "raw" and raw:
             base, what = raw.median, f"a raw copy at the ${raw.median:,.0f} median"
@@ -450,6 +456,11 @@ def assess(
 
     star_txt = f"{match.star_label(star)} ".lstrip()
     headline = f"{w['who']} {star_txt}{label} ${total:,.0f}"
+    if shop:
+        headline = f"{shop} · {w['who']} {star_txt}{label} ${usd:,.2f} before delivery and fees"
+        advice = f"{listing['title']}. Check the condition, delivery and fees on CardTrader."
+        if kind == "psa":
+            advice += " The seller supplied the grade."
     return Verdict(
         rating,
         headline,

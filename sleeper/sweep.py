@@ -22,6 +22,7 @@ from .db import DB
 from .ebay import Browser
 from .ebay_api import BrowseAPI
 from .quota import PHOTO_CALLS
+from .report_sources import cardtrader_listings
 
 
 class Source(Protocol):
@@ -218,9 +219,10 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                 {"gallery": "", **f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
-            c.execute(  # a TCGplayer read ('tcg') retires its own raw rows, an eBay search its own
-                "UPDATE listings SET active = 0 WHERE want_id = ?1 AND last_run != ?3 AND kind = "
-                "CASE ?2 WHEN 'tcg' THEN 'raw' ELSE ?2 END AND (item_id LIKE 'tcg%') = (?2 = 'tcg')",
+            c.execute(  # each source retires only its own rows
+                "UPDATE listings SET active = 0 WHERE want_id = ?1 AND last_run != ?3 AND "
+                "CASE WHEN item_id LIKE 'ct%' THEN 'ct' WHEN item_id LIKE 'tcg%' THEN 'tcg' "
+                "ELSE kind END = ?2",
                 (want_id, kind, run_id),
             )
 
@@ -230,7 +232,7 @@ def retire_unsearched(db: DB, w: dict) -> None:
     kinds = sorted({k for k, _ in match.searches(w)})
     marks = ",".join("?" * len(kinds)) or "''"
     db.run(
-        "UPDATE listings SET active = 0 WHERE want_id = ? AND item_id NOT LIKE 'tcg%' "  # nosec B608
+        "UPDATE listings SET active = 0 WHERE want_id = ? AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%' "  # nosec B608
         f"AND kind NOT IN ({marks})",
         w["_id"],
         *kinds,
@@ -242,7 +244,7 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
     """Score each live deal's photo against the official art, once per listing."""
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
-        "WHERE active = 1 AND last_run = ? "
+        "WHERE active = 1 AND last_run = ? AND item_id NOT LIKE 'ct%' "
         "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?)))",
         run_id,
         json.dumps([r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x]),
@@ -372,7 +374,7 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings WHERE kind = 'raw' "
-        "AND active = 1 AND deal = 1 AND last_run = ? AND item_id NOT LIKE 'tcg%'",  # no photo
+        "AND active = 1 AND deal = 1 AND last_run = ? AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%'",  # no photo
         run_id,
     )
     langs = {w["_id"]: w.get("lang") for w in db.wants()}
@@ -444,7 +446,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal, star FROM listings "
-        "WHERE kind = 'psa' AND active = 1 "
+        "WHERE kind = 'psa' AND active = 1 AND item_id NOT LIKE 'ct%' "
         "AND last_run = ?",
         run_id,
     )
@@ -773,7 +775,7 @@ def _mark(db: DB, r: dict, run_id: int) -> None:
         "sent = datetime('now')",
         r["item_id"],
         r["kind"],
-        r["usd"] + (r.get("ship") or 0),  # landed price, as deals are judged
+        r["usd"] + (r.get("ship") or 0),  # CardTrader quotes omit delivery and fees
         run_id,
     )
     db.run(
@@ -916,10 +918,14 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 searched += [(w["_id"], k) for k in ok]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
+            ct = [] if trigger == fresh.TRIGGER else wants
+            offers = cardtrader_listings(db, s, ct, defaults)
+            found += offers
             for x in (found, sold):  # a tie between two prints goes to the first
                 x.sort(key=lambda f: f["want_id"])
             uniq = assign(db, found, by_id)
-            store(db, run_id, list(uniq.values()), sold, searched)
+            reads = searched + [(w["_id"], "ct") for w in ct]
+            store(db, run_id, list(uniq.values()), sold, reads)
             for w in wants:
                 retire_unsearched(db, w)
             health.prune(db, run_id)
@@ -943,7 +949,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
         deals = row["n"] if row else 0
         first = not db.get("baseline_done", False)
-        if not searched:
+        if not searched and not offers:
             sent, status = 0, "nothing searched"
         elif notify_on and first and not only and not want_ids:
             sent, status = baseline(db, s, run_id, deals)
@@ -961,7 +967,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         down = "" if answered else why or ("every search failed" if n else "nothing searched")
         health.ebay_read(db, run_id, uniq, failed, down, bool(cut), time.monotonic() - began)
         if answered:
-            health.tcgplayer_read(db, run_id, uniq, searched, failed)
+            health.other_reads(db, run_id, uniq, searched, failed)
         full = not only and not want_ids
         runs.finish(
             db,
@@ -974,7 +980,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             open="runs",
         )
         if not answered:  # only now: a failed run that read something alerts twice for eBay
-            health.tcgplayer_read(db, run_id, uniq, searched, failed)
+            health.other_reads(db, run_id, uniq, searched, failed)
         if full and answered:
             health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")

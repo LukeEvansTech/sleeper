@@ -161,8 +161,13 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
   CardTrader offers** for a new card or to check an older result. Sleeper uses the
   [marketplace API](https://www.cardtrader.com/en-EU/docs/api/full/reference) in read-only mode.
   It groups offers by raw or seller-reported grade, with condition, seller country, quantity
-  and CardTrader Zero eligibility. CardTrader can cache prices for a day. Prices exclude delivery
-  and fees, so they stay out of deal alerts, verified sales and grading calculations.
+  and CardTrader Zero eligibility. CardTrader can cache prices for a day.
+  - The worldwide list stays visible. Regular sweeps check **US and UK sellers** for deals
+    and alerts using the asking price **before delivery and fees**. Seller country alone
+    does not guarantee shipping to either country. Check the total and the grade on CardTrader.
+    The normal ceilings, recent sales, PSA 10 under $50 rule and price-drop alerts apply.
+    Sleeper uses USD quotes directly and converts GBP with a current ECB rate. Other currencies
+    stay in the worldwide list. Offers never count as sales, scarce eBay finds or grading costs.
   - Sleeper looks for one printing by set, number and name for Magic, Pokémon and Union Arena.
     It checks any saved TCGplayer and Cardmarket IDs. To choose a different printing or supply
     a missing match, open **Edit want** and add `"cardtrader": 327` under **Advanced (JSON)**.
@@ -238,6 +243,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `GET /metrics`                           | `sleeper_last_success_timestamp_seconds` and friends, for alerting.                                                             |
 
 The `/api/v1` routes give a phone app the same figures the pages show. Prices are US dollars and
-`total` is the landed price.
+`total` includes known delivery. CardTrader listings have IDs starting with `ct`, a null
+`delivery` and an asking price before delivery and fees in `total`.
 
 The UI has no login: run it behind an internal-only route.

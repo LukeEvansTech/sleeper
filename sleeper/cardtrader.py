@@ -1,6 +1,4 @@
-"""English CardTrader offers. An asking price excludes delivery and fees, so it belongs
-beside the other market references, outside the sold and delivered-price ledgers.
-"""
+"""Worldwide English CardTrader offers and US and UK deal candidates before delivery and fees."""
 
 from __future__ import annotations
 
@@ -11,7 +9,7 @@ import time
 
 from fieldkit import net
 
-from . import catalogue, groups, market, match, pricecharting, printings
+from . import catalogue, groups, market, match, pricecharting, printings, value
 from .config import Settings
 from .db import DB
 
@@ -199,7 +197,7 @@ def offers(data: dict, blueprint: int) -> list[dict]:
         props, seller, price = row["properties_hash"], row["user"], row["price"]
         if {v for k, v in props.items() if k.endswith("_language")} != {"en"}:
             continue
-        if props.get("signed") or props.get("altered") or row.get("bundle_size", 1) > 1:
+        if props.get("signed") or props.get("altered") or row.get("bundle_size") not in (None, 1):
             continue
         cents, currency, qty = price["cents"], price["currency"], row["quantity"]
         if not integer(cents) or not integer(qty) or not re.fullmatch("[A-Z]{3}", currency):
@@ -212,10 +210,10 @@ def offers(data: dict, blueprint: int) -> list[dict]:
                 "price": cents / 100,
                 "currency": currency,
                 "quantity": qty,
-                "seller": seller["username"],
-                "country": seller["country_code"],
-                "zero": seller["can_sell_via_hub"] is True,
-                "condition": props["condition"],
+                "seller": str(seller.get("username") or "Unknown seller"),
+                "country": str(seller.get("country_code") or "Unknown"),
+                "zero": seller.get("can_sell_via_hub"),
+                "condition": str(props.get("condition") or "Unspecified"),
                 "kind": grade(row.get("description") or "") if row["graded"] else "Raw",
                 "foil": props.get("mtg_foil"),
                 "reverse": props.get("pokemon_reverse"),
@@ -318,3 +316,57 @@ def daily(db: DB, s: Settings) -> None:
                 break
     if failed:
         raise RuntimeError("Incomplete CardTrader refresh")
+
+
+def collect(snapshot: dict | None, w: dict, defaults: dict, gbp: float | None) -> list[dict]:
+    """Turn fresh US and UK asks into listings. Seller location is independent of quote currency."""
+    if not snapshot or not snapshot.get("checked") or snapshot["stale"]:
+        return []
+    stars = market.target(w)[1]
+    if w.get("set") in BASE_SETS and re.fullmatch(r"\d{3}", w.get("cards") or ""):
+        stars = "1"
+    found = []
+    for row in snapshot["rows"]:
+        country = {"US": "US", "GB": "UK", "UK": "UK"}.get(row["country"])
+        if not country:
+            continue
+        if row["currency"] == "USD":
+            usd = row["price"]
+        elif row["currency"] == "GBP" and gbp:
+            usd = round(row["price"] / gbp, 2)
+        else:
+            continue  # no current USD conversion
+        if row["kind"] == "Raw":
+            if not w.get("raw", True):
+                continue
+            kind, bucket = "raw", stars
+        else:
+            bucket = market.bucket(row["kind"], stars)
+            if bucket == "unsupported" or (bucket.startswith("g") and w.get("grades") != "any"):
+                continue
+            kind = "psa"
+        finish = ""
+        if row["foil"] is not None:
+            finish = "foil" if row["foil"] else "non-foil"
+        elif row["reverse"]:
+            finish = "reverse holo"
+        details = [f"CardTrader {country}", row["condition"], finish, row["seller"], w["who"]]
+        listing = {
+            "item_id": f"ct{snapshot['blueprint']}-{row['id']}",
+            "kind": kind,
+            "want_id": w["_id"],
+            "title": " · ".join(filter(None, details))[:200],
+            "usd": usd,
+            "ship": None,
+            "star": bucket,
+            "auction": 0,
+            "bids": "",
+            "time_left": "",
+            "ends": None,
+            "obo": 0,
+            "img": "",
+            "cur": row["currency"],
+            "cap": match.ceiling(w, kind, bucket, defaults),
+        }
+        found.append({**listing, "deal": value.wanted(listing)})
+    return found

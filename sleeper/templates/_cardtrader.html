@@ -1,5 +1,5 @@
 <section class="panel pad" id="cardtrader">
-  {{ fkp.panel_head("CardTrader", lead="English singles. Asking prices exclude delivery and fees. Check availability and the seller’s grade before buying.") }}
+  {{ fkp.panel_head("CardTrader", lead="English singles worldwide. Only US and UK sellers qualify for alerts. Asking prices exclude delivery and fees. Check availability and the seller’s grade before buying.") }}
   {% if ct.blueprint %}
     <p><a href="{{ ct.url }}" target="_blank" rel="noopener noreferrer">View {{ ct.name }}{% if ct.version %} · {{ ct.version }}{% endif %} on CardTrader</a></p>
   {% endif %}
@@ -7,16 +7,16 @@
     <p>{% if ct.stale %}{{ fkp.badge("Older snapshot", "warn") }} {% endif %}Checked {{ (ct.hours ~ "h ago") if ct.hours else "within the last hour" }}. CardTrader can take a day to update prices and quantities.</p>
     {% for kind, rows in ct.rows | groupby("kind") %}
     <details{% if kind != "Raw" %} open{% endif %}>
-      <summary>{{ kind }} · {{ fkp.count(rows | length, "offer") }} from {{ rows[0].currency }} {{ "%.2f" | format(rows[0].price) }}</summary>
+      <summary>{{ kind }} · {{ fkp.count(rows | length, "offer") }}{% if rows | map(attribute="currency") | unique | list | length == 1 %} from {{ rows[0].currency }} {{ "%.2f" | format(rows[0].price) }}{% endif %}</summary>
       <div class="scroll" role="region" aria-label="{{ kind }} offers" tabindex="0">
         <table class="wide-table">
           <thead><tr><th>Seller</th><th>Condition</th><th>Price each</th><th>Quantity</th><th>CardTrader Zero</th></tr></thead>
           <tbody>{% for row in rows %}
-            <tr><td><b>{{ row.seller }}</b> · {{ row.country }}</td>
+            <tr><td><b>{{ row.seller }}</b> · {{ "UK" if row.country == "GB" else row.country }}</td>
               <td data-label="Condition">{{ row.condition }}{% if row.foil is not none %} · {{ "Foil" if row.foil else "Non-foil" }}{% elif row.reverse %} · Reverse holo{% endif %}</td>
               <td data-label="Price each" class="num">{{ row.currency }} {{ "%.2f" | format(row.price) }}</td>
               <td data-label="Quantity">{{ row.quantity }}</td>
-              <td data-label="CardTrader Zero">{{ "Yes" if row.zero else "No" }}</td></tr>
+              <td data-label="CardTrader Zero">{{ "Unknown" if row.zero is none else "Yes" if row.zero else "No" }}</td></tr>
           {% endfor %}</tbody>
         </table>
       </div>
@@ -27,7 +27,7 @@
   {% endif %}
   {% if cur_want and ct.stale %}
     <a class="btn" href="/reports/{{ cur_want._id }}#cardtrader">Refresh in market report</a>
-  {% elif not ct.unmatched and (not ct.checked or ct.stale) %}
+  {% elif not cur_want and not ct.unmatched and (not ct.checked or ct.stale) %}
     {{ action("cardtrader", "Check CardTrader offers") }}
   {% endif %}
 </section>

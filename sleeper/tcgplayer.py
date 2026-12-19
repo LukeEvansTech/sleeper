@@ -42,7 +42,10 @@ def product_url(product: int) -> str:
 
 
 def listing_url(item_id: str, w: dict) -> str:
-    """Where to buy a listing: its eBay page, or for a TCGplayer row the product's listings."""
+    """Open the seller's eBay listing or the marketplace page for the exact printing."""
+    if item_id.startswith("ct"):
+        blueprint = item_id[2:].partition("-")[0]
+        return f"https://www.cardtrader.com/en/cards/{int(blueprint)}"
     if not item_id.startswith(PREFIX):
         return f"https://www.ebay.com/itm/{item_id}"
     return product_url(w["tcgplayer"]) if w.get("tcgplayer") else "https://www.tcgplayer.com/"

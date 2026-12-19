@@ -486,6 +486,18 @@ def health(db: DB) -> dict:
     return {r["name"]: {"day": r["started"][:10], "ok": not r["error"]} for r in latest}
 
 
+def cardtrader_listings(db: DB, s: Settings, wants: list[dict], defaults: dict) -> list[dict]:
+    """A sweep can use the last daily read without calling CardTrader or an exchange provider."""
+    if not s.cardtrader_token:
+        return []
+    gbp = fx(db).get("rate")
+    return [
+        row
+        for w in wants
+        for row in cardtrader.collect(cardtrader.view(db, s, w), w, defaults, gbp)
+    ]
+
+
 def daily(db: DB, s: Settings | None = None) -> None:
     tasks: dict[str, Callable] = {
         "population": lambda: market.snapshot(db, today()),

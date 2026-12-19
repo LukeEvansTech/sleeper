@@ -210,7 +210,7 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     )
     rows = db.all(
         "SELECT item_id, kind, want_id, title, img FROM listings WHERE active = 1 "
-        "AND item_id NOT LIKE 'tcg%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
+        "AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
         "ORDER BY deal DESC, random()",  # photos that fail must not hold up the rest each time
         int(deals),
     )

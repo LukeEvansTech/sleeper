@@ -1,6 +1,6 @@
 {% extends "fieldkit_runs.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% block foot %}. Prices are eBay.com US listings, landed at the Oregon forwarding address.{% endblock %}
+{% block foot %}. eBay prices include delivery to the Oregon forwarding address when available.{% endblock %}
 {% block before %}
 <div class="panel"><div class="pad"><dl class="facts">
   <dt>Alerts</dt><dd>{{ fkp.count(channels, "channel") }}{% if not public_url %} <span class="muted">(no public URL set, so alert links are relative)</span>{% endif %}</dd>

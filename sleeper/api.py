@@ -97,12 +97,19 @@ def outcome_json(r: dict) -> dict | None:
 def listing_json(
     r: dict, since: str, gixen: Callable[[str, float | None], str], owned_now: dict[int, dict]
 ) -> dict[str, Any]:
-    """One listing as a tile shows it. Prices are US dollars; `total` is the landed price.
+    """One listing as a tile shows it. USD totals include known delivery. CardTrader quotes exclude fees and delivery.
     ``owned_now`` is db.owned(), read once per request, for the Owned button of its want."""
     v, w = r["v"], r["want"]
     live = bool(r.get("active")) and not r.get("outcome")
+    shop = "TCGplayer" if r["item_id"].startswith(tcgplayer.PREFIX) else "eBay"
+    if r["item_id"].startswith("ct"):
+        shop = "CardTrader"
+    label = "Raw" if r["kind"] == "raw" else match.label(r["kind"], r["star"])
     return {
         "item_id": r["item_id"],
+        "shop": shop,
+        "quote_currency": r.get("cur") if shop == "CardTrader" else None,
+        "kind_label": f"{label} {match.star_label(r['star'])}".strip(),
         "kind": r["kind"],
         "title": r["title"],
         "want": {
@@ -145,7 +152,7 @@ def listing_json(
         "last_seen": stamp(r.get("last_seen")),
         "new": str(r.get("first_seen") or "") >= since,
         "active": bool(r.get("active")),
-        "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone's buy link, either shop
+        "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone’s buy link for all shops
         "gixen_url": (
             r.get("review") or gixen(r["item_id"], r.get("gixen_bid"))
             if r.get("auction") and live
@@ -364,6 +371,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
+            "cardtrader": got["cardtrader"],
             # one card's foil treatment, for a word under its picture; empty for none
             "finish": groups.finish(got["want"]) if got["want"] else "",
         } | views_json(shown)

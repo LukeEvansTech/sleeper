@@ -13,7 +13,17 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fieldkit import chart, net, scheduler
 
-from . import catalogue, catalogue_quota, find, market, match, pricecharting, printings, quota
+from . import (
+    cardtrader,
+    catalogue,
+    catalogue_quota,
+    find,
+    market,
+    match,
+    pricecharting,
+    printings,
+    quota,
+)
 from . import report_sources as sources
 from .config import Settings
 from .db import DB
@@ -193,6 +203,7 @@ def detail(db: DB, s: Settings, w: dict, raw_input: str) -> dict:
         "delta": delta,
         "fx": rate,
         "can_compare": s.ebay_api and bool(match.searches(w)) and supported_psa,
+        "ct": cardtrader.view(db, s, w),
         "arena": data.get(sources.UA),
         "magic": data.get("Scryfall"),
         "can_magic": bool(printings.own(w) and not pricecharting.lang_of(w) and not w.get("cards")),
@@ -265,6 +276,9 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, start_schedule
             if action == "compare":
                 sources.compare(db, w, s)
                 anchor = "markets"
+            elif action == "cardtrader" and s.cardtrader_token:
+                cardtrader.refresh(db, s, w)
+                anchor = "cardtrader"
             elif action == "magic":
                 sources.magic(db, w)
             elif action == "poke":
@@ -341,6 +355,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, start_schedule
         ) as exc:
             LOG.warning("Report %s failed (%s)", action, type(exc).__name__)
             message = "Could not verify the source or its available requests. Saved sales are unchanged. Try again later."
+            if action == "cardtrader":
+                message = "Could not check CardTrader. Any previous offers are still shown with their age."
             if isinstance(exc, sources.BudgetReserved):
                 message = (
                     "Comparison paused. An eBay sweep is running, the balance is unavailable "

@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from fieldkit import notify
 
-from . import catalogue, catalogue_quota, ebay_api, market, match, pricecharting, quota
+from . import cardtrader, catalogue, catalogue_quota, ebay_api, market, match, pricecharting, quota
 from .config import Settings
 from .db import DB, REPORT_RUNS
 from .market import DAY, PI, amount, day, identity
@@ -486,16 +486,37 @@ def health(db: DB) -> dict:
     return {r["name"]: {"day": r["started"][:10], "ok": not r["error"]} for r in latest}
 
 
+def cardtrader_listings(
+    db: DB, s: Settings, wants: list[dict], defaults: dict
+) -> tuple[list[dict], list[tuple[int, str]]]:
+    """Only a successful cache read may replace the last listings for that want."""
+    rows, read = [], []
+    if not s.cardtrader_token:
+        return [], [(w["_id"], "ct") for w in wants]
+    try:
+        gbp = fx(db).get("rate")
+    except Exception as exc:
+        LOG.warning("CardTrader exchange rate unavailable (%s)", type(exc).__name__)
+        return [], []
+    for w in wants:
+        try:
+            rows.extend(cardtrader.collect(cardtrader.view(db, s, w), w, defaults, gbp))
+        except Exception as exc:
+            LOG.warning("CardTrader cache for want %s failed (%s)", w["_id"], type(exc).__name__)
+        else:
+            read.append((w["_id"], "ct"))
+    return rows, read
+
+
 def daily(db: DB, s: Settings | None = None) -> None:
-    scheduled(
-        db,
-        s,
-        {
-            "population": lambda: market.snapshot(db, today()),
-            FX: lambda: exchange(db),
-            UA: lambda: arena(db, active(db)),
-        },
-    )
+    tasks: dict[str, Callable] = {
+        "population": lambda: market.snapshot(db, today()),
+        FX: lambda: exchange(db),
+        UA: lambda: arena(db, active(db)),
+    }
+    if s and s.cardtrader_token:
+        tasks[cardtrader.SOURCE] = lambda: cardtrader.daily(db, s)
+    scheduled(db, s, tasks)
 
 
 def hourly(db: DB, s: Settings | None = None) -> None:

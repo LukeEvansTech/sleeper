@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fieldkit import api, pages
 from fieldkit.db import fingerprint, matches_fingerprint
 
-from . import catalogue, match, sweep
+from . import cardtrader, catalogue, match, sweep
 from .db import DB
 
 BUCKETS = ("1", "2", "3", "any")
@@ -89,6 +89,10 @@ def spec_from_form(form: dict) -> dict:
         raise ValueError(f"Advanced JSON is not valid JSON: {e}") from e
     if not isinstance(spec, dict):
         raise ValueError("Advanced JSON must be an object")
+    if "cardtrader" in spec and (
+        not cardtrader.integer(spec["cardtrader"]) or spec["cardtrader"] <= 0
+    ):
+        raise FormError("Enter the CardTrader blueprint ID as a positive whole number.")
     for key in ("set", "who", "q", "rawq", "need", "id", "cards", "notes"):
         v = str(form.get(key, "")).strip()
         if v:

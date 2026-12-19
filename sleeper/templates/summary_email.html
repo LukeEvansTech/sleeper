@@ -10,6 +10,7 @@
   r.want.set ~ ' / ' ~ kind_label(r.kind, r.star) ~ ((' ' ~ (r.star | star)) if r.star and r.star != '-' else ''),
   ('ceiling ' ~ (r.cap | money)) if r.cap else '',
   how,
+  (r.title.partition(' · ')[0] ~ ' · before delivery and fees') if r.item_id.startswith('ct') else '',
   ('max bid ' ~ (r.v.snipe | bid)) if r.auction and r.v.snipe else '',
   'takes offers' if r.obo else '',
   'already ended' if not r.active else '',

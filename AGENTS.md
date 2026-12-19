@@ -83,6 +83,11 @@ holds what the code does not say.
   until retention and the volume's size are settled.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
+- **CardTrader listings start with `ct`.** Worldwide English offers stay on the printing. Only
+  US and UK sellers with USD or convertible GBP asks from snapshots under 26 hours old enter
+  sweeps. Delivery and fees are unknown, so the PSA 10 under $50 rule uses the asking price
+  here. Keep these out of eBay checks, sales and scarcity counts. Like TCGplayer, record
+  CardTrader after `runs.finish` if eBay is down.
 - **TCGplayer is a source of its own in the run ledger. When eBay is down it is recorded after
   `runs.finish`, not before.** That sweep has failed and says so at once; with a second source read
   by then, fieldkit would also send its alert about a source failing for three days, for the same

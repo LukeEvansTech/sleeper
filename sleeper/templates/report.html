@@ -64,6 +64,7 @@
   {% else %}<p class="muted">Growth needs two dated counts from the same source.</p>{% endif %}
   {% if pi.id %}{{ action("history","Fetch population history") }}{% endif %}
 </section>
+{% if ct is not none %}{% include "_cardtrader.html" %}{% endif %}
 <section class="panel pad" id="markets">
   {{ fkp.panel_head("UK and US asking prices",lead="Domestic fixed-price listings only. Prices exclude postage, import charges and taxes. Check the printing in each listing.") }}
   {% if fx %}<p>$1 = £{{ fx.rate }} · ECB via <a href="https://frankfurter.dev/">Frankfurter</a> · {{ fx.date }}{% if stats.median %} · 90-day sold median in sterling £{{ "%.2f" | format(stats.median * fx.rate) }}{% endif %}.</p>

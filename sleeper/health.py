@@ -59,31 +59,35 @@ def ebay_read(  # pylint: disable=too-many-arguments,too-many-positional-argumen
     if down:
         runs.source(db, run_id, "eBay", error=down, seconds=seconds)
         return
-    count = sum(not i.startswith(tcgplayer.PREFIX) for i, _ in items)
+    count = sum(not i.startswith((tcgplayer.PREFIX, "ct")) for i, _ in items)
     lost = any(not x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
     runs.source(db, run_id, "eBay", count, partial=lost or cut, seconds=seconds)
 
 
-def tcgplayer_read(
+def other_reads(
     db: DB,
     run_id: int,
     items: Iterable[tuple[str, str]],
     searched: list[tuple[int, str]],
     failed: list[str],
 ) -> None:
-    """Record TCGplayer as a source of a sweep: ``items`` is the (id, kind) of each listing. A sweep
-    with no want that uses it records nothing."""
+    """Count other marketplaces separately. The daily report tracks CardTrader API failures."""
+    offers = sum(i.startswith("ct") for i, _ in items)
+    if offers:
+        runs.source(db, run_id, "CardTrader", offers)
     lost = any(x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
-    if any(kind == tcgplayer.PREFIX for _, kind in searched):
+    read = any(kind == tcgplayer.PREFIX for _, kind in searched)
+    if read:
         count = sum(i.startswith(tcgplayer.PREFIX) for i, _ in items)
         runs.source(db, run_id, "TCGplayer", count, partial=lost)
+    elif lost:
+        runs.source(db, run_id, "TCGplayer", error="every read failed")
+    if read or offers:
         db.run(  # the total, for a run that was closed before this
             "UPDATE runs SET listings = "
             "(SELECT sum(count) FROM run_sources WHERE run_id = runs.id) WHERE id = ?",
             run_id,
         )
-    elif lost:
-        runs.source(db, run_id, "TCGplayer", error="every read failed")
 
 
 def note(s: Settings, run: Any) -> str:

@@ -14,6 +14,7 @@
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
   {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, note=pop_note, crumbs=[("Wants", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
     <a class="btn" href="/reports/{{ cur_want._id }}">Market report</a>
+    {% if ct is not none %}<a class="btn" href="{% if not ct.checked %}/reports/{{ cur_want._id }}{% endif %}#cardtrader">CardTrader{% if ct.checked %} · {{ fkp.count(ct.rows | length, "offer") }}{% endif %}</a>{% endif %}
     <a class="btn" href="/wants/{{ cur_want._id }}">Edit want</a>
     <form method="post" action="/wants/{{ cur_want._id }}/sweep">{{ fkp.button("Sweep this card") }}</form>
   {% endcall %}
@@ -56,5 +57,6 @@
   {% else %}{{ fkp.empty("No live listings yet", "The next sweep will look again.") }}{% endif %}
 </div>
 {% endif %}
+{% if ct and ct.checked %}{% include "_cardtrader.html" %}{% endif %}
 {{ filter_box.script(tiles) }}
 {% endblock %}

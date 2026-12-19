@@ -3,6 +3,7 @@
 {% from "_deals.html" import table, market, outcome, hindsight %}
 {% block title %}{{ r.v.headline }}{% endblock %}
 {% block main %}
+{% set from_ct = r.item_id.startswith("ct") %}
 {{ fkp.page_head(r.v.headline, level=1, crumbs=[("Deals", "/"), (w.who, fk.href("/", want=w._id, show="all")), (r.v.headline, "")]) }}
 <p>{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }} {{ r.v.advice }}</p>
 {% set fake_risk = caution(w, r.kind) %}
@@ -10,7 +11,7 @@
 {% if r.v.market %}<p>{{ market(r.v, true) }}.</p>
 {% else %}<p class="muted">No {{ kind_label(r.kind, r.star) }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %} sales of this card in the last 90 days to set this price against.</p>{% endif %}
 <div class="row">
-  <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
+  <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'CardTrader' if from_ct else 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
   <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">{{ fkp.button("Dismiss", name="reason", value="dismissed") }}</form>
   {% if r.review %}<a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
@@ -28,12 +29,12 @@
   {{ fkp.panel_head("Photo and official art") }}
   <div class="pad">
     <div class="row">
-      <figure>
+      {% if not from_ct %}<figure>
         {% if r.artd.photo %}{{ fkp.picture("/photos/" ~ r.artd.photo, "Listing photo", full="/photos/" ~ r.artd.photo, id="photo", cls="medium") }}
         {%- elif r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r | pic, "Listing photo", full=r.img | ebay_img(1600), id="photo", cls="medium") }}
         {%- else %}<img class="medium" src="{{ r.img }}" alt="Listing photo">{% endif %}
         <figcaption class="muted">Listing photo{% if r.artd.verdict and r.artd.verdict != 'unchecked' %}. Photo check: {{ fkp.badge(r.artd.verdict, 'ok' if r.artd.verdict == 'match' else 'warn') }} score <span class="num">{{ r.artd.score }}</span>{% if r.artd.print %}, looks like the {{ r.artd.print }} print{% endif %}{% endif %}</figcaption>
-      </figure>
+      </figure>{% endif %}
       {% set ordered = ([r.artd.ref] if r.artd.ref in refs else []) + (refs | reject('equalto', r.artd.ref) | list) %}
       {% for ref in ordered[:3] %}
       <figure>
@@ -49,7 +50,8 @@
       {% for src in full %}<figure>{{ fkp.picture(src, "Photo " ~ loop.index ~ " of " ~ full | length, full=src, id="all-" ~ loop.index) }}</figure>{% endfor %}
     </div>
     {% endif %}
-    {% if not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}
+    {% if from_ct %}<p>Check the seller’s photos and grade on CardTrader.</p>
+    {% elif not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}
     <p class="muted">Photo check compares the art only: a match means the same image, not that the card is genuine. Check the cert before buying a slab.</p>
   </div>
 </section>
@@ -58,7 +60,7 @@
   {{ fkp.panel_head("The listing") }}
   <div class="pad"><dl class="facts">
     <dt>Title</dt><dd>{{ r.title }}</dd>
-    <dt>Price</dt><dd><span class="num">{{ r.usd | money }}</span>{% if r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery{% endif %} = <b class="num">{{ r.v.total | money }}</b></dd>
+    <dt>Price</dt><dd><span class="num">{{ r.usd | money }}</span>{% if from_ct %} before delivery and fees{% elif r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery = <b class="num">{{ r.v.total | money }}</b>{% endif %}</dd>
     <dt>Your ceiling</dt><dd>{% if r.cap %}<span class="num">{{ r.cap | money }}</span>{% else %}None set for this star bucket{% endif %}</dd>
     {% if r.auction %}<dt>Auction</dt><dd>{{ r.bids }} · {{ r.time_left }} left{% if r.v.snipe and not r.outcome %} · max bid <b class="num">{{ r.v.snipe | bid }}</b>{% endif %}</dd>
     {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span>.{% endif %}</dd>{% endif %}{% endif %}

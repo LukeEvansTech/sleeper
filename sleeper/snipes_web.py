@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import hmac
-import time
 from typing import Callable
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from . import snipes
@@ -55,15 +54,25 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     why = "Another snipe for this want is reserved."
                 elif q["bid"] + q["delivery"] + total > s.snipes.budget * 100:
                     why = "This snipe would exceed the budget."
+                else:
+                    with db.tx() as c:
+                        if not snipes.current(c, db, s, q):
+                            why = "The listing or want changed. Wait for a new sweep."
             response = page(
                 request,
                 "snipe.html",
                 q=q,
                 why=why,
                 error=error,
-                release=q["state"] in snipes.RESERVED and time.time() - q["updated"] > 300,
+                release=snipes.releasable(q),
                 **common,
             )
+            if (
+                request.method == "GET"
+                and q["state"] in ("checking", "sending")
+                and not snipes.releasable(q)
+            ):
+                response.headers["Refresh"] = "5"
         else:
             rows = db.all("""SELECT * FROM snipes
                            ORDER BY CASE state WHEN 'review' THEN 1 WHEN 'checking' THEN 2
@@ -73,7 +82,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         response.headers.update(
             {
                 "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
+                "Referrer-Policy": "same-origin",
                 "Content-Security-Policy": "frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
             }
         )
@@ -92,18 +101,21 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
     def decide(
         request: Request,
         item: str,
+        tasks: BackgroundTasks,
         ticket: str = Form(""),
         decision: str = Form(""),
         key: str = Form(""),
     ):
         if request.headers.get("origin") != s.common.public_url or not hmac.compare_digest(
-            key.encode(), s.snipes.key.encode()
+            key.strip().encode(), s.snipes.key.strip().encode()
         ):
             return render(
                 request, item, "Approval refused. Check the site address and approval key.", 403
             )
         try:
-            snipes.decide(db, s, item, ticket, decision)
+            approved = snipes.decide(db, s, item, ticket, decision)
         except snipes.Refused as exc:
             return render(request, item, str(exc), 409)
+        if approved:
+            tasks.add_task(snipes.submit, db, s, approved)
         return RedirectResponse(f"/snipes/{item}", status_code=303)

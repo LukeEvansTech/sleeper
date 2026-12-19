@@ -137,8 +137,9 @@ or **Skip auction**. Opening a link or running a sweep never submits a bid.
 A proposal needs an active, unowned want with a ceiling, a matching photo, a confident PSA 10
 label read, known delivery, a USD auction and at least three comparable sales in 90 days. An
 auction can qualify even if its expected finish keeps it out of Deals. Sleeper uses the lowest
-of the want's ceiling, half the sale median and $50, subtracts delivery, then rounds down and
-checks the next bid. It skips auctions with five minutes or less left or replaced photos.
+of the ceiling for that card, half the sale median and $50, subtracts delivery, then rounds down and
+checks the next bid. Sleeper needs a Browse API search to verify the currency and photo gallery.
+It skips auctions with five minutes or less left or replaced photos.
 
 To enable this feature, use an authenticated internal HTTPS route and set `SLEEPER_PUBLIC_URL`
 to its origin. Configure the Browse API, slab reader and notifications as below. Set these in
@@ -153,7 +154,8 @@ the service environment and restart Sleeper.
   The two dollar limits include delivery to the forwarding address. Set `SLEEPER_SNIPES=0`
   and restart to stop new submissions. Existing Gixen snipes stay live.
 
-Approval reserves the full delivered amount. Sleeper uses the bundled Playwright CLI in a
+Approval reserves the full delivered amount. The page refreshes while Sleeper checks Gixen
+and sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
 temporary browser session to check My Snipes, refreshes the auction through eBay and submits
 once. It confirms the item, bid and scheduled status in Gixen. A changed form, failed login
 or missing confirmation can stop the process. Check Gixen if the result is uncertain.

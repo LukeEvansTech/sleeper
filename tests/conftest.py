@@ -3,9 +3,11 @@ Nor does one use the channels, keys or settings of the shell it was started in: 
 sends an alert, and unless the test replaces the sender a real channel would get it."""
 
 import os
+from pathlib import Path
 
 import pytest
 from fieldkit import testing
+from playwright.sync_api import sync_playwright
 from sleeper import photos, pictures
 
 OURS = ("SLEEPER_", "EBAY_", "APPRISE_", "APNS_", "APP_VERSION")
@@ -29,3 +31,13 @@ def _fake_photos(monkeypatch):
     monkeypatch.setattr(photos, "download", lambda _src, dest: dest if dest.is_file() else None)
     # nor a listing photo: none is kept unless a test fakes the download
     monkeypatch.setattr(pictures.images, "download", lambda *_a, **_k: "")
+
+
+@pytest.fixture
+def require_chromium():
+    with sync_playwright() as pw:
+        binary = Path(pw.chromium.executable_path)
+        folder = next((p for p in binary.parents if p.name.startswith("chromium-")), binary)
+        shell = folder.with_name(folder.name.replace("chromium-", "chromium_headless_shell-"))
+        if not binary.exists() and not shell.exists():
+            pytest.skip("Playwright Chromium is not installed")

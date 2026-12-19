@@ -104,6 +104,11 @@ def time_left(end: str, now: dt.datetime | None = None) -> str:
     return f"{d}d {h}h left" if d else f"{h}h {m}m left"
 
 
+def full_size(url: str) -> str:
+    """The same listing photo can arrive at different resolutions."""
+    return re.sub(r"/(?:s-l\d+|\d+x\d+)\.", "/s-l1600.", url)
+
+
 def row(item: dict, now: dt.datetime | None = None) -> dict | None:
     """One itemSummary as a search-card row; None when it has no usable id or price."""
     item_id = item.get("legacyItemId") or (item.get("itemId", "").split("|") + ["", ""])[1]
@@ -146,7 +151,7 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
         "gallery": json.dumps(
             list(
                 dict.fromkeys(
-                    re.sub(r"/(?:s-l\d+|\d+x\d+)\.", "/s-l1600.", u)
+                    full_size(u)
                     for u in [img]
                     + [i.get("imageUrl", "") for i in item.get("additionalImages") or []]
                     if u

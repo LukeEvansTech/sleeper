@@ -124,6 +124,7 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert not e.calls
     assert e.post(key="wrong").status_code == 403
     assert e.post(origin="https://other.example").status_code == 403
+    assert e.post(origin="null").status_code == 403
     assert e.post(ticket="forged").status_code == 409
     assert not e.calls
     assert e.post(bid="99999").status_code == 303
@@ -165,6 +166,7 @@ def test_skip_is_final(env):
         "UPDATE listings SET auction=0",
         "UPDATE listings SET star='g9'",
         "UPDATE listings SET cur='GBP'",
+        "UPDATE listings SET gallery=''",
         "UPDATE listings SET ship=NULL",
         "UPDATE listings SET ship=8",
         "UPDATE listings SET usd=34.50",
@@ -181,6 +183,7 @@ def test_skip_is_final(env):
 )
 def test_stale_approval_rejected(env, change):
     env.db.run(change)
+    assert "Approve bid" not in env.client.get(PATH).text
     assert env.post().status_code == 409 and not env.calls
 
 
@@ -204,6 +207,7 @@ def test_new_quote_replaces_ticket_and_failed_notice_retries(env, monkeypatch):
         {"legacyItemId": "123456789099"},
         {"buyingOptions": ["FIXED_PRICE"]},
         {"shippingOptions": []},
+        {"additionalImages": [{"imageUrl": "https://i.ebayimg.com/other/s-l225.jpg"}]},
         {"bidCount": None},
         {"title": "Other card"},
         {"currentBidPrice": {"currency": "USD", "convertedFromCurrency": "CAD", "value": "12"}},
@@ -274,3 +278,123 @@ def test_no_snipe_for_a_newly_owned_want_during_browse(env, monkeypatch):
     monkeypatch.setattr(ebay_api.BrowseAPI, "item", sold)
     env.post()
     assert env.q()["state"] == "stopped" and not env.calls
+
+
+@pytest.mark.usefixtures("require_chromium")
+def test_approval_from_chromium(env):
+    """Use the browser's actual form encoding and Origin. Intercept every request offline."""
+    from playwright.sync_api import sync_playwright
+
+    review = env.client.get(PATH)
+    submitted = []
+
+    def serve(route):
+        req = route.request
+        if req.url != URL + PATH:
+            route.abort()
+        elif req.method == "GET":
+            route.fulfill(headers=dict(review.headers), body=review.content)
+        else:
+            submitted.append((req.all_headers(), req.post_data_buffer))
+            route.fulfill(content_type="text/plain", body="received")
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True, java_script_enabled=False)
+        page.route("**/*", serve)
+        page.goto(URL + PATH)
+        page.locator("[name=key]").fill(KEY)
+        page.get_by_role("button", name="Approve bid of $34.98").click()
+        browser.close()
+
+    assert len(submitted) == 1
+    headers, body = submitted[0]
+    assert headers.get("origin") == URL
+    response = env.client.post(PATH, headers=headers, content=body, follow_redirects=False)
+    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+
+
+def test_approval_key_from_a_secret_file(env, monkeypatch):
+    monkeypatch.setenv("SLEEPER_SNIPE_APPROVAL_KEY", KEY + "\n")
+    opts = replace(env.s.snipes, key=config.Snipes().key)
+    s = replace(env.s, snipes=opts)
+    assert not replace(s, snipes=replace(opts, password=KEY)).sniping
+    client = TestClient(create_app(s, env.db), base_url=URL)
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    assert (
+        client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False).status_code
+        == 303
+    )
+    assert env.calls == [(ITEM, 3498)]
+
+
+def test_only_changed_bid_terms_need_another_alert(env):
+    original = env.q()
+    env.db.run(
+        "INSERT INTO sold VALUES('extra',1,'psa','-',80,?,'Example')",
+        dt.date.today().isoformat(),
+    )
+    env.run()
+    updated = env.q()
+    assert updated["sales"] == 4 and updated["bid"] == original["bid"]
+    assert updated["ticket"] != original["ticket"]
+    assert env.post(ticket=original["ticket"]).status_code == 409
+    env.db.run("UPDATE listings SET slab=NULL")
+    snipes.update(env.db, env.s, env.db.one("SELECT last_run FROM listings")["last_run"])
+    assert env.q()["state"] == "expired"
+    env.run()
+    assert env.q()["state"] == "review" and env.q()["ticket"] != updated["ticket"]
+    assert len(env.notices) == 1
+    env.item["shippingOptions"][0]["shippingCost"]["value"] = "6.00"
+    env.run()
+    assert env.q()["delivery"] == 600 and len(env.notices) == 2
+
+
+def test_same_photo_at_different_sizes(env):
+    ticket = env.q()["ticket"]
+    env.item["image"]["imageUrl"] = "https://i.ebayimg.com/images/g/abc/s-l500.jpg"
+    env.run()
+    env.item["image"]["imageUrl"] = "https://i.ebayimg.com/images/g/abc/1000x1000.jpg"
+    assert env.post(ticket=ticket).status_code == 303
+    assert env.calls == [(ITEM, 3498)]
+
+
+def test_release_only_after_five_minutes(env, monkeypatch):
+    assert env.post().status_code == 303
+    start = env.q()["updated"]
+    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: start + 299))
+    assert "Release reservation" not in env.client.get(PATH).text
+    assert env.post("release").status_code == 409
+    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: start + 300))
+    assert "Release reservation" in env.client.get(PATH).text
+    assert env.post("release", key="").status_code == 403
+    assert env.post("release").status_code == 303
+    assert env.q()["state"] == "closed" and env.post().status_code == 409
+    with env.db.tx() as c:
+        assert snipes.reserved(c)[0] == 0
+    assert env.calls == [(ITEM, 3498)]
+
+
+@pytest.mark.parametrize("before,after", [(91, 91), (90, 121), (90, 120)])
+def test_approval_time_limits(env, monkeypatch, before, after):
+    start = env.q()["updated"]
+    clock = SimpleNamespace(time=lambda: start)
+    monkeypatch.setattr(snipes, "time", clock)
+    checks = []
+
+    def schedule(_opts, _item, _bid, ready):
+        assert env.client.get(PATH).headers["refresh"] == "5"
+        clock.time = lambda: start + before
+        return "scheduled" if ready() else "stopped"
+
+    def live(*args):
+        checks.append(args)
+        clock.time = lambda: start + after
+        return True
+
+    monkeypatch.setattr(gixen, "schedule", schedule)
+    monkeypatch.setattr(snipes, "live", live)
+    assert env.post().status_code == 303
+    assert bool(checks) == (before <= 90)
+    assert env.q()["state"] == ("scheduled" if before <= 90 and after <= 120 else "stopped")
+    assert "refresh" not in env.client.get(PATH).headers

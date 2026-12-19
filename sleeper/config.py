@@ -96,7 +96,7 @@ class Settings:
             and opts.username
             and opts.password
             and len(opts.key.strip()) >= 24
-            and opts.key != opts.password
+            and opts.key.strip() != opts.password.strip()
             and 0 < opts.percent <= 100
             and 0 < opts.maximum <= opts.budget <= 1_000_000
         )

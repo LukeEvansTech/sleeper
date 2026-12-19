@@ -1,10 +1,8 @@
 """Playwright CLI contract test against synthetic HTML. No traffic to Gixen or eBay."""
 
 import subprocess
-from pathlib import Path
 
 import pytest
-from playwright.sync_api import sync_playwright
 from sleeper import gixen
 from sleeper.config import Snipes
 
@@ -43,14 +41,9 @@ SITE = r"""
 """
 
 
+@pytest.mark.usefixtures("require_chromium")
 @pytest.mark.parametrize("price,expected", [("34.98", "scheduled"), ("19.99", "uncertain")])
 def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
-    with sync_playwright() as pw:
-        binary = Path(pw.chromium.executable_path)
-        folder = next((p for p in binary.parents if p.name.startswith("chromium-")), binary)
-        shell = folder.with_name(folder.name.replace("chromium-", "chromium_headless_shell-"))
-        if not binary.exists() and not shell.exists():
-            pytest.skip("Playwright Chromium is not installed")
     script = tmp_path / "mock.js"
     source = gixen.SCRIPT.read_text(encoding="utf-8")
     source = source.replace("  let posted = false;", SITE + "  let posted = false;")

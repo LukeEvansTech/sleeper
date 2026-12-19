@@ -32,7 +32,7 @@ from . import (
 from .config import Settings
 from .db import DB
 from .ebay import Browser
-from .ebay_api import BrowseAPI
+from .ebay_api import BrowseAPI, full_size
 from .quota import PHOTO_CALLS
 
 
@@ -192,6 +192,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
     sold = [x for x in sold if x["want_id"] in live | {match.comp_id(w) for w in wants}]
     searched = [x for x in searched if x[0] in live]
     with db.tx() as c:
+        c.create_function("full_size", 1, full_size)
         for s in sold:
             c.execute(
                 "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "
@@ -214,7 +215,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                        ends = excluded.ends, cur = excluded.cur, img = excluded.img, cap = excluded.cap,
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
-                       changed_photo = listings.changed_photo OR excluded.img != listings.img
+                       changed_photo = listings.changed_photo OR full_size(excluded.img) != full_size(listings.img)
                             OR (excluded.gallery != '' AND listings.gallery != '' AND excluded.gallery != listings.gallery),
                        -- a browser search reads no gallery: what was kept stays
                        gallery_pics = CASE WHEN excluded.gallery IN (gallery, '') THEN gallery_pics ELSE '' END,

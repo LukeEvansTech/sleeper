@@ -52,6 +52,7 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         return None
     if (
         not r["img"]
+        or not r["gallery"]
         or not re.fullmatch(r"[0-9]+ bids?", r["bids"])
         or not match.keep(w, "psa", r["title"], r["title"])
         or match.bucket(w, "psa", r["title"]) != r["star"]
@@ -156,7 +157,7 @@ def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict
         q["printing"] = json.dumps([identity, w.get("lang") or "english"])
         basis = [
             q,
-            r["img"],
+            r["gallery"],
             r["star"],
             art.get("ref"),
             {k: v for k, v in w.items() if not k.startswith("_")},
@@ -192,7 +193,9 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       :revision,:ticket,'review',:now)
                       ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
-                      ticket=:ticket,state='review',notified=0,updated=:now
+                      ticket=:ticket,state='review',updated=:now,
+                      notified=CASE WHEN want_id=:want_id AND printing=:printing AND title=:title
+                        AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END
                       WHERE state='expired' OR (state='review' AND revision!=:revision)""",
                 dict(q, ticket=secrets.token_urlsafe(24), now=now),
             )
@@ -255,7 +258,7 @@ def reserved(c: sqlite3.Connection) -> tuple[int, set[int], set[str]]:
 
 
 def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> dict | None:
-    """Recompute from the current want and price history under a write lock."""
+    """Recompute from current data. The approval and submission checks hold a write lock."""
     w = DB.read_want(c, q["want_id"])
     r = c.execute(
         """SELECT * FROM listings WHERE item_id=? AND kind='psa' AND want_id=?
@@ -305,7 +308,7 @@ def live(s: Settings, q: dict, r: dict) -> bool:
         and row.get("ends") == q["ends"]
         and dt.datetime.fromisoformat(q["ends"]) > dt.datetime.now() + BUFFER
         and row["gallery"] == r["gallery"]
-        and photos.upgrade(row["img"]) == photos.upgrade(r["img"])
+        and ebay_api.full_size(row["img"]) == ebay_api.full_size(r["img"])
         and float(ship["value"]) == q["delivery"] / 100
         and not any(
             a.get("estimatedAvailabilityStatus") == "OUT_OF_STOCK"
@@ -321,7 +324,11 @@ class Refused(ValueError):
     """A conflicting decision, safe to show without any request data."""
 
 
-def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> None:
+def releasable(q: dict) -> bool:
+    return q["state"] in RESERVED and int(time.time()) - q["updated"] >= 300
+
+
+def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | None:
     """Serialize the reservation, never hold SQLite open during browser or Browse calls."""
     if not s.sniping:
         raise Refused("Snipes are off.")
@@ -334,14 +341,14 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> None:
         if not row:
             raise Refused("This proposal changed. Review it again.")
         q = dict(row)
-        if action == "release" and q["state"] in RESERVED and now - q["updated"] > 300:
+        if action == "release" and releasable(q):
             c.execute("UPDATE snipes SET state='closed',updated=? WHERE ticket=?", (now, ticket))
-            return
+            return None
         if q["state"] != "review" or action not in ("approve", "skip"):
             raise Refused("This snipe is no longer awaiting a decision.")
         if action == "skip":
             c.execute("UPDATE snipes SET state='skipped',updated=? WHERE ticket=?", (now, ticket))
-            return
+            return None
         total, held, prints = reserved(c)
         if q["want_id"] in held or q["printing"] in prints:
             raise Refused("Another snipe for this want is still reserved.")
@@ -350,6 +357,13 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> None:
         if not current(c, db, s, q):
             raise Refused("The listing or want changed. Wait for a new sweep.")
         c.execute("UPDATE snipes SET state='checking',updated=? WHERE ticket=?", (now, ticket))
+
+    return q | {"updated": now}
+
+
+def submit(db: DB, s: Settings, q: dict) -> None:
+    """Run once after sending the approval response. A crash leaves a reservation, never a retry."""
+    item, ticket, now = q["item_id"], q["ticket"], q["updated"]
 
     def ready() -> bool:
         # The account is open. Check eBay now and commit the possible spend before clicking.

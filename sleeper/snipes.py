@@ -11,7 +11,7 @@ import sqlite3
 import time
 from zoneinfo import ZoneInfo
 
-from fieldkit import notify
+from fieldkit import notify, push
 from fieldkit.db import fingerprint
 
 from . import checklists, ebay_api, gixen, match, photos, slab, value
@@ -95,8 +95,13 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
     }
 
 
+def has_recipient(db: DB, s: Settings) -> bool:
+    """Push-only installations need a registered phone to receive decisions and results."""
+    return bool(s.common.apprise_urls.strip() or (s.common.push_on and push.phones(db)))
+
+
 def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, dict]:
-    if not s.sniping:
+    if not s.sniping or not has_recipient(db, s):
         return {}
     rows = db.all(
         """SELECT l.* FROM listings l
@@ -126,6 +131,23 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
     return result
 
 
+def printing(w: dict) -> str:
+    """Keep both identifiers in the reservation, even if the want is later edited or removed."""
+    name = checklists.NUMBER.sub(" ", w["who"])
+    fallback = (str(w.get("set") or "").strip().casefold(), " ".join(name.casefold().split()))
+    return json.dumps([w.get("lang") or "english", checklists.key(w), fallback])
+
+
+def overlaps(candidate: str, held: set[str]) -> bool:
+    """Prefer collector numbers. When one is absent, compare names within the set and language."""
+    lang, key, name = json.loads(candidate)
+    for other in held:
+        other_lang, other_key, other_name = json.loads(other)
+        if lang == other_lang and (key == other_key if key and other_key else name == other_name):
+            return True
+    return False
+
+
 def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
     """A failed or inconclusive label read may allow a deal alert, never a bid."""
     art, read = json.loads(r["art"] or "{}"), json.loads(r["slab"] or "{}")
@@ -148,16 +170,11 @@ def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict
         return None
     q = quote(s, r, w, comps, defaults)
     if q:
-        # Two wants for the same card can use differently named reference photos.
-        identity = checklists.key(w) or (
-            "name",
-            str(w.get("set") or "").strip().casefold(),
-            " ".join(w["who"].casefold().split()),
-        )
-        q["printing"] = json.dumps([identity, w.get("lang") or "english"])
+        q["printing"] = printing(w)
         basis = [
             q,
-            r["gallery"],
+            ebay_api.full_size(r["img"]),
+            sorted(json.loads(r["gallery"])),
             r["star"],
             art.get("ref"),
             {k: v for k, v in w.items() if not k.startswith("_")},
@@ -211,6 +228,8 @@ def alerts(db: DB, s: Settings, run_id: int, status: str) -> str:
 
 def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list[str]:
     """Keep a failed notification due without ever repeating the browser action."""
+    if not has_recipient(db, s):
+        return []
     results = []
     for row in db.all(
         """SELECT * FROM snipes WHERE notified=0 AND
@@ -323,8 +342,7 @@ def live(s: Settings, q: dict, r: dict) -> bool:
         and row["title"] == q["title"]
         and row.get("ends") == q["ends"]
         and dt.datetime.fromisoformat(q["ends"]) > dt.datetime.now() + BUFFER
-        # Browse may order the secondary photos differently. Every photo must still be present.
-        and set(json.loads(row["gallery"])) == set(json.loads(r["gallery"]))
+        and ebay_api.same_gallery(row["gallery"], r["gallery"])
         and ebay_api.full_size(row["img"]) == ebay_api.full_size(r["img"])
         and float(ship["value"]) == q["delivery"] / 100
         and not any(
@@ -349,6 +367,8 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | N
     """Serialize the reservation, never hold SQLite open during browser or Browse calls."""
     if not s.sniping:
         raise Refused("Snipes are off.")
+    if action == "approve" and not has_recipient(db, s):
+        raise Refused("Register a phone or configure notifications before approving a bid.")
     now = int(time.time())
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -367,7 +387,7 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | N
             c.execute("UPDATE snipes SET state='skipped',updated=? WHERE ticket=?", (now, ticket))
             return None
         total, held, prints = reserved(c)
-        if q["want_id"] in held or q["printing"] in prints:
+        if q["want_id"] in held or overlaps(q["printing"], prints):
             raise Refused("Another snipe for this want is still reserved.")
         if total + q["delivery"] + q["bid"] > s.snipes.budget * 100:
             raise Refused("This would exceed your budget for open snipes.")
@@ -387,7 +407,13 @@ def submit(db: DB, s: Settings, q: dict) -> None:
         if time.time() - now > 90:
             return False
         listing = db.one("SELECT * FROM listings WHERE item_id=? AND kind='psa'", item)
-        if not listing or not live(s, q, dict(listing)):
+        if not listing or not has_recipient(db, s):
+            return False
+        try:
+            if not live(s, q, dict(listing)):
+                return False
+        except Exception:
+            # The auction could not be checked. Add has not been attempted yet.
             return False
         with db.tx() as c:
             c.execute("BEGIN IMMEDIATE")

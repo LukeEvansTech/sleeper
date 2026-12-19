@@ -142,8 +142,9 @@ checks the next bid. Sleeper needs a Browse API search to verify the currency an
 It skips auctions with five minutes or less left or replaced photos.
 
 To enable this feature, use an authenticated internal HTTPS route and set `SLEEPER_PUBLIC_URL`
-to its origin. Configure the Browse API, slab reader and notifications as below. Set these in
-the service environment and restart Sleeper.
+to its origin. Configure the Browse API and slab reader. New proposals and approvals require
+an Apprise destination or a registered phone with Apple push configured. Set the following
+in the service environment and restart Sleeper.
 
 - Set `SLEEPER_GIXEN_USERNAME` and `SLEEPER_GIXEN_PASSWORD` from your secret store. Use
   Gixen credentials for an account already linked to eBay.
@@ -162,8 +163,9 @@ once. It confirms the item, bid and scheduled status in Gixen. A changed form, f
 or missing confirmation can stop the process. Check Gixen if the result is uncertain.
 Sleeper retries failed notifications. If it stops before submitting anything, a later sweep
 can offer a fresh bid that needs its own approval. It never repeats a possible submission.
-A second bid for the same want or identified printing is blocked while reserved. The budget
-covers Sleeper submissions only.
+While a bid is reserved, Sleeper blocks other bids for that want or printing. If either want
+lacks a collector number, Sleeper compares the name, set and language. The budget covers
+Sleeper submissions only.
 
 Check the result in Gixen. After a snipe ends or you confirm it is absent, use **Release
 reservation** on the snipe page. This action becomes available after five minutes and only

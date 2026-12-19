@@ -102,6 +102,7 @@ class Settings:
             opts.enabled
             and self.ebay_api
             and self.common.llm_url
+            and (self.common.apprise_urls.strip() or self.common.push_on)
             and origin.scheme == "https"
             and origin.hostname
             and not origin.path

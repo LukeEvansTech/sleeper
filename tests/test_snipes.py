@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from fieldkit import push
 from sleeper import config, ebay_api, gixen, snipes, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -24,6 +25,7 @@ SLAB = {"grader": "PSA", "grade": "10", "sure": True, "lang": "", "foil": None}
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     monkeypatch.setenv("SLEEPER_PUBLIC_URL", URL)
+    monkeypatch.setenv("APPRISE_URLS", "json://alerts.example")
     monkeypatch.setenv("SLEEPER_LLM_URL", "https://model.example")
     s = replace(
         config.load(),
@@ -233,7 +235,10 @@ def test_only_one_reservation_and_budget(env):
     assert env.post().status_code == 409
     env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
     assert env.post().status_code == 409
-    env.db.run("UPDATE snipes SET printing='different',bid=6500 WHERE ticket='other'")
+    env.db.run(
+        "UPDATE snipes SET printing=?,bid=6500 WHERE ticket='other'",
+        snipes.printing(env.w | {"who": "Different"}),
+    )
     assert env.post().status_code == 409 and not env.calls
     env.db.run("UPDATE snipes SET state='closed' WHERE ticket='other'")
     assert env.post().status_code == 303 and env.calls == [(ITEM, q["bid"])]
@@ -483,3 +488,61 @@ def test_interrupted_notification_can_be_recovered(env, monkeypatch):
     monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: 100))
     assert snipes.tell(env.db, env.s, item=ITEM) == ["sent"]
     assert env.q()["notified"] and not env.calls
+
+
+def test_numbered_and_unnumbered_wants_share_the_reservation(env):
+    numbered = snipes.printing(env.w | {"who": "Vegito #12"})
+    plain = env.q()["printing"]
+    assert snipes.overlaps(numbered, {plain}) and snipes.overlaps(plain, {numbered})
+    assert not snipes.overlaps(numbered, {snipes.printing(env.w | {"who": "Vegito #13"})})
+    assert not snipes.overlaps(numbered, {snipes.printing(env.w | {"lang": "japanese"})})
+    assert not snipes.overlaps(numbered, {snipes.printing(env.w | {"set": "Other"})})
+    env.db.run(
+        """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
+               sales,ends,revision,'other','scheduled',1,updated,0 FROM snipes""",
+        numbered,
+    )
+    assert "Approve bid" not in env.client.get(PATH).text
+    assert env.post().status_code == 409 and not env.calls
+
+
+def test_bad_browse_response_stops_before_submission(env):
+    del env.item["shippingOptions"][0]["shippingCost"]["value"]
+    assert env.post().status_code == 303
+    assert env.q()["state"] == "stopped" and not env.calls
+    with env.db.tx() as c:
+        assert snipes.reserved(c)[0] == 0
+
+
+def test_phone_only_needs_a_registered_device(env):
+    common = replace(env.s.common, apprise_urls="")
+    assert not replace(env.s, common=common).sniping
+    phone = replace(
+        common, apns_key_id="test", apns_team_id="team", apns_key="fake", apns_topic="test"
+    )
+    settings = replace(env.s, common=phone)
+    assert settings.sniping
+    client = TestClient(create_app(settings, env.db), base_url=URL)
+    run = env.db.one("SELECT last_run FROM listings")["last_run"]
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    assert not snipes.candidates(env.db, settings, run, checked=True)
+    assert "Approve bid" not in client.get(PATH).text
+    response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
+    assert response.status_code == 409 and not env.calls
+    push.register(env.db, "a" * 64, "sandbox")
+    assert ITEM in snipes.candidates(env.db, settings, run, checked=True)
+    assert "Approve bid" in client.get(PATH).text
+    response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
+    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+
+
+def test_search_reordering_preserves_only_unchanged_photos(env):
+    ticket = env.q()["ticket"]
+    env.item["additionalImages"].reverse()
+    env.run()
+    assert env.q()["ticket"] == ticket and env.q()["state"] == "review"
+    assert len(env.notices) == 1
+    env.item["additionalImages"].pop()
+    env.run()
+    assert env.q()["state"] == "expired"
+    assert env.post(ticket=ticket).status_code == 409 and not env.calls

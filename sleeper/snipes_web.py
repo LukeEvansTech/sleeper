@@ -50,7 +50,9 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     or dt.datetime.fromisoformat(q["ends"]) <= dt.datetime.now() + snipes.BUFFER
                 ):
                     why = "The listing is inactive or too close to its end."
-                elif q["want_id"] in held or q["printing"] in prints:
+                elif not snipes.has_recipient(db, s):
+                    why = "Register a phone or configure notifications before approving a bid."
+                elif q["want_id"] in held or snipes.overlaps(q["printing"], prints):
                     why = "Another snipe for this want is reserved."
                 elif q["bid"] + q["delivery"] + total > s.snipes.budget * 100:
                     why = "This snipe would exceed the budget."

@@ -109,6 +109,11 @@ def full_size(url: str) -> str:
     return re.sub(r"/(?:s-l\d+|\d+x\d+)\.", "/s-l1600.", url)
 
 
+def same_gallery(first: str, second: str) -> bool:
+    """Browse can reorder the same secondary photos. The main image is checked separately."""
+    return first == second or set(json.loads(first)) == set(json.loads(second))
+
+
 def row(item: dict, now: dt.datetime | None = None) -> dict | None:
     """One itemSummary as a search-card row; None when it has no usable id or price."""
     item_id = item.get("legacyItemId") or (item.get("itemId", "").split("|") + ["", ""])[1]

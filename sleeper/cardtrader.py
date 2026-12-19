@@ -20,7 +20,10 @@ WEEK = 7 * market.DAY
 RECHECK = 2 * WEEK
 FIRST = re.compile(r"\b(?:1st|first) ed(?:ition)?\b", re.I)
 # Allow for the time a batch takes, so a slightly earlier run tomorrow still checks each card.
-FRESH = 23 * 3600
+REFRESH_AFTER = 23 * 3600
+# The evening sweep can run just before the next daily refresh. Keep yesterday's
+# listings through that overlap, even on the longer day when the clocks change.
+STALE_AFTER = 26 * 3600
 BASE_SETS = {"FMA": "ue09bt", "EVA": "ue15bt", "CSM": "ue22bt", "AOT": "ue10bt"}
 LOG = logging.getLogger(__name__)
 
@@ -181,6 +184,8 @@ def resolve(db: DB, token: str, w: dict) -> dict | None:
 
 def grade(description: str) -> str:
     """The graded flag is structured. The grade itself is only the seller's claim."""
+    if match.OTHER_GRADER.search(description) or match.PSA_HOPE.search(description):
+        return "Graded"
     grades = re.findall(r"\bpsa[\s:-]*(10|[1-9](?:\.5)?)(?:\.0)?\b(?![./-]\d)", description, re.I)
     return "PSA " + grades[0] if len(grades) == 1 else "Graded"
 
@@ -254,12 +259,12 @@ def refresh(db: DB, s: Settings, w: dict) -> None:
         if recheck:
             card = resolve(db, token, w)
             if not card:
-                catalogue.remember(db, key, {}, FRESH)
+                catalogue.remember(db, key, {}, REFRESH_AFTER)
                 return
         blueprint = card["id"]
         feed = f"ct:offers:{blueprint}"
         old = catalogue.recall(db, feed)
-        if not old or old["checked"] <= time.time() - FRESH:
+        if not old or old["checked"] <= time.time() - REFRESH_AFTER:
             data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
             rows = offers(data, blueprint)
             catalogue.remember(db, feed, {"checked": int(time.time()), "rows": rows}, WEEK)
@@ -279,7 +284,15 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
         return {"unmatched": card is not None}
     blueprint = card["id"]
     data = catalogue.recall(db, f"ct:offers:{blueprint}") or {}
-    rows = [r for r in data.get("rows", []) if keep(w, r)]
+    offers_here = data.get("rows", [])
+    unverified = 0
+    if w.get("set") == "PKM":
+        unverified = sum(
+            r.get("first_edition") is None
+            or (bool(w.get("pokemon_finish")) and r.get("reverse") is None)
+            for r in offers_here
+        )
+    rows = [r for r in offers_here if keep(w, r)]
     age = int(time.time()) - data.get("checked", 0)
     return {
         "blueprint": blueprint,
@@ -289,13 +302,16 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
         "rows": rows,
         "checked": data.get("checked"),
         "hours": age // 3600,
-        "stale": age >= FRESH,
+        "stale": age >= STALE_AFTER,
+        "unverified": unverified,
     }
 
 
 def daily(db: DB, s: Settings) -> None:
     failed = consecutive = 0
-    for w in db.wants(enabled_only=True):
+    after = db.get("cardtrader.after", 0)
+    wants = db.wants(enabled_only=True)
+    for w in sorted(wants, key=lambda x: x["_id"] <= after):
         if pricecharting.lang_of(w):
             continue
         try:
@@ -310,10 +326,17 @@ def daily(db: DB, s: Settings) -> None:
             AttributeError,
         ) as exc:
             failed += 1
-            consecutive += 1
+            # A malformed printing says nothing about the next one. Back off for service failures.
+            consecutive = (
+                consecutive + 1 if isinstance(exc, (net.RequestError, RuntimeError)) else 0
+            )
             LOG.warning("CardTrader want %s failed (%s)", w["_id"], type(exc).__name__)
             if consecutive >= 3 or db.get("cardtrader.pause", 0) > time.time():
+                db.put("cardtrader.after", w["_id"])
                 break
+    else:
+        if after:
+            db.put("cardtrader.after", 0)
     if failed:
         raise RuntimeError("Incomplete CardTrader refresh")
 

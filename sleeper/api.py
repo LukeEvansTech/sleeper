@@ -101,8 +101,14 @@ def listing_json(
     ``owned_now`` is db.owned(), read once per request, for the Owned button of its want."""
     v, w = r["v"], r["want"]
     live = bool(r.get("active")) and not r.get("outcome")
+    shop = "TCGplayer" if r["item_id"].startswith(tcgplayer.PREFIX) else "eBay"
+    if r["item_id"].startswith("ct"):
+        shop = "CardTrader"
+    label = "Raw" if r["kind"] == "raw" else match.label(r["kind"], r["star"])
     return {
         "item_id": r["item_id"],
+        "shop": shop,
+        "kind_label": f"{label} {match.star_label(r['star'])}".strip(),
         "kind": r["kind"],
         "title": r["title"],
         "want": {

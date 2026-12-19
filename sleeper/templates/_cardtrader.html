@@ -5,6 +5,7 @@
   {% endif %}
   {% if ct.checked %}
     <p>{% if ct.stale %}{{ fkp.badge("Older snapshot", "warn") }} {% endif %}Checked {{ (ct.hours ~ "h ago") if ct.hours else "within the last hour" }}. CardTrader can take a day to update prices and quantities.</p>
+    {% if ct.unverified %}<p>Offers hidden because the edition or finish could not be verified ({{ ct.unverified }}).</p>{% endif %}
     {% for kind, rows in ct.rows | groupby("kind") %}
     <details{% if kind != "Raw" %} open{% endif %}>
       <summary>{{ kind }} · {{ fkp.count(rows | length, "offer") }}{% if rows | map(attribute="currency") | unique | list | length == 1 %} from {{ rows[0].currency }} {{ "%.2f" | format(rows[0].price) }}{% endif %}</summary>

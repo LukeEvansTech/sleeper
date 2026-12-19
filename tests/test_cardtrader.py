@@ -161,7 +161,7 @@ def test_failed_read_preserves_snapshot_and_explicit_empty_replaces_it(env):
     ct.refresh(db, s, w)
     feed = "ct:offers:327"
     old = catalogue.recall(db, feed)
-    old["checked"] = int(time.time()) - market.DAY
+    old["checked"] = int(time.time()) - ct.STALE_AFTER
     catalogue.remember(db, feed, old)
     for bad in ({}, {"327": None}, {"327": [OFFER | {"blueprint_id": 777}]}, 500):
         responses["marketplace/products"] = bad
@@ -259,6 +259,7 @@ def test_pokemon_edition_checked_on_blueprint_and_individual_offers(env):
     for w, expected in ((first, 11), (regular, 12), (first | {"cardtrader": 327}, 11)):
         ct.refresh(db, s, w)
         assert [r["id"] for r in ct.view(db, s, w)["rows"]] == [expected]
+        assert ct.view(db, s, w)["unverified"] == 1
     assert sum(path == "marketplace/products" for path, _ in calls) == 1
     assert not ct.matches(first, {"version": "Unlimited", "editions": True})
     assert not ct.matches(regular, {"version": "1st Edition", "editions": True})
@@ -275,7 +276,7 @@ def test_mapping_survives_failed_recheck_until_offers_expire(env, monkeypatch, f
     ct.refresh(db, s, w)
     saved = ct.view(db, s, w)
     assert saved["checked"] == now
-    now += market.DAY
+    now += ct.STALE_AFTER
     # Another cache write removes expired keys before the next scheduled read.
     catalogue.remember(db, "other", {})
     if fail_at == "marketplace/products":
@@ -344,6 +345,7 @@ def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
     api = client.get("/api/v1/deals?want=1").json()
     assert len(api["cardtrader"]["rows"]) == 5 and len(api["deals"]) == 2
     for row in api["deals"]:
+        assert row["shop"] == "CardTrader" and row["kind_label"] == "Raw"
         assert row["delivery"] is None and row["ebay_url"].endswith("/en/cards/327")
     run()
     assert len(sent) == 2 and len(calls) == 3
@@ -402,7 +404,7 @@ def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
     assert len(sent) == 1 and "$5.00" in sent[0][1]
     feed = catalogue.recall(db, "ct:offers:327")
-    feed["checked"] -= market.DAY
+    feed["checked"] -= ct.STALE_AFTER
     catalogue.remember(db, "ct:offers:327", feed)
     db.run("DELETE FROM alerts")
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
@@ -449,3 +451,41 @@ def test_unknown_condition_and_seller_metadata_do_not_hide_other_offers():
     rows = ct.offers({"327": [odd, OFFER]}, 327)
     assert len(rows) == 2 and rows[0]["condition"] == "Unspecified"
     assert rows[0]["country"] == "Unknown" and rows[0]["zero"] is None
+
+
+def test_evening_sweep_keeps_offers_until_after_daily_refresh(env, monkeypatch):
+    db, s, w, calls, _ = env
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    ct.refresh(db, s, w)
+    now += 23 * 3600 + 1800
+    assert ct.collect(ct.view(db, s, w), w, db.defaults(), None)
+    ct.daily(db, s)
+    assert len(calls) == 4 and ct.view(db, s, w)["checked"] == now
+
+
+@pytest.mark.parametrize("failure", [KeyError, RuntimeError])
+def test_failed_printings_do_not_starve_the_remaining_wants(env, monkeypatch, failure):
+    db, s, _, _, _ = env
+    for key in range(2, 5):
+        db.save_want(CARD | {"cardtrader": key})
+    seen = []
+
+    def check(_db, _s, w):
+        seen.append(w["_id"])
+        if w["_id"] < 4:
+            raise failure()
+
+    monkeypatch.setattr(ct, "refresh", check)
+    with pytest.raises(RuntimeError):
+        ct.daily(db, s)
+    if failure is RuntimeError:
+        assert seen == [1, 2, 3]
+        with pytest.raises(RuntimeError):
+            ct.daily(db, s)
+    assert seen[:4] == [1, 2, 3, 4]
+
+
+def test_ambiguous_seller_grade_is_reference_only():
+    assert ct.grade("CGC 9, equivalent to PSA 10") == "Graded"
+    assert ct.grade("Potential PSA 10") == "Graded"

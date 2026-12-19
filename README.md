@@ -175,8 +175,8 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
     seller’s offer. For Pokémon, Sleeper checks the first-edition flag on each offer, even when
     the two editions share a blueprint.
   - The single-card response at `/api/v1/deals?want=ID` includes the cached `cardtrader`
-    snapshot separately from the deals. A failed check keeps the previous snapshot for up to a
-    week. An empty list from CardTrader clears the offers.
+    snapshot separately from the deals. Listing alerts use snapshots under 26 hours old, allowing time
+    for the next daily refresh. A failed check keeps the previous snapshot visible for a week. An empty list from CardTrader clears the offers.
 - **Compare eBay UK and US** reads one page per country on demand. It compares domestic
   fixed-price offers before delivery and taxes. The comparison reuses results for six hours
   and skips currency conversion when the ECB rate is over five days old. Two comparisons are

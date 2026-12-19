@@ -50,6 +50,10 @@ class Settings:
         default_factory=lambda: os.environ.get("SLEEPER_JUSTTCG_API_KEY", "").strip(),
         repr=False,
     )
+    cardtrader_token: str = field(
+        default_factory=lambda: os.environ.get("SLEEPER_CARDTRADER_TOKEN", "").strip(),
+        repr=False,
+    )
     # Browse API keyset (production, client credentials). When both are set the sweep searches
     # through the API instead of headless Chromium.
     ebay_client_id: str = field(default_factory=lambda: os.environ.get("EBAY_CLIENT_ID", ""))

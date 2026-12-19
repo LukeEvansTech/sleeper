@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from fieldkit import notify
 
-from . import catalogue, catalogue_quota, ebay_api, market, match, pricecharting, quota
+from . import cardtrader, catalogue, catalogue_quota, ebay_api, market, match, pricecharting, quota
 from .config import Settings
 from .db import DB, REPORT_RUNS
 from .market import DAY, PI, amount, day, identity
@@ -487,15 +487,14 @@ def health(db: DB) -> dict:
 
 
 def daily(db: DB, s: Settings | None = None) -> None:
-    scheduled(
-        db,
-        s,
-        {
-            "population": lambda: market.snapshot(db, today()),
-            FX: lambda: exchange(db),
-            UA: lambda: arena(db, active(db)),
-        },
-    )
+    tasks: dict[str, Callable] = {
+        "population": lambda: market.snapshot(db, today()),
+        FX: lambda: exchange(db),
+        UA: lambda: arena(db, active(db)),
+    }
+    if s and s.cardtrader_token:
+        tasks[cardtrader.SOURCE] = lambda: cardtrader.daily(db, s)
+    scheduled(db, s, tasks)
 
 
 def hourly(db: DB, s: Settings | None = None) -> None:

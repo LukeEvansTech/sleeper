@@ -156,6 +156,20 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
   For English Magic printings you can request [Scryfall](https://scryfall.com/) prices by set
   and collector number, with separate regular, foil and etched prices. A scheduled report source
   that fails for three days sends one quiet alert until it recovers.
+- **CardTrader** shows English offers on a want and in its market report. With
+  `SLEEPER_CARDTRADER_TOKEN` set, the daily report job checks enabled wants. Use **Check
+  CardTrader offers** for a new card or to check an older result. Sleeper uses the
+  [marketplace API](https://www.cardtrader.com/en-EU/docs/api/full/reference) in read-only mode.
+  It groups offers by raw or seller-reported grade, with condition, seller country, quantity
+  and CardTrader Zero eligibility. CardTrader can cache prices for a day. Prices exclude delivery
+  and fees, so they stay out of deal alerts, verified sales and grading calculations.
+  - Sleeper looks for one printing by set, number and name for Magic, Pokémon and Union Arena.
+    It checks any saved TCGplayer and Cardmarket IDs. To choose a different printing or supply
+    a missing match, add `"cardtrader": 327` to the want’s Advanced JSON, replacing 327 with
+    the blueprint number from the CardTrader card link. A product ID names one seller’s offer.
+  - The single-card response at `/api/v1/deals?want=ID` includes the cached `cardtrader`
+    snapshot separately from the deals. A failed check keeps the previous snapshot for up to a
+    week. An empty list from CardTrader clears the offers.
 - **Compare eBay UK and US** reads one page per country on demand. It compares domestic
   fixed-price offers before delivery and taxes. The comparison reuses results for six hours
   and skips currency conversion when the ECB rate is over five days old. Two comparisons are
@@ -191,6 +205,7 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `SLEEPER_ALLOWED_HOSTS`    | none                | More hostnames to serve, comma separated, beside the public URL host.  |
 | `SLEEPER_SCHEDULE`         | `0 2,8,14,20 * * *` | Cron for the in-process sweep.                                         |
 | `SLEEPER_REPORT_REFRESH`   | `1`                 | Set to `0` to disable scheduled report refreshes.                      |
+| `SLEEPER_CARDTRADER_TOKEN` | none                | Bearer token for read-only CardTrader offers.                          |
 | `SLEEPER_TZ`               | `Europe/London`     | Timezone the schedule is read in.                                      |
 | `APPRISE_URLS`             | none                | Comma-separated Apprise URLs. Empty sends nothing.                     |
 | `SLEEPER_ALERT_INDIVIDUAL` | `5`                 | Deals per sweep that get their own alert; the rest share a digest.     |

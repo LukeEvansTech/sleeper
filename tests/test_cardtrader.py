@@ -1,0 +1,231 @@
+"""CardTrader has no delivery quote. The daily snapshot is read-only market evidence."""
+
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+from fieldkit import net
+from sleeper import cardtrader as ct
+from sleeper import catalogue, config, market, report_sources, wantform
+from sleeper.db import DB
+from sleeper.web import create_app
+
+CARD = {
+    "set": "FIN",
+    "who": "Ishgard, the Holy See FIN #310 Borderless",
+    "q": "ishgard psa 10",
+    "foil": True,
+}
+BLUEPRINT = {
+    "id": 327,
+    "expansion_id": 8,
+    "name": "Ishgard, the Holy See // Faith & Grief",
+    "version": "Borderless",
+    "fixed_properties": {"collector_number": "0310"},
+    "tcg_player_id": 123,
+    "card_market_ids": [456],
+}
+OFFER = {
+    "blueprint_id": 327,
+    "name_en": "Ishgard",
+    "id": 1,
+    "quantity": 2,
+    "graded": False,
+    "properties_hash": {"condition": "Near Mint", "mtg_language": "en", "mtg_foil": True},
+    "user": {"username": "seller <1>", "country_code": "GB", "can_sell_via_hub": True},
+    "price": {"currency": "USD", "cents": 135},
+}
+
+
+@pytest.fixture(name="env")
+def fixture_cardtrader(monkeypatch, tmp_path):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setenv("SLEEPER_PUBLIC_URL", "https://sleeper.example")
+    monkeypatch.setenv("SLEEPER_CARDTRADER_TOKEN", "  sample-credential  ")
+    settings = config.load()
+    db = DB(settings.common.db_path)
+    w = db.want(db.save_want(CARD))
+    calls = []
+    responses = {
+        "expansions": [
+            {"code": "cfin", "game_id": 1, "id": 8},
+            {"code": "cfin", "game_id": 5, "id": 500},
+        ],
+        "blueprints/export": [BLUEPRINT],
+        "marketplace/products": {
+            "327": [
+                OFFER,
+                OFFER
+                | {"id": 2, "properties_hash": OFFER["properties_hash"] | {"mtg_foil": False}},
+            ]
+        },
+    }
+
+    def request(method, url, **kwargs):
+        assert method == "GET" and url.startswith(ct.API)
+        assert kwargs["bearer"] == "sample-credential"
+        path = url.removeprefix(ct.API)
+        calls.append((path, kwargs["params"]))
+        body = responses[path]
+        if isinstance(body, int):
+            return net.Response(body, {"retry-after": "300"}, b"", 0, 1, 0)
+        return net.Response(200, {}, json.dumps(body).encode(), 0, 1, 0)
+
+    monkeypatch.setattr(net, "request", request)
+    monkeypatch.setattr(ct.time, "sleep", lambda _: None)
+    return db, settings, w, calls, responses
+
+
+def test_on_demand_and_cached_views(env):
+    db, s, w, calls, _ = env
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    path = "/reports/1"
+    assert "sample-credential" not in repr(s)
+    assert "Check CardTrader offers" in client.get(path).text
+    assert client.post(path + "/cardtrader", data={"stamp": "stale"}).status_code == 409
+    assert not calls
+    page = client.post(path + "/cardtrader", data={"stamp": market.identity(w)})
+    assert page.status_code == 200
+    assert "seller &lt;1&gt;" in page.text and "USD 1.35" in page.text
+    assert "www.cardtrader.com/en/cards/327" in page.text
+    assert "Non-foil" not in page.text
+    assert "sample-credential" not in page.text
+    want_page = client.get("/?want=1").text
+    assert "#cardtrader" in want_page and "USD 1.35" in want_page
+    api = client.get("/api/v1/deals?want=1&show=all").json()
+    assert api["total"] == 0 and [r["id"] for r in api["cardtrader"]["rows"]] == [1]
+    assert api["cardtrader"]["rows"][0]["zero"]
+    assert not db.all("SELECT * FROM listings") and not db.all("SELECT * FROM sold")
+    ct.daily(db, s)
+    assert calls == [
+        ("expansions", {}),
+        ("blueprints/export", {"expansion_id": 8}),
+        ("marketplace/products", {"blueprint_id": 327, "language": "en"}),
+    ]
+
+
+def test_no_token_and_foreign_cards_are_off(env):
+    db, s, w, calls, _ = env
+    off = replace(s, cardtrader_token="")
+    client = TestClient(create_app(off, db), base_url="https://sleeper.example")
+    assert "CardTrader" not in client.get("/reports/1").text
+    assert (
+        client.post("/reports/1/cardtrader", data={"stamp": market.identity(w)}).status_code == 400
+    )
+    assert ct.view(db, s, w | {"lang": "japanese"}) is None
+    with pytest.raises(ValueError):
+        ct.refresh(db, s, w | {"lang": "japanese"})
+    assert not calls
+
+
+def test_manual_blueprint_and_edit(env):
+    db, s, w, calls, _ = env
+    manual = w | {"cardtrader": 327}
+    ct.refresh(db, s, manual)
+    assert ct.view(db, s, manual)["rows"]
+    assert not ct.view(db, s, manual | {"cardtrader": 328}).get("rows")
+    assert not ct.view(db, s, w).get("rows")
+    assert [c[0] for c in calls] == ["marketplace/products"]
+    with pytest.raises(wantform.FormError):
+        wantform.spec_from_form({"extra": '{"cardtrader":true}'})
+
+
+def test_ambiguous_or_conflicting_identifiers(env):
+    db, s, w, calls, responses = env
+    responses["blueprints/export"].append(BLUEPRINT | {"id": 222, "tcg_player_id": 222})
+    ct.refresh(db, s, w)
+    assert ct.view(db, s, w)["unmatched"]
+    assert ct.resolve(db, s.cardtrader_token, w | {"tcgplayer": 123, "cardmarket": 777}) is None
+    linked = w | {"tcgplayer": 123, "cardmarket": 456}
+    assert ct.resolve(db, s.cardtrader_token, linked)["id"] == 327
+    assert len(calls) == 2
+
+
+def test_cached_across_finishes_and_restarts(env):
+    db, s, w, calls, _ = env
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda spec: ct.refresh(db, s, spec), [w, w | {"foil": False}]))
+    assert len(calls) == 3
+    reopened = DB(s.common.db_path)
+    assert len(ct.view(reopened, s, w | {"foil": False})["rows"]) == 2
+    assert len(ct.view(reopened, s, w)["rows"]) == 1
+    assert "rows" not in ct.view(reopened, s, w | {"who": "Another printing"})
+
+
+def test_failed_read_preserves_snapshot_and_explicit_empty_replaces_it(env):
+    db, s, w, _, responses = env
+    ct.refresh(db, s, w)
+    feed = "ct:offers:327"
+    old = catalogue.recall(db, feed)
+    old["checked"] = int(time.time()) - market.DAY
+    catalogue.remember(db, feed, old)
+    for bad in ({}, {"327": None}, {"327": [OFFER | {"blueprint_id": 777}]}, 500):
+        responses["marketplace/products"] = bad
+        with pytest.raises((KeyError, ValueError, RuntimeError)):
+            ct.refresh(db, s, w)
+        assert ct.view(db, s, w)["stale"] and ct.view(db, s, w)["rows"]
+    responses["marketplace/products"] = {"327": []}
+    ct.refresh(db, s, w)
+    assert ct.view(db, s, w)["rows"] == [] and not ct.view(db, s, w)["stale"]
+
+
+def test_refusal_stops_batch_and_records_report_failure(env, monkeypatch):
+    db, s, _, calls, responses = env
+    db.save_want(CARD | {"cardtrader": 513})
+    responses["marketplace/products"] = 429
+    monkeypatch.setattr(report_sources, "exchange", lambda _: None)
+    monkeypatch.setattr(report_sources, "arena", lambda *_: None)
+    report_sources.daily(db, s)
+    assert not report_sources.health(db)[ct.SOURCE]["ok"]
+    assert not db.all("SELECT * FROM runs")
+    assert db.get("cardtrader.pause", 0) > time.time() + 290
+    with pytest.raises(RuntimeError):
+        ct.daily(db, s)
+    assert len(calls) == 3
+
+
+def test_graded_language_price_and_exclusions():
+    def prop(**kw):
+        return OFFER | {"properties_hash": OFFER["properties_hash"] | kw}
+
+    rows = ct.offers(
+        {
+            "327": [
+                OFFER | {"graded": True, "description": "PSA - 9"},
+                OFFER | {"graded": True, "description": "PSA 10.0"},
+                OFFER | {"graded": True, "description": "PSA 9 or PSA 10"},
+                OFFER
+                | {"description": "potential PSA 10", "price": {"cents": 75, "currency": "GBP"}},
+                OFFER | {"quantity": 0},
+                prop(signed=True),
+                prop(altered=True),
+                prop(mtg_language="jp"),
+            ]
+        },
+        327,
+    )
+    assert [(r["kind"], r["currency"]) for r in rows] == [
+        ("Raw", "GBP"),
+        ("PSA 9", "USD"),
+        ("PSA 10", "USD"),
+        ("Graded", "USD"),
+    ]
+
+
+def test_games_and_variants():
+    assert ct.target({"set": "EVA", "cards": "UE15BT/EVA-1-013_p1 SR★★"}) == (
+        21,
+        "ue15bt",
+        "ue15bt-013★★",
+    )
+    assert ct.target({"set": "FMA", "cards": "013"}) == (21, "ue09bt", "ue09bt-013★")
+    assert ct.target({"set": "FMA", "cards": "013, 022"}) is None
+    assert ct.target({"set": "FIN", "who": "Cloud FIC #042"}) == (1, "fic", "42")
+    pkm = {"set": "PKM", "who": "Charizard ex 199/165 · 151", "pokemon_finish": "Reverse Holofoil"}
+    assert ct.target(pkm) == (5, "151", "199")
+    assert ct.keep(pkm, {"reverse": True})
+    assert not ct.keep(pkm, {"reverse": False})
+    assert not ct.keep({"who": "Cloud FIN #42 Non-foil"}, {"foil": True})

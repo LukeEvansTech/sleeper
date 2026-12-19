@@ -1,0 +1,294 @@
+"""English CardTrader offers. An asking price excludes delivery and fees, so it belongs
+beside the other market references, outside the sold and delivered-price ledgers.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+
+from fieldkit import net
+
+from . import catalogue, groups, market, match, pricecharting, printings
+from .config import Settings
+from .db import DB
+
+SOURCE = "CardTrader"
+API = "https://api.cardtrader.com/api/v2/"
+LOCK = threading.Lock()
+WEEK = 7 * market.DAY
+# Allow for the time a batch takes, so a slightly earlier run tomorrow still checks each card.
+FRESH = 23 * 3600
+BASE_SETS = {"FMA": "ue09bt", "EVA": "ue15bt", "CSM": "ue22bt", "AOT": "ue10bt"}
+LOG = logging.getLogger(__name__)
+
+
+def get(db: DB, token: str, path: str, **params):
+    """Called under LOCK. Only GETs to the API host, with no redirects or credentials in URLs."""
+    if not token or db.get("cardtrader.pause", 0) > time.time():
+        raise RuntimeError("CardTrader unavailable")
+    time.sleep(0.25)  # at most four calls per second across manual and scheduled lookups
+    response = net.request(
+        "GET",
+        API + path,
+        params=params,
+        bearer=token,
+        user_agent="Sleeper/1.0",
+        retry=net.Retry(attempts=1, deadline=25),
+        raise_for_status=False,
+    )
+    if response.status in (401, 403, 429, 503):
+        retry = response.headers.get("retry-after", "")
+        pause = int(retry) if retry.isdigit() else 3600 if response.status != 503 else 60
+        db.put("cardtrader.pause", time.time() + max(1, pause))
+    if response.status != 200:
+        raise RuntimeError(f"CardTrader HTTP {response.status}")
+    return response.json()
+
+
+def target(w: dict) -> tuple[int, str, str] | None:
+    """Game, set and collector number. Keep Union Arena star variants distinct."""
+    tag = w.get("set")
+    if tag == "PKM":
+        m = pricecharting.PKM_NO.search(w["who"])
+        if m:
+            edition = re.sub(r" \([^)]*\)$", "", m[2]).casefold()
+            return 5, edition, catalogue.number(m[1])
+        return None
+    if tag in BASE_SETS:
+        cards = w.get("cards", "")
+        one = match.print_of(w)
+        if one and one[1] and re.match(r"UEX?\d{2}BT/", cards):
+            code = cards.split("/")[0].lower()
+            stars = "" if one[1] == "-" else "★" * int(one[1])
+            return 21, code, f"{code}-{one[0].lower()}{stars}"
+        if re.fullmatch(r"\d{3}", cards):
+            # A bare number on a character want covers the alternate art, never the base.
+            return 21, BASE_SETS[tag], f"{BASE_SETS[tag]}-{cards}★"
+        return None
+    ref = printings.own(w)
+    return (1, *ref) if ref else None
+
+
+def sets(db: DB, token: str, game: int, code: str) -> list[int]:
+    rows = catalogue.recall(db, "ct:sets")
+    if rows is None:
+        rows = get(db, token, "expansions")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("Missing expansions")
+        catalogue.remember(db, "ct:sets", rows, WEEK)
+    codes = {code}
+    if game == 1:
+        codes.add("c" + code)  # borderless and other collector treatments
+        if code in ("fin", "fic"):
+            codes.add("hfin")  # Chocobo Track is in the holiday release
+        if code == "ltc":
+            codes.add("ltch")
+    return [
+        int(r["id"])
+        for r in rows
+        if r["game_id"] == game
+        and (r["code"].lower() in codes or (game == 5 and r["name"].casefold() == code))
+    ]
+
+
+def index(db: DB, token: str, expansion: int) -> dict:
+    key = f"ct:set:{expansion}"
+    cached = catalogue.recall(db, key)
+    if cached is not None:
+        return cached
+    rows = get(db, token, "blueprints/export", expansion_id=expansion)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Missing blueprints")
+    result: dict = {}
+    for row in rows:
+        number = (row.get("fixed_properties") or {}).get("collector_number")
+        if "oversized" in (row.get("version") or "").lower():
+            continue
+        if number and row["expansion_id"] == expansion:
+            no = catalogue.number(str(number).replace(" ", "").partition("/")[0])
+            result.setdefault(no, []).append(
+                {
+                    "id": int(row["id"]),
+                    "name": row["name"],
+                    "version": row.get("version") or "",
+                    "tcgplayer": row.get("tcg_player_id"),
+                    "cardmarket": row.get("card_market_ids") or [],
+                }
+            )
+    catalogue.remember(db, key, result, WEEK)
+    return result
+
+
+def matches(w: dict, card: dict) -> bool:
+    if w.get("tcgplayer") and str(w["tcgplayer"]) != str(card["tcgplayer"]):
+        return False
+    if w.get("cardmarket") and str(w["cardmarket"]) not in map(str, card["cardmarket"]):
+        return False
+    if w.get("tcgplayer") or w.get("cardmarket"):
+        return True
+    # Hand-written wants often shorten a legendary creature's name. Match whole words.
+    if "Action Point" in w["who"] and "Action Point" in card["name"] and match.print_of(w):
+        return True
+    name = re.split(r"\s(?:[A-Z0-9]{3,4} )?#| · ", w["who"])[0]
+    name = pricecharting.PKM_NO.split(name)[0] if w.get("set") == "PKM" else name
+
+    def words(value: str) -> str:
+        return " " + " ".join(re.findall(r"\w+", value.casefold())) + " "
+
+    wanted = words(name)
+    actual = words(card["name"])
+    return bool(actual.strip() and wanted.strip()) and (wanted in actual or actual in wanted)
+
+
+def integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def resolve(db: DB, token: str, w: dict) -> dict | None:
+    """Use a manual blueprint or require a single compatible printing."""
+    if "cardtrader" in w:
+        key = w["cardtrader"]
+        return {"id": key, "name": w["who"], "version": ""} if integer(key) and key > 0 else None
+    ref = target(w)
+    if not ref:
+        return None
+    game, code, no = ref
+    hits = [
+        card
+        for expansion in sets(db, token, game, code)
+        for card in index(db, token, expansion).get(no, [])
+        if matches(w, card)
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
+def grade(description: str) -> str:
+    """The graded flag is structured. The grade itself is only the seller's claim."""
+    grades = re.findall(r"\bpsa[\s:-]*(10|[1-9](?:\.5)?)(?:\.0)?\b(?![./-]\d)", description, re.I)
+    return "PSA " + grades[0] if len(grades) == 1 else "Graded"
+
+
+def offers(data: dict, blueprint: int) -> list[dict]:
+    """An explicit empty array means sold out. A malformed response must preserve prior offers."""
+    rows = data[str(blueprint)]
+    if not isinstance(rows, list):
+        raise ValueError("Missing offers")
+    out = []
+    for row in rows:
+        if row["blueprint_id"] != blueprint or not isinstance(row["graded"], bool):
+            raise ValueError("Wrong product")
+        props, seller, price = row["properties_hash"], row["user"], row["price"]
+        if {v for k, v in props.items() if k.endswith("_language")} != {"en"}:
+            continue
+        if props.get("signed") or props.get("altered") or row.get("bundle_size", 1) > 1:
+            continue
+        cents, currency, qty = price["cents"], price["currency"], row["quantity"]
+        if not integer(cents) or not integer(qty) or not re.fullmatch("[A-Z]{3}", currency):
+            raise ValueError("Invalid price or quantity")
+        if cents <= 0 or qty <= 0:
+            continue
+        out.append(
+            {
+                "id": int(row["id"]),
+                "price": cents / 100,
+                "currency": currency,
+                "quantity": qty,
+                "seller": seller["username"],
+                "country": seller["country_code"],
+                "zero": seller["can_sell_via_hub"] is True,
+                "condition": props["condition"],
+                "kind": grade(row.get("description") or "") if row["graded"] else "Raw",
+                "foil": props.get("mtg_foil"),
+                "reverse": props.get("pokemon_reverse"),
+                "name": row["name_en"],
+            }
+        )
+    return sorted(out, key=lambda x: (x["currency"], x["price"], x["id"]))
+
+
+def keep(w: dict, row: dict) -> bool:
+    if w.get("set") == "PKM":
+        finish = w.get("pokemon_finish")
+        return not finish or row["reverse"] is (finish == "Reverse Holofoil")
+    if w.get("foil") or groups.finish(w):
+        return row["foil"] is True
+    if re.search(r"\bnon[- ]?foil\b", w["who"], re.I):
+        return row["foil"] is False
+    return True
+
+
+def key_for(w: dict) -> str:
+    return f"ct:print:{market.identity(w)}:{w.get('cardtrader')}"
+
+
+def refresh(db: DB, s: Settings, w: dict) -> None:
+    token = s.cardtrader_token
+    if not token or pricecharting.lang_of(w):
+        raise ValueError("CardTrader needs an English printing")
+    with LOCK:
+        key = key_for(w)
+        card = catalogue.recall(db, key)
+        if card is None:
+            card = resolve(db, token, w)
+            catalogue.remember(db, key, card or {}, 2 * WEEK if card else FRESH)
+        if not card:
+            return
+        blueprint = card["id"]
+        feed = f"ct:offers:{blueprint}"
+        old = catalogue.recall(db, feed)
+        if old and old["checked"] > time.time() - FRESH:
+            return
+        data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
+        rows = offers(data, blueprint)
+        catalogue.remember(db, feed, {"checked": int(time.time()), "rows": rows}, WEEK)
+
+
+def view(db: DB, s: Settings, w: dict | None) -> dict | None:
+    """No API calls on page load. Two wants can share a blueprint but differ in finish."""
+    if not s.cardtrader_token or not w or pricecharting.lang_of(w):
+        return None
+    card = catalogue.recall(db, key_for(w))
+    if not card:
+        return {"unmatched": card is not None}
+    blueprint = card["id"]
+    data = catalogue.recall(db, f"ct:offers:{blueprint}") or {}
+    rows = [r for r in data.get("rows", []) if keep(w, r)]
+    age = int(time.time()) - data.get("checked", 0)
+    return {
+        "blueprint": blueprint,
+        "url": f"https://www.cardtrader.com/en/cards/{blueprint}",
+        "name": rows[0]["name"] if rows else card["name"],
+        "version": card["version"],
+        "rows": rows,
+        "checked": data.get("checked"),
+        "hours": age // 3600,
+        "stale": age >= FRESH,
+    }
+
+
+def daily(db: DB, s: Settings) -> None:
+    failed = consecutive = 0
+    for w in db.wants(enabled_only=True):
+        if pricecharting.lang_of(w):
+            continue
+        try:
+            refresh(db, s, w)
+            consecutive = 0
+        except (
+            net.RequestError,
+            RuntimeError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            failed += 1
+            consecutive += 1
+            LOG.warning("CardTrader want %s failed (%s)", w["_id"], type(exc).__name__)
+            if consecutive >= 3 or db.get("cardtrader.pause", 0) > time.time():
+                break
+    if failed:
+        raise RuntimeError("Incomplete CardTrader refresh")

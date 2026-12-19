@@ -362,6 +362,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
+            "cardtrader": got["cardtrader"],
             # one card's foil treatment, for a word under its picture; empty for none
             "finish": groups.finish(got["want"]) if got["want"] else "",
         } | views_json(shown)

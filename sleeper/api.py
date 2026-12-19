@@ -126,6 +126,7 @@ def listing_json(
         "mark": r.get("mark", ""),
         "star": r.get("star") or "",
         "image": pictures.url(r),
+        "image_full": pictures.preview(r),
         "price": r["usd"],
         "delivery": r.get("ship"),
         "total": v.total,
@@ -488,6 +489,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
                     # shrunk: the phone draws hundreds of these at once
                     "image": f"/small/{kept[0].name}" if kept else "",
+                    "image_full": f"/refs/{kept[0].name}" if kept else "",
                     "franchise": cards.of(w),
                     "own": owned.own_button(w["_id"], owned_now),
                     "live": n,
@@ -555,6 +557,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "id": t["id"] if isinstance(t["id"], int) else None,
                 "name": t["name"],
                 "image": t["pic"],
+                "image_full": pictures.original(t["pic"]),
                 # Have raw, In grading or Have slab: my copy furthest along; empty for none
                 "mark": t["caption"],
                 "faded": t["closed"],

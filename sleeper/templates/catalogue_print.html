@@ -5,7 +5,7 @@
 {{ fkp.page_head(row.name, level=1, crumbs=[("Catalogue","/catalogue"), (row.code ~ " #" ~ row.no, "")]) }}
 <section class="panel pad">
   <div class="item">
-    {% if art and not art_wait %}<a href="{{ art }}" rel="noreferrer"><img class="thumb medium" src="{{ art }}" referrerpolicy="no-referrer" alt="{{ row.name }}"></a>{% endif %}
+    {% if art and not art_wait %}{{ fkp.picture(art, row.name, full=art, id="printing", cls="medium", noreferrer=true) }}{% endif %}
     <div><b>{{ row.set_name }} · {{ row.code }} #{{ row.no }}</b>
       {% if row.game == "pokemon" %}<small>{{ row.source or "TCGdex" }}</small>{% endif %}
       {% if row.finish %}<p>{{ row.finish }}{% if row.rarity %} · {{ row.rarity }}{% endif %}</p>{% endif %}

@@ -95,8 +95,11 @@ def test_deals_in_cards_group_by_franchise_and_link_to_the_deal(env):
     _db, client = env
     page = client.get("/?show=all&view=cards").text
     assert "<h2>Dragon Ball Super</h2>" in page and "<table" not in page
-    assert '<li class="cell" id="deal-111-psa"><a class="cell-link" href="/deal/111/psa"' in page
-    assert 'src="https://i.ebayimg.com/images/g/x/s-l500.jpg" alt="Vegito"' in page
+    tile = page.split('id="deal-111-psa">', 1)[1].split("</li>", 1)[0]
+    photo, detail = tile.split('<a class="cell-link" href="/deal/111/psa">')
+    assert 'src="https://i.ebayimg.com/images/g/x/s-l500.jpg" alt="Vegito"' in photo
+    assert 'src="https://i.ebayimg.com/images/g/x/s-l1600.jpg"' in photo and "popover" in photo
+    assert "Vegito" in detail and "$506" in detail and "<button" not in detail
     # the filter form and the switch both keep the other choice
     assert '<input type="hidden" name="view" value="cards">' in page
     assert '<a href="/?show=all">Table</a>' in page
@@ -114,7 +117,8 @@ def test_owned_and_grading_cards_link_where_their_rows_do(env):
     db, client = env
     db.mark_owned(2, "PSA 10")
     page = client.get("/owned?view=cards").text
-    assert '<li class="cell" id="own-2"><a class="cell-link" href="/wants/2"' in page
+    tile = page.split('id="own-2">', 1)[1].split("</li>", 1)[0]
+    assert '<a class="cell-link" href="/wants/2"' in tile and "Tifa" in tile
     assert "<h2>Final Fantasy</h2>" in page
     grading.add_cards(db, "2025 Pokemon Japanese SV 001 Pikachu", grading.ME, None)
     page = client.get("/grading?view=cards&owner=mine").text

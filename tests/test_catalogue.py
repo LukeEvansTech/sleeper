@@ -79,7 +79,12 @@ def choose(client, query):
 def test_search_cached_add_paused_owned_and_no_duplicate(env):
     db, client, calls = env
     query = "name=Fish&no=203%2F193&code=sv02"
+    results = client.get("/catalogue?" + query).text
+    assert 'popovertarget="fk-zoom-printing-1"' in results
+    assert results.index('class="zoom"') < results.index('href="/catalogue/print/')
     page = choose(client, query)
+    assert 'id="fk-zoom-printing" popover' in page.text
+    assert page.text.count('referrerpolicy="no-referrer"') >= 3
     assert "TCGplayer 12" in page.text and "Cardmarket 55" in page.text
     again = choose(client, query)
     assert len(calls) == 3 and not db.wants()

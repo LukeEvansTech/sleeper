@@ -45,7 +45,7 @@
 {% endfor %}
 {{ fkp.view_switch("/", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
 {% if groups and cards %}
-{{ fkp.picture_grid(tiles, "listing") }}
+{{ fkp.picture_grid(tiles, "listing", preview="home") }}
 {% elif groups %}
 {{ table(none, 'Listings', groups=groups) }}
 {% else %}

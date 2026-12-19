@@ -54,6 +54,21 @@ def url(r: dict, size: int = SIZE) -> str:
     return sized(r.get("img") or "", size) or r.get("card_art", "")
 
 
+def original(src: str) -> str:
+    """A reference thumbnail has a full local counterpart. Other art keeps its address."""
+    if src.startswith("/small/"):
+        return "/refs/" + src.removeprefix("/small/")
+    return src
+
+
+def preview(r: dict) -> str:
+    """Enlarge the photo shown, even when the small copy came from the local cache."""
+    src = r.get("img") or ""
+    if src.startswith(("https://", "http://")):
+        return sized(src, FULL)
+    return original(r.get("card_art", ""))
+
+
 def keep(db: DB, img_dir: Path, limit: int = PER_SWEEP) -> int:
     """Download the photos of live listings that have none kept, deals first; returns how many
     were kept. It stops at ``SECONDS`` or ``MISSES`` failures in a row. One that cannot be fetched

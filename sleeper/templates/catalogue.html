@@ -39,10 +39,10 @@
 <section class="panel">
 {{ fkp.panel_head("Printings", rows|length, "result", lead="Choose a printing to check its artwork and see whether you already have it.") }}
 {% for row in rows %}
-<a class="item pad" href="/catalogue/print/{{ token }}/{{ loop.index0 }}">
-  {% if row.art %}<img class="thumb" loading="lazy" src="{{ row.art }}" referrerpolicy="no-referrer" alt="">{% endif %}
-  <div><b>{{ row.name }}</b><small>{{ row.set_name }} · {{ row.code }} #{{ row.no }}{% if row.finish %} · {{ row.finish }}{% endif %}{% if row.game == "pokemon" %} · {{ row.source or "TCGdex" }}{% endif %}</small></div>
-</a>
+<div class="item pad">
+  {% if row.art %}{{ fkp.picture(row.art, row.name, full=row.art, id="printing-" ~ loop.index, noreferrer=true) }}{% endif %}
+  <a href="/catalogue/print/{{ token }}/{{ loop.index0 }}"><b>{{ row.name }}</b><small>{{ row.set_name }} · {{ row.code }} #{{ row.no }}{% if row.finish %} · {{ row.finish }}{% endif %}{% if row.game == "pokemon" %} · {{ row.source or "TCGdex" }}{% endif %}</small></a>
+</div>
 {% endfor %}
 </section>
 <div class="row">

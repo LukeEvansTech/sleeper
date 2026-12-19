@@ -64,7 +64,9 @@
   {{ fkp.panel_head("Which of these arts do you want?") }}
   <div class="pad"><p class="muted">Untick an art and listings whose photo matches it stop counting as deals. A photo that also matches an art you kept still counts, so use the star ceilings above to choose between near-identical versions.</p></div>
   {% for a in art %}
-  <div class="item"><label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><img class="thumb" loading="lazy" src="/refs/{{ a.name }}" alt=""><span>{{ a.label }}</span></label>
+  <div class="item">
+    {{ fkp.picture("/refs/" ~ a.name, a.label, full="/refs/" ~ a.name, id="choice-" ~ loop.index) }}
+    <label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><span>{{ a.label }}</span></label>
     <input type="hidden" name="art_all" value="{{ a.name }}"></div>
   {% endfor %}
   {% elif art %}

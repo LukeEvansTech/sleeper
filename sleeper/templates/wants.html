@@ -26,7 +26,7 @@
 {% for franchise, subs in tiles %}
 <section class="panel" data-find-group>
   {{ fkp.panel_head(franchise) }}
-  <div class="pad">{{ fkp.picture_grid(subs, "card", level=3) }}</div>
+  <div class="pad">{{ fkp.picture_grid(subs, "card", level=3, preview="wants-" ~ loop.index) }}</div>
 </section>
 {% endfor %}
 {% else %}
@@ -44,13 +44,13 @@
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
     <td><div class="item">
       {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      <div><b><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %}</a> · <a href="/wants/{{ w._id }}">Edit</a></small></div>
     </div></td>
-    <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
-    <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
+    <td data-label="PSA 10 ceiling"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</a></td>
+    <td data-label="Raw ceiling"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</a></td>
     <td class="r num" data-label="Live"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ c[0] }}</a></td>
     <td class="r num" data-label="Deals"><a href="/?want={{ w._id }}&amp;show=deals&amp;from=table">{{ c[1] or 0 }}</a></td>
-    <td data-label="State">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused until ' ~ w.resume if w.resume else 'Paused') }}{% endif %}</td>
+    <td data-label="State"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused until ' ~ w.resume if w.resume else 'Paused') }}{% endif %}</a></td>
   </tr>
   {% endfor %}
   </tbody>

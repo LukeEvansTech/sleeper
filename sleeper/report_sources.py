@@ -486,16 +486,26 @@ def health(db: DB) -> dict:
     return {r["name"]: {"day": r["started"][:10], "ok": not r["error"]} for r in latest}
 
 
-def cardtrader_listings(db: DB, s: Settings, wants: list[dict], defaults: dict) -> list[dict]:
-    """A sweep can use the last daily read without calling CardTrader or an exchange provider."""
+def cardtrader_listings(
+    db: DB, s: Settings, wants: list[dict], defaults: dict
+) -> tuple[list[dict], list[tuple[int, str]]]:
+    """Only a successful cache read may replace the last listings for that want."""
+    rows, read = [], []
     if not s.cardtrader_token:
-        return []
-    gbp = fx(db).get("rate")
-    return [
-        row
-        for w in wants
-        for row in cardtrader.collect(cardtrader.view(db, s, w), w, defaults, gbp)
-    ]
+        return [], [(w["_id"], "ct") for w in wants]
+    try:
+        gbp = fx(db).get("rate")
+    except Exception as exc:
+        LOG.warning("CardTrader exchange rate unavailable (%s)", type(exc).__name__)
+        return [], []
+    for w in wants:
+        try:
+            rows.extend(cardtrader.collect(cardtrader.view(db, s, w), w, defaults, gbp))
+        except Exception as exc:
+            LOG.warning("CardTrader cache for want %s failed (%s)", w["_id"], type(exc).__name__)
+        else:
+            read.append((w["_id"], "ct"))
+    return rows, read
 
 
 def daily(db: DB, s: Settings | None = None) -> None:

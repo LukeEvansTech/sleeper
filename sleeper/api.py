@@ -108,6 +108,7 @@ def listing_json(
     return {
         "item_id": r["item_id"],
         "shop": shop,
+        "quote_currency": r.get("cur") if shop == "CardTrader" else None,
         "kind_label": f"{label} {match.star_label(r['star'])}".strip(),
         "kind": r["kind"],
         "title": r["title"],

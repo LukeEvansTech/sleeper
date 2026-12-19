@@ -459,6 +459,8 @@ def assess(
     if shop:
         headline = f"{shop} · {w['who']} {star_txt}{label} ${usd:,.2f} before delivery and fees"
         advice = f"{listing['title']}. Check the condition, delivery and fees on CardTrader."
+        if listing.get("cur") == "GBP":
+            advice += " Converted from GBP."
         if kind == "psa":
             advice += " The seller supplied the grade."
     return Verdict(

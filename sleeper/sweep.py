@@ -919,13 +919,12 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
             ct = [] if trigger == fresh.TRIGGER else wants
-            offers = cardtrader_listings(db, s, ct, defaults)
+            offers, ct_reads = cardtrader_listings(db, s, ct, defaults)
             found += offers
             for x in (found, sold):  # a tie between two prints goes to the first
                 x.sort(key=lambda f: f["want_id"])
             uniq = assign(db, found, by_id)
-            reads = searched + [(w["_id"], "ct") for w in ct]
-            store(db, run_id, list(uniq.values()), sold, reads)
+            store(db, run_id, list(uniq.values()), sold, searched + ct_reads)
             for w in wants:
                 retire_unsearched(db, w)
             health.prune(db, run_id)

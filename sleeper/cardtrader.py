@@ -28,6 +28,10 @@ BASE_SETS = {"FMA": "ue09bt", "EVA": "ue15bt", "CSM": "ue22bt", "AOT": "ue10bt"}
 LOG = logging.getLogger(__name__)
 
 
+class MissingBlueprint(ValueError):
+    """A product lookup returned 404 for a particular printing."""
+
+
 def get(db: DB, token: str, path: str, **params):
     """Called under LOCK. Only GETs to the API host, with no redirects or credentials in URLs."""
     if not token or db.get("cardtrader.pause", 0) > time.time():
@@ -46,6 +50,8 @@ def get(db: DB, token: str, path: str, **params):
         retry = response.headers.get("retry-after", "")
         pause = int(retry) if retry.isdigit() else 3600 if response.status != 503 else 60
         db.put("cardtrader.pause", time.time() + max(1, pause))
+    if response.status == 404 and path == "marketplace/products":
+        raise MissingBlueprint
     if response.status != 200:
         raise RuntimeError(f"CardTrader HTTP {response.status}")
     return response.json()
@@ -103,8 +109,11 @@ def index(db: DB, token: str, expansion: int) -> dict:
     if cached is not None:
         return cached
     rows = get(db, token, "blueprints/export", expansion_id=expansion)
-    if not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list):
         raise ValueError("Missing blueprints")
+    if not rows:
+        catalogue.remember(db, key, {}, REFRESH_AFTER)
+        return {}
     result: dict = {}
     for row in rows:
         number = (row.get("fixed_properties") or {}).get("collector_number")
@@ -265,7 +274,13 @@ def refresh(db: DB, s: Settings, w: dict) -> None:
         feed = f"ct:offers:{blueprint}"
         old = catalogue.recall(db, feed)
         if not old or old["checked"] <= time.time() - REFRESH_AFTER:
-            data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
+            try:
+                data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
+            except MissingBlueprint:
+                if old or "cardtrader" not in w:
+                    raise  # a known printing disappeared: preserve its snapshot and report it
+                catalogue.remember(db, key, {}, REFRESH_AFTER)
+                return
             rows = offers(data, blueprint)
             catalogue.remember(db, feed, {"checked": int(time.time()), "rows": rows}, WEEK)
         if recheck:
@@ -293,6 +308,8 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
             for r in offers_here
         )
     rows = [r for r in offers_here if keep(w, r)]
+    if w.get("set") != "PKM":
+        unverified = sum(r.get("foil") is None and not keep(w, r) for r in offers_here)
     age = int(time.time()) - data.get("checked", 0)
     return {
         "blueprint": blueprint,

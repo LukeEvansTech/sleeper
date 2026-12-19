@@ -403,6 +403,7 @@ def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
     db.put("reports.fx", {"rate": 0.8, "date": report_sources.today().isoformat()})
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
     assert len(sent) == 1 and "$5.00" in sent[0][1]
+    assert "Converted from GBP" in sent[0][2]
     feed = catalogue.recall(db, "ct:offers:327")
     feed["checked"] -= ct.STALE_AFTER
     catalogue.remember(db, "ct:offers:327", feed)
@@ -489,3 +490,52 @@ def test_failed_printings_do_not_starve_the_remaining_wants(env, monkeypatch, fa
 def test_ambiguous_seller_grade_is_reference_only():
     assert ct.grade("CGC 9, equivalent to PSA 10") == "Graded"
     assert ct.grade("Potential PSA 10") == "Graded"
+
+
+def test_cache_error_preserves_previous_offers_and_does_not_lose_ebay_results(env, monkeypatch):
+    db, s, w, _, _ = env
+    w = {"who": "Vegito", "set": "DBS", "q": "vegito psa 10", "cardtrader": 327}
+    db.save_want(w, 1)
+    ct.daily(db, s)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
+    saved = db.one("SELECT last_run FROM listings WHERE item_id = 'ct327-1'")["last_run"]
+
+    def broken(*_args):
+        raise ValueError("malformed snapshot")
+
+    monkeypatch.setattr(ct, "collect", broken)
+    ebay = {
+        "id": "111",
+        "title": "PSA 10 Vegito BT7-118 SPR Dragon Ball Super",
+        "price": "$700",
+        "text": "$700",
+    }
+    run = sweep.run(db, s, browser=lambda: FakeBrowser([ebay]), notify_on=False)
+    assert db.one("SELECT status FROM runs WHERE id = ?", run)["status"] == "success"
+    assert dict(db.all("SELECT item_id, last_run FROM listings WHERE active")) == {
+        "111": run,
+        "ct327-1": saved,
+        "ct327-2": saved,
+    }
+
+
+def test_missing_manual_blueprint_is_a_cached_miss_not_a_service_outage(env):
+    db, s, w, calls, responses = env
+    db.save_want(w | {"cardtrader": 900}, 1)
+    responses["marketplace/products"] = 404
+    ct.daily(db, s)
+    ct.daily(db, s)
+    assert len(calls) == 1 and ct.view(db, s, db.want(1))["unmatched"]
+
+
+def test_empty_expansion_and_missing_magic_finish(env):
+    db, s, w, _, responses = env
+    responses["blueprints/export"] = []
+    ct.daily(db, s)
+    assert ct.view(db, s, w)["unmatched"]
+    props = {"mtg_language": "en", "condition": "Near Mint"}
+    responses["marketplace/products"]["327"] = [OFFER | {"properties_hash": props}]
+    manual = w | {"cardtrader": 327}
+    ct.refresh(db, s, manual)
+    snapshot = ct.view(db, s, manual)
+    assert snapshot["unverified"] == 1 and snapshot["rows"] == []

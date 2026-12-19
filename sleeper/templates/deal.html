@@ -47,9 +47,35 @@
     {% set full = pictures.gallery(r) %}
     {% if full | length > 1 or r.gallery_pics %}
     <h3>All {{ full | length }} photos, full size</h3>
-    <div class="row">
-      {% for src in full %}<figure>{{ fkp.picture(src, "Photo " ~ loop.index ~ " of " ~ full | length, full=src, id="all-" ~ loop.index) }}</figure>{% endfor %}
+    <div class="row" id="listing-photos">
+      {% for src in full %}
+      <figure{% if r.artd.photo == r.item_id ~ "_" ~ loop.index0 ~ ".jpg" %} data-checked{% endif %}>
+        {{ fkp.picture(src, "Photo " ~ loop.index ~ " of " ~ full | length, full=src, id="all-" ~ loop.index) }}
+      </figure>
+      {% endfor %}
     </div>
+    {% if full | length > 1 %}
+    <p class="muted">Use ← and → to browse enlarged listing photos.</p>
+    <script>
+    (() => {
+      const photos = [...document.querySelectorAll("#listing-photos [popover]")];
+      // The photo check can pick a later shot for the large listing photo.
+      const start = Math.max(0, photos.findIndex(photo => photo.closest("[data-checked]")));
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+        const open = document.querySelector(".zoom-pop:popover-open");
+        if (!open) return;
+        const index = open.id === "fk-zoom-photo" ? start : photos.indexOf(open);
+        if (index < 0) return;
+        event.preventDefault();
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        photos[(index + step + photos.length) % photos.length].showPopover();
+      });
+    })();
+    </script>
+    {% endif %}
     {% endif %}
     {% if from_ct %}<p>Check the seller’s photos and grade on CardTrader.</p>
     {% elif not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}

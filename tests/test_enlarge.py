@@ -1,5 +1,7 @@
 """Every card picture opens larger on a click; a row without one stays as it was."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, sweep
@@ -97,6 +99,55 @@ def test_a_deal_pages_photo_and_art_are_medium_and_open_larger(env):
     assert '<img class="medium" loading="lazy" src="/refs/a.jpg" alt="Official art">' in page
     assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Official art">' in page
     assert 'popovertarget="fk-zoom-art-1"' in page and 'width="280"' not in page
+
+
+@pytest.mark.usefixtures("require_chromium")
+def test_arrows_cycle_only_the_open_listings_photos(env):
+    from playwright.sync_api import sync_playwright
+
+    db, client, _ = env
+    photos = ["front.jpg", "back.jpg", "corner.jpg"]
+    db.run("UPDATE listings SET gallery_pics = ? WHERE item_id = '111'", json.dumps(photos))
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.set_content(client.get("/deal/111/psa").text)
+        enlarged = page.locator(":popover-open .zoom-full")
+        page.get_by_role("button", name="Enlarge Listing photo").click()
+        assert enlarged.get_attribute("src") == BIG
+        for key, name in [
+            ("ArrowRight", "back.jpg"),
+            ("ArrowLeft", "front.jpg"),
+            ("ArrowLeft", "corner.jpg"),
+            ("ArrowRight", "front.jpg"),
+        ]:
+            page.keyboard.press(key)
+            assert enlarged.get_attribute("src") == f"/img/{name}"
+        page.keyboard.press("Escape")
+        page.keyboard.press("ArrowRight")
+        assert enlarged.count() == 0
+
+        page.get_by_role("button", name="Enlarge Photo 3 of 3").click()
+        page.keyboard.press("ArrowLeft")
+        assert enlarged.get_attribute("src") == "/img/back.jpg"
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Enlarge Official art").click()
+        page.keyboard.press("ArrowRight")
+        assert enlarged.get_attribute("src") == "/refs/a.jpg"
+
+        # A match on the second photo, before the gallery has been cached.
+        urls = [f"https://example.org/{name}" for name in photos]
+        db.run(
+            "UPDATE listings SET art = ?, gallery = ?, gallery_pics = '' WHERE item_id = '111'",
+            json.dumps({"photo": "111_1.jpg"}),
+            json.dumps(urls),
+        )
+        page.set_content(client.get("/deal/111/psa").text)
+        page.get_by_role("button", name="Enlarge Listing photo").click()
+        assert enlarged.get_attribute("src") == "/photos/111_1.jpg"
+        page.keyboard.press("ArrowRight")
+        assert enlarged.get_attribute("src") == urls[2]
+        browser.close()
 
 
 def test_the_edit_pages_art_is_medium_and_opens_larger(env):

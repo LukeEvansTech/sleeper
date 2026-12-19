@@ -226,6 +226,64 @@ def test_games_and_variants():
     assert ct.target({"set": "FIN", "who": "Cloud FIC #042"}) == (1, "fic", "42")
     pkm = {"set": "PKM", "who": "Charizard ex 199/165 · 151", "pokemon_finish": "Reverse Holofoil"}
     assert ct.target(pkm) == (5, "151", "199")
-    assert ct.keep(pkm, {"reverse": True})
-    assert not ct.keep(pkm, {"reverse": False})
+    assert ct.keep(pkm, {"reverse": True, "first_edition": False})
+    assert not ct.keep(pkm, {"reverse": False, "first_edition": False})
     assert not ct.keep({"who": "Cloud FIN #42 Non-foil"}, {"foil": True})
+
+
+def test_pokemon_edition_checked_on_blueprint_and_individual_offers(env):
+    db, s, _, calls, responses = env
+    first = {"set": "PKM", "who": "Charizard 4/102 1st Edition · Base Set"}
+    regular = {"set": "PKM", "who": "Charizard 4/102 · Base Set"}
+    responses["expansions"] = [{"id": 8, "code": "bs", "name": "Base Set", "game_id": 5}]
+    card = BLUEPRINT | {
+        "name": "Charizard",
+        "version": "Holo Rare | 4/102",
+        "fixed_properties": {"collector_number": "004"},
+    }
+    responses["blueprints/export"] = [card]
+    assert ct.resolve(db, s.cardtrader_token, first) is None
+    assert ct.resolve(db, s.cardtrader_token, regular)["id"] == 327
+    db.run("DELETE FROM catalogue_cache WHERE key = 'ct:set:8'")
+    prop = {"name": "first_edition", "possible_values": [True, False]}
+    responses["blueprints/export"] = [card | {"editable_properties": [prop]}]
+    props = {"pokemon_language": "en", "condition": "Near Mint", "pokemon_reverse": False}
+    responses["marketplace/products"] = {
+        "327": [
+            OFFER | {"id": 11, "properties_hash": props | {"first_edition": True}},
+            OFFER | {"id": 12, "properties_hash": props | {"first_edition": False}},
+            OFFER | {"id": 13, "properties_hash": props},
+        ]
+    }
+    for w, expected in ((first, 11), (regular, 12), (first | {"cardtrader": 327}, 11)):
+        ct.refresh(db, s, w)
+        assert [r["id"] for r in ct.view(db, s, w)["rows"]] == [expected]
+    assert sum(path == "marketplace/products" for path, _ in calls) == 1
+    assert not ct.matches(first, {"version": "Unlimited", "editions": True})
+    assert not ct.matches(regular, {"version": "1st Edition", "editions": True})
+
+
+@pytest.mark.parametrize("fail_at", ["expansions", "blueprints/export", "marketplace/products"])
+def test_mapping_survives_failed_recheck_until_offers_expire(env, monkeypatch, fail_at):
+    db, s, w, _, responses = env
+    start = int(time.time())
+    now = start
+    monkeypatch.setattr(time, "time", lambda: now)
+    ct.refresh(db, s, w)
+    now = start + ct.RECHECK - market.DAY
+    ct.refresh(db, s, w)
+    saved = ct.view(db, s, w)
+    assert saved["checked"] == now
+    now += market.DAY
+    # Another cache write removes expired keys before the next scheduled read.
+    catalogue.remember(db, "other", {})
+    if fail_at == "marketplace/products":
+        responses["blueprints/export"] = [BLUEPRINT | {"id": 555}]
+    responses[fail_at] = 500
+    with pytest.raises(RuntimeError):
+        ct.refresh(db, s, w)
+    stale = ct.view(DB(s.common.db_path), s, w)
+    assert stale["stale"] and stale["checked"] == saved["checked"]
+    assert stale["rows"] == saved["rows"] and stale["blueprint"] == 327
+    now = saved["checked"] + ct.WEEK
+    assert not ct.view(db, s, w).get("rows")

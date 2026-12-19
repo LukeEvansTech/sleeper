@@ -19,6 +19,8 @@ SOURCE = "CardTrader"
 API = "https://api.cardtrader.com/api/v2/"
 LOCK = threading.Lock()
 WEEK = 7 * market.DAY
+RECHECK = 2 * WEEK
+FIRST = re.compile(r"\b(?:1st|first) ed(?:ition)?\b", re.I)
 # Allow for the time a batch takes, so a slightly earlier run tomorrow still checks each card.
 FRESH = 23 * 3600
 BASE_SETS = {"FMA": "ue09bt", "EVA": "ue15bt", "CSM": "ue22bt", "AOT": "ue10bt"}
@@ -114,6 +116,10 @@ def index(db: DB, token: str, expansion: int) -> dict:
                     "id": int(row["id"]),
                     "name": row["name"],
                     "version": row.get("version") or "",
+                    "editions": any(
+                        prop["name"] == "first_edition" and True in prop.get("possible_values", [])
+                        for prop in row.get("editable_properties") or []
+                    ),
                     "tcgplayer": row.get("tcg_player_id"),
                     "cardmarket": row.get("card_market_ids") or [],
                 }
@@ -123,6 +129,16 @@ def index(db: DB, token: str, expansion: int) -> dict:
 
 
 def matches(w: dict, card: dict) -> bool:
+    if w.get("set") == "PKM":
+        # A shared blueprint can carry both editions. Listings decide in that case.
+        first = bool(FIRST.search(w["who"]))
+        version = card["version"]
+        if FIRST.search(version) and not first:
+            return False
+        if first and (
+            "unlimited" in version.lower() or not (card.get("editions") or FIRST.search(version))
+        ):
+            return False
     if w.get("tcgplayer") and str(w["tcgplayer"]) != str(card["tcgplayer"]):
         return False
     if w.get("cardmarket") and str(w["cardmarket"]) not in map(str, card["cardmarket"]):
@@ -203,6 +219,7 @@ def offers(data: dict, blueprint: int) -> list[dict]:
                 "kind": grade(row.get("description") or "") if row["graded"] else "Raw",
                 "foil": props.get("mtg_foil"),
                 "reverse": props.get("pokemon_reverse"),
+                "first_edition": props.get("first_edition"),
                 "name": row["name_en"],
             }
         )
@@ -211,6 +228,8 @@ def offers(data: dict, blueprint: int) -> list[dict]:
 
 def keep(w: dict, row: dict) -> bool:
     if w.get("set") == "PKM":
+        if row.get("first_edition") is not bool(FIRST.search(w["who"])):
+            return False
         finish = w.get("pokemon_finish")
         return not finish or row["reverse"] is (finish == "Reverse Holofoil")
     if w.get("foil") or groups.finish(w):
@@ -231,19 +250,26 @@ def refresh(db: DB, s: Settings, w: dict) -> None:
     with LOCK:
         key = key_for(w)
         card = catalogue.recall(db, key)
-        if card is None:
-            card = resolve(db, token, w)
-            catalogue.remember(db, key, card or {}, 2 * WEEK if card else FRESH)
-        if not card:
+        if card == {}:  # a recent lookup found no unique match
             return
+        recheck = not card or time.time() >= card.get("recheck", 0)
+        if recheck:
+            card = resolve(db, token, w)
+            if not card:
+                catalogue.remember(db, key, {}, FRESH)
+                return
         blueprint = card["id"]
         feed = f"ct:offers:{blueprint}"
         old = catalogue.recall(db, feed)
-        if old and old["checked"] > time.time() - FRESH:
-            return
-        data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
-        rows = offers(data, blueprint)
-        catalogue.remember(db, feed, {"checked": int(time.time()), "rows": rows}, WEEK)
+        if not old or old["checked"] <= time.time() - FRESH:
+            data = get(db, token, "marketplace/products", blueprint_id=blueprint, language="en")
+            rows = offers(data, blueprint)
+            catalogue.remember(db, feed, {"checked": int(time.time()), "rows": rows}, WEEK)
+        if recheck:
+            # Recheck after two weeks, but keep the last successful mapping for the
+            # lifetime of its newest snapshot if either lookup fails at the boundary.
+            card["recheck"] = int(time.time()) + RECHECK
+            catalogue.remember(db, key, card, RECHECK + WEEK)
 
 
 def view(db: DB, s: Settings, w: dict | None) -> dict | None:

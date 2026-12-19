@@ -165,8 +165,10 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
   and fees, so they stay out of deal alerts, verified sales and grading calculations.
   - Sleeper looks for one printing by set, number and name for Magic, Pokémon and Union Arena.
     It checks any saved TCGplayer and Cardmarket IDs. To choose a different printing or supply
-    a missing match, add `"cardtrader": 327` to the want’s Advanced JSON, replacing 327 with
-    the blueprint number from the CardTrader card link. A product ID names one seller’s offer.
+    a missing match, open **Edit want** and add `"cardtrader": 327` under **Advanced (JSON)**.
+    Replace 327 with the blueprint number from the CardTrader card link. A product ID names one
+    seller’s offer. For Pokémon, Sleeper checks the first-edition flag on each offer, even when
+    the two editions share a blueprint.
   - The single-card response at `/api/v1/deals?want=ID` includes the cached `cardtrader`
     snapshot separately from the deals. A failed check keeps the previous snapshot for up to a
     week. An empty list from CardTrader clears the offers.

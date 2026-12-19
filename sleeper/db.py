@@ -258,6 +258,8 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "listings", "gallery_pics", "TEXT NOT NULL DEFAULT ''")
     # Cached checks are keyed by item number. Never bid on an auction with replaced photos.
     fkdb.add_column(c, "listings", "changed_photo", "INTEGER NOT NULL DEFAULT 0")
+    # Seller and condition from the same offer as the asking price. Older rows have none.
+    fkdb.add_column(c, "listings", "seller_info", "TEXT")
     # the listing's own currency (API searches only), 2026-11-06
     fkdb.add_column(c, "listings", "cur", "TEXT NOT NULL DEFAULT ''")
     # the slab label as read from the photo (JSON), added 2026-11-06

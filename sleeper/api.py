@@ -7,6 +7,7 @@ disagree. Like the pages it has no login: reach is limited by where the app is s
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -108,6 +109,7 @@ def listing_json(
     return {
         "item_id": r["item_id"],
         "shop": shop,
+        "seller_info": json.loads(r["seller_info"]) if r.get("seller_info") else None,
         "quote_currency": r.get("cur") if shop == "CardTrader" else None,
         "kind_label": f"{label} {match.star_label(r['star'])}".strip(),
         "kind": r["kind"],
@@ -317,7 +319,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "set": r["want"].get("set", ""),
                 "kind": match.label(r["kind"], r["star"]).lower(),
                 "href": f"/deal/{r['item_id']}/{r['kind']}",
-                "img": image(r["img"], 140),
+                "img": image(r["img"], 140) or r.get("card_art", ""),
                 "side": f"${r['v'].total:,.2f} {r['v'].rating}",
             }
             for r in deals

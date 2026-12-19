@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -416,6 +417,15 @@ def collect(snapshot: dict | None, w: dict, defaults: dict, gbp: float | None) -
             "kind": kind,
             "want_id": w["_id"],
             "title": " · ".join(filter(None, details))[:200],
+            # Preserve the fields before a title truncates them or adds separators.
+            "seller_info": json.dumps(
+                {
+                    "region": country,
+                    "store": row["seller"],
+                    "condition": row["condition"],
+                    "finish": finish.capitalize() or None,
+                }
+            ),
             "usd": usd,
             "ship": None,
             "star": bucket,

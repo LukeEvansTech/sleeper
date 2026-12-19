@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fieldkit import images
 
+from . import photos
 from .db import DB
 
 log = logging.getLogger(__name__)
@@ -33,9 +34,24 @@ def sized(src: str, size: int = SIZE) -> str:
     return re.sub(r"s-l\d+\.", f"s-l{size}.", src or "")
 
 
+def with_card_art(rows: list[dict], refs_dir: Path) -> list[dict]:
+    """Show a single selected drawing on CardTrader tiles, never as a seller photo."""
+    missing = [r for r in rows if r["item_id"].startswith("ct") and not r.get("img")]
+    # Look up the art once per printing, even when it has hundreds of offers.
+    wants = {r["want_id"]: r["want"] for r in missing}
+    thumbs = photos.thumbs(list(wants.values()), refs_dir)
+    for r in missing:
+        thumb = thumbs.get(r["want_id"])
+        if thumb and thumb["kept"] == 1 and NAME.fullmatch(thumb["name"]):
+            r["card_art"] = f"/small/{thumb['name']}"
+    return rows
+
+
 def url(r: dict, size: int = SIZE) -> str:
-    """Where to load a listing's photo: the kept copy, else eBay's at ``size``."""
-    return f"/img/{r['pic']}" if r.get("pic") else sized(r.get("img") or "", size)
+    """A listing thumbnail. CardTrader has official art when there is no seller photo."""
+    if r.get("pic"):
+        return f"/img/{r['pic']}"
+    return sized(r.get("img") or "", size) or r.get("card_art", "")
 
 
 def keep(db: DB, img_dir: Path, limit: int = PER_SWEEP) -> int:

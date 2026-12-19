@@ -205,16 +205,17 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,
-                       low_usd, active, ends, cur, gallery)
+                       low_usd, active, ends, cur, gallery, seller_info)
                    VALUES (:item_id, :kind, :want_id, :title, :usd, :ship, :star, :auction, :bids,
                        :time_left, :obo, :img, :cap, :deal, :now, :now, :run, :run, :usd,
                        NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = :item_id
-                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery)
+                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery, :seller_info)
                    ON CONFLICT(item_id, kind) DO UPDATE SET
                        want_id = excluded.want_id, title = excluded.title, usd = excluded.usd,
                        ship = excluded.ship, star = excluded.star, auction = excluded.auction,
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
                        ends = excluded.ends, cur = excluded.cur, img = excluded.img, cap = excluded.cap,
+                       seller_info = excluded.seller_info,
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
                        changed_photo = listings.changed_photo OR full_size(excluded.img) != full_size(listings.img)
@@ -233,7 +234,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                                             AND o.status IN ('sold', 'unsold'))
                                 AND NOT (excluded.ends IS NOT NULL
                                          AND excluded.ends < substr(:now, 1, 16))""",
-                {"gallery": "", **f, "now": now, "run": run_id},
+                {"gallery": "", "seller_info": None, **f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
             c.execute(  # each source retires only its own rows
@@ -943,8 +944,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
             say(f"slab check: {slab_check(db, s, run_id)} not a PSA 10 slab")
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
-        tracking = snipes.tracking(db, s)
-        if tracking:  # Recover interrupted approvals even when every eBay search failed.
+        if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
             snipes.update(db, s, run_id)
         row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
         deals = row["n"] if row else 0

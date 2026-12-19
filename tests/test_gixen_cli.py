@@ -9,6 +9,7 @@ from sleeper.config import Snipes
 # Playwright's context stays offline and each fake document is served by a route.
 SITE = r"""
   await page.context().setOffline(true);
+  const scenario = "SCENARIO";
   const added = (await page.context().cookies()).some(c => c.name === "done");
   const respond = async route => {
     const headers = {};
@@ -17,18 +18,20 @@ SITE = r"""
     const posted = req.method() === "POST";
     let html = "";
     const credentials = '<input name=username><input type=password name=password>';
-    if (path === "/main/index.php") {
+    const index = path === "/main/index.php";
+    const signedIn = added && scenario === "signed-in";
+    if (index && !signedIn) {
       html = '<form method=post action="https://www.gixen.com/main/home_1.php">' +
              credentials + '<input type=submit value="Log in Now"></form>';
-    } else if (path === "/main/home_1.php" && posted) {
-
+    } else if ((index && signedIn) || (path === "/main/home_1.php" && posted)) {
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (added ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
-      if ("RECEIPT" === "missing") html = "<p>My Snipes</p>";
+      if (scenario === "missing") html = "<p>My Snipes</p>";
     } else if (path === "/autosnipe.php" && !posted) {
       html = '<table><tr><form method=post action="https://www.gixen.com/autosnipe.php"><td>' +
              credentials + '</td></tr><tr><td><input name=itemid><input name=maxbid>' +
              '<input type=submit value=Add></td></tr></form></table>';
+      if (scenario === "changed") html = html.replace("value=Add", "value=Add formaction=/new");
     } else if (path === "/autosnipe.php" && posted) {
       const data = req.postData();
       if (data.includes("itemid=123456789012&maxbid=34.98") &&
@@ -44,16 +47,24 @@ SITE = r"""
 
 @pytest.mark.usefixtures("require_chromium")
 @pytest.mark.parametrize(
-    "price,expected", [("34.98", "scheduled"), ("19.99", "uncertain"), ("missing", "stopped")]
+    "scenario,price,expected",
+    [
+        ("login", "34.98", "scheduled"),
+        ("signed-in", "34.98", "scheduled"),
+        ("signed-in", "19.99", "uncertain"),
+        ("login", "19.99", "uncertain"),
+        ("missing", "", "stopped"),
+        ("changed", "", "stopped"),
+    ],
 )
-def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
+def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expected):
     script = tmp_path / "mock.js"
     source = gixen.SCRIPT.read_text(encoding="utf-8")
     source = source.replace("  let posted = false;", SITE + "  let posted = false;")
     source = source.replace("await route.continue();", "await respond(route);")
     assert SITE in source and "route.continue()" not in source
     source = source.replace("www.gixen.com", "gixen.example").replace("RECEIPT", price)
-    script.write_text(source, encoding="utf-8")
+    script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
     monkeypatch.setattr(gixen, "SCRIPT", script)
     settings = Snipes(username="tester", password="fake")
     approved = []
@@ -61,7 +72,7 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
         gixen.schedule(settings, "123456789012", 3498, lambda: approved.append(1) or True)
         == expected
     )
-    assert approved == ([] if expected == "stopped" else [1])
+    assert approved == ([] if scenario == "missing" else [1])
 
 
 @pytest.mark.parametrize(
@@ -71,6 +82,8 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, price, expected):
         (['"exists"'], "uncertain"),
         (['"unknown"'], "stopped"),
         (["unexpected output"], "stopped"),
+        (['"clear"', '"unsent"'], "stopped"),
+        (['"clear"', '"unknown"'], "uncertain"),
         (['"clear"', None], "uncertain"),
         (['"clear"', '"submitted"', None], "uncertain"),
     ],

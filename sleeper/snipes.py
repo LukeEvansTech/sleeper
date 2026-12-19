@@ -148,12 +148,11 @@ def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict
         return None
     q = quote(s, r, w, comps, defaults)
     if q:
-        # Also protect a print duplicated under a second want.
-        identity = (
-            checklists.key(w)
-            or art.get("print")
-            or art.get("ref")
-            or [w.get("set"), w["who"].casefold()]
+        # Two wants for the same card can use differently named reference photos.
+        identity = checklists.key(w) or (
+            "name",
+            str(w.get("set") or "").strip().casefold(),
+            " ".join(w["who"].casefold().split()),
         )
         q["printing"] = json.dumps([identity, w.get("lang") or "english"])
         basis = [
@@ -176,7 +175,7 @@ def update(db: DB, s: Settings, run_id: int) -> None:
         c.execute("BEGIN IMMEDIATE")
         # A crashed process cannot prove what the browser sent. Alert without replaying.
         c.execute(
-            "UPDATE snipes SET state='uncertain',notified=0 WHERE state IN ('checking','sending') AND updated < ?",
+            "UPDATE snipes SET state='uncertain',notified=0,notifying_until=0 WHERE state IN ('checking','sending') AND updated < ?",
             (now - 300,),
         )
         c.execute(
@@ -194,7 +193,7 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       :revision,:ticket,'review',:now)
                       ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
-                      ticket=:ticket,state='review',updated=:now,
+                      ticket=:ticket,state='review',updated=:now,notifying_until=0,
                       notified=CASE WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
                         AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END
                       WHERE state='expired' OR (state='review' AND revision!=:revision)
@@ -215,15 +214,25 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
     results = []
     for row in db.all(
         """SELECT * FROM snipes WHERE notified=0 AND
-             ((? != '' AND item_id=?) OR (? IS NOT NULL AND
-               (state IN ('scheduled','uncertain','stopped') OR
-                (state='review' AND item_id IN (SELECT item_id FROM listings
-                 WHERE kind='psa' AND active AND last_run=?)))))""",
-        item,
+             ((state IN ('scheduled','uncertain','stopped') AND (item_id=? OR ? IS NOT NULL))
+              OR (state='review' AND item_id IN (SELECT item_id FROM listings
+                  WHERE kind='psa' AND active AND last_run=?)))""",
         item,
         run_id,
         run_id,
     ):
+        # Claim just this ticket and status. Release the database before sending, and let a
+        # later sweep recover after a crash. Only a successful send sets notified.
+        now = int(time.time())
+        until = now + 300
+        with db.tx() as c:
+            claimed = c.execute(
+                """UPDATE snipes SET notifying_until=? WHERE ticket=? AND state=?
+                      AND notified=0 AND notifying_until<=?""",
+                (until, row["ticket"], row["state"], now),
+            ).rowcount
+        if not claimed:
+            continue
         i = row["item_id"]
         ends = dt.datetime.fromisoformat(row["ends"]).astimezone(ZoneInfo(s.common.timezone))
         body = (
@@ -231,24 +240,29 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
             f"${(row['bid']+row['delivery'])/100:.2f} delivered. "
             f"Ends {ends:%a %d %b %H:%M %Z}."
         )
-        status = notify.send(
-            s.common.apprise_urls,
-            f"PSA 10 · {LABELS[row['state']]}",
-            body,
-            s.common.link(f"/snipes/{i}"),
-            "Review snipe",
-            db=db,
-            common=s.common,
-            open=f"deals/{i}/psa",
-            collapse=f"snipe/{i}",
-        )
-        results.append(status)
-        if status == "sent":
+        status = ""
+        try:
+            status = notify.send(
+                s.common.apprise_urls,
+                f"PSA 10 · {LABELS[row['state']]}",
+                body,
+                s.common.link(f"/snipes/{i}"),
+                "Review snipe",
+                db=db,
+                common=s.common,
+                open=f"deals/{i}/psa",
+                collapse=f"snipe/{i}",
+            )
+        finally:
             db.run(
-                "UPDATE snipes SET notified=1 WHERE ticket=? AND state=?",
+                """UPDATE snipes SET notified=?,notifying_until=0
+                      WHERE ticket=? AND state=? AND notifying_until=?""",
+                int(status == "sent"),
                 row["ticket"],
                 row["state"],
+                until,
             )
+        results.append(status)
     return results
 
 
@@ -394,7 +408,7 @@ def submit(db: DB, s: Settings, q: dict) -> None:
         # Includes process failures after approval. Keep the money reserved if we may have sent it.
         state = "uncertain"
     db.run(
-        """UPDATE snipes SET state=?,notified=0,updated=?
+        """UPDATE snipes SET state=?,notified=0,notifying_until=0,updated=?
               WHERE ticket=? AND state IN ('checking','sending')""",
         state,
         int(time.time()),

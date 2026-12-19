@@ -1,6 +1,7 @@
 """An auction can qualify below the normal deal floor. Approval always concerns one exact bid."""
 
 import datetime as dt
+import json
 import re
 from dataclasses import replace
 from types import SimpleNamespace
@@ -227,7 +228,7 @@ def test_only_one_reservation_and_budget(env):
     q = env.q()
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',want_id,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',0,updated FROM snipes"""
+               sales,ends,revision,'other','uncertain',0,updated,0 FROM snipes"""
     )
     assert env.post().status_code == 409
     env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
@@ -441,3 +442,44 @@ def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
     assert "Needs approval" in env.notices[-1][0][1]
     assert env.post(ticket=ticket).status_code == 409 and not env.calls
     assert env.post().status_code == 303 and env.calls == [(ITEM, 3498)]
+
+
+def test_duplicate_wants_with_different_reference_photos(env):
+    row = dict(env.db.one("SELECT * FROM listings"))
+    want = env.db.wants()[0]
+    comps = snipes.value.comps([dict(x) for x in env.db.all("SELECT * FROM sold")], dt.date.today())
+
+    def quoted(w, photo):
+        art = {"verdict": "match", "ref": photo}
+        return snipes.proposal(env.s, row | {"art": json.dumps(art)}, w, comps, env.db.defaults())
+
+    first = quoted(want, "front.jpg")
+    second = quoted(want | {"_id": 2, "family": want["_id"]}, "alternative.jpg")
+    assert first["printing"] == second["printing"] == env.q()["printing"]
+    assert first["revision"] != second["revision"]
+
+
+def test_sweep_during_submission_result_alert(env, monkeypatch):
+    sent = []
+    run = env.db.one("SELECT last_run FROM listings")["last_run"]
+
+    def send(*args, **_kwargs):
+        sent.append(args[1])
+        if len(sent) == 1:
+            assert not env.q()["notified"]
+            assert not snipes.tell(env.db, env.s, run_id=run)
+        return "sent"
+
+    monkeypatch.setattr(snipes.notify, "send", send)
+    assert env.post().status_code == 303
+    assert sent == ["PSA 10 · Scheduled on Gixen"]
+    assert env.q()["notified"] and not env.q()["notifying_until"]
+
+
+def test_interrupted_notification_can_be_recovered(env, monkeypatch):
+    env.db.run("UPDATE snipes SET state='uncertain',notified=0,notifying_until=100")
+    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: 99))
+    assert not snipes.tell(env.db, env.s, item=ITEM)
+    monkeypatch.setattr(snipes, "time", SimpleNamespace(time=lambda: 100))
+    assert snipes.tell(env.db, env.s, item=ITEM) == ["sent"]
+    assert env.q()["notified"] and not env.calls

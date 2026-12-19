@@ -10,7 +10,7 @@ async (page) => {
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const destination = input.step === "inspect" ? login : add;
+    const destination = input.step === "add" ? add : login;
     if (
       request.resourceType() !== "document" ||
       url.origin !== origin ||
@@ -38,6 +38,7 @@ async (page) => {
     await route.continue();
   });
 
+  let clickStarted = false;
   const submit = async (target, button) => {
     const user = page.locator('input[name="username"]').first();
     const password = page.locator('input[name="password"]').first();
@@ -62,25 +63,31 @@ async (page) => {
     }
     await user.fill(input.username);
     await password.fill(input.password);
+    clickStarted = true;
     await button.click();
     await page.waitForLoadState("domcontentloaded");
     return posted && new URL(page.url()).origin === origin;
   };
 
   if (input.step === "add") {
-    await page.goto(add, { waitUntil: "domcontentloaded" });
-    if (page.url() !== add) return "unknown";
-    const item = page.locator('input[name="itemid"]');
-    const bid = page.locator('input[name="maxbid"]');
-    await item.fill(input.item);
-    await bid.fill(input.bid);
-    if (
-      (await item.inputValue()) !== input.item ||
-      (await bid.inputValue()) !== input.bid
-    )
-      return "unknown";
-    const button = page.getByRole("button", { name: "Add", exact: true });
-    return (await submit(add, button)) ? "submitted" : "unknown";
+    try {
+      await page.goto(add, { waitUntil: "domcontentloaded" });
+      if (page.url() !== add) throw new Error("Unexpected form location");
+      const item = page.locator('input[name="itemid"]');
+      const bid = page.locator('input[name="maxbid"]');
+      await item.fill(input.item);
+      await bid.fill(input.bid);
+      if (
+        (await item.inputValue()) !== input.item ||
+        (await bid.inputValue()) !== input.bid
+      )
+        throw new Error("Bid fields changed");
+      const button = page.getByRole("button", { name: "Add", exact: true });
+      return (await submit(add, button)) ? "submitted" : "unknown";
+    } catch {
+      // Once the click starts, a timeout can race the POST. Never infer it failed.
+      return clickStarted || posted ? "unknown" : "unsent";
+    }
   }
 
   await page.goto(origin + "/main/index.php", {
@@ -90,7 +97,12 @@ async (page) => {
   const button = page
     .locator('form[action="' + login + '"] input[type="submit"]')
     .first();
-  if (!(await submit(login, button))) return "unknown";
+  if (await button.count()) {
+    if (!(await submit(login, button))) return "unknown";
+  } else if (input.step !== "verify") {
+    // Only the read-back in this same session may already be signed in.
+    return "unknown";
+  }
   return page.evaluate(
     ({ item, bid }) => {
       // Read the Bid column, never Current bid, a title or a confirmation banner.

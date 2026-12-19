@@ -92,7 +92,10 @@ def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> st
             if before != "clear" or not ready():
                 return "stopped"
             result = "uncertain"
-            if action("add") == "submitted" and action("inspect") == "scheduled":
+            added = action("add")
+            if added == "unsent":
+                return "stopped"
+            if added == "submitted" and action("verify") == "scheduled":
                 result = "scheduled"
         except (OSError, subprocess.SubprocessError, ValueError):
             pass  # A timeout or unexpected output after Add must not free a reservation.

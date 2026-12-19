@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit import net
+from PIL import Image
 from sleeper import cardtrader as ct
 from sleeper import catalogue, config, fresh, market, outcomes, report_sources, sweep, wantform
 from sleeper.db import DB
@@ -595,3 +596,70 @@ def test_cardtrader_can_alert_when_ebay_does_not_answer(env, monkeypatch):
         db.one("SELECT count FROM run_sources WHERE run_id=? AND name='CardTrader'", run)["count"]
         == 1
     )
+
+
+def test_cardtrader_tiles_use_the_selected_art_but_never_as_a_seller_photo(env):
+    db, s, w, _, _ = env
+    db.save_want(w | {"raw_max": 10, "refs": ["other.jpg", "chosen.jpg"], "skip": ["other.jpg"]}, 1)
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    ct.daily(db, s)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
+    path = "/api/v1/deals?show=new"
+    assert client.get(path).json()["deals"][0]["image"] == ""
+    for name in ("other.jpg", "chosen.jpg"):
+        Image.new("RGB", (500, 700), "blue").save(s.refs_dir / name)
+    thumb = "/small/chosen.jpg"
+    for show in ("new", "deals", "all"):
+        (row,) = client.get(f"/api/v1/deals?show={show}").json()["deals"]
+        assert row["image"] == thumb
+    assert client.get(thumb).headers["content-type"] == "image/jpeg"
+    assert client.get("/api/search").json()["deals"][0]["img"] == thumb
+    for view in ("table", "cards"):
+        assert f'src="{thumb}"' in client.get(f"/?show=all&view={view}").text
+    detail = client.get("/api/v1/deals/ct327-1/raw").json()
+    assert detail["image"] == thumb and detail["photo"] == "" and not detail["gallery"]
+    assert detail["seller_info"] == {
+        "region": "UK",
+        "store": "seller <1>",
+        "condition": "Near Mint",
+        "finish": "Foil",
+    }
+    assert not any("before delivery" in reason for reason in detail["reasons"])
+    assert any("ceiling" in reason for reason in detail["reasons"])
+    assert "/refs/chosen.jpg" in detail["refs"]
+    assert db.one("SELECT img FROM listings WHERE item_id='ct327-1'")["img"] == ""
+
+
+def test_cardtrader_skips_uncertain_art_and_keeps_marketplace_photos(env):
+    from sleeper import pictures
+
+    _, s, w, _, _ = env
+    for name in ("one.jpg", "two.jpg"):
+        Image.new("RGB", (50, 70), "green").save(s.refs_dir / name)
+    for skip in ([], ["one.jpg", "two.jpg"]):
+        spec = w | {"refs": ["one.jpg", "two.jpg"], "skip": skip}
+        row = {"want": spec, "want_id": 1, "item_id": "ct327-1", "img": ""}
+        assert pictures.url(pictures.with_card_art([row], s.refs_dir)[0]) == ""
+    row = {"want": w | {"refs": ["one.jpg"]}, "want_id": 1, "item_id": "ct327-1", "img": ""}
+    seller = "https://example.com/seller.jpg"
+    rows = pictures.with_card_art(
+        [row, row | {"item_id": "123"}, row | {"img": seller}], s.refs_dir
+    )
+    assert [pictures.url(r) for r in rows] == ["/small/one.jpg", "", seller]
+
+
+def test_store_and_region_survive_title_separators_and_refresh(env):
+    db, s, w, _, responses = env
+    db.save_want(w | {"raw_max": 10}, 1)
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    for region, store in (("US", "North · West"), ("UK", "Another store")):
+        responses["marketplace/products"]["327"] = [
+            OFFER | {"user": OFFER["user"] | {"username": store, "country_code": region}}
+        ]
+        db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
+        ct.daily(db, s)
+        sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
+        (row,) = client.get("/api/v1/deals").json()["deals"]
+        assert row["seller_info"]["region"] == region and row["seller_info"]["store"] == store
+    db.run("UPDATE listings SET seller_info=NULL")
+    assert client.get("/api/v1/deals/ct327-1/raw").json()["seller_info"] is None

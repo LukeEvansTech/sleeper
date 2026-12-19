@@ -24,11 +24,18 @@ SITE = r"""
     if (index && !signedIn) {
       html = '<form method=post action="https://www.gixen.com/main/home_1.php">' +
              credentials + '<input type=submit value="Log in Now"></form>';
+      if (scenario === "relative") html = html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
+      if (scenario === "wrong-site") html = '<base href="https://other.example/">' +
+          html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
     } else if ((index && signedIn) || (path === "/main/home_1.php" && posted)) {
       const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
       if (scenario === "missing") html = "<p>My Snipes</p>";
+      if (scenario === "paged") html += '<a href="?page=2">2</a>';
+      if (scenario === "next") html += '<a href="/more" rel="next">More</a>';
+      if (scenario === "split") html += '<p>Page 1 of 3</p>';
+      if (scenario === "filtered") html += '<select name="group"><option value="2">Group 2</option></select>';
     } else if (path === "/autosnipe.php" && !posted) {
       html = '<table><tr><form method=post action="https://www.gixen.com/autosnipe.php"><td>' +
              credentials + '</td></tr><tr><td><input name=itemid><input name=maxbid>' +
@@ -52,6 +59,12 @@ SITE = r"""
     "scenario,price,expected",
     [
         ("login", "34.98", "scheduled"),
+        ("relative", "34.98", "scheduled"),
+        ("wrong-site", "", "stopped"),
+        ("paged", "", "stopped"),
+        ("next", "", "stopped"),
+        ("split", "", "stopped"),
+        ("filtered", "", "stopped"),
         ("grouped", "US $1,034.98", "scheduled"),
         ("grouped", "US $10,34.98", "uncertain"),
         ("signed-in", "34.98", "scheduled"),
@@ -80,7 +93,11 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expec
         gixen.schedule(settings, "123456789012", bid, lambda: approved.append(1) or True)
         == expected
     )
-    assert approved == ([] if scenario in ("missing", "existing") else [1])
+    assert approved == (
+        []
+        if scenario in {"missing", "existing", "wrong-site", "paged", "next", "split", "filtered"}
+        else [1]
+    )
 
 
 def test_setup_failure_stops_before_submission(monkeypatch):

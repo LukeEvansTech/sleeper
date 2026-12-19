@@ -699,7 +699,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     grading_web.add_routes(app, db, s.refs_dir, page)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
-    if tracking:
+    # A delivered stop notice still links to its read-only result after a restart.
+    if tracking or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1"):
         snipes_web.add_routes(app, db, s, page)
     wantform.add_routes(app, db, page)
 

@@ -132,7 +132,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 Snipes are off by default. When enabled, open **Snipes** or follow a notification.
 On iPhone the notification opens the deal. Tap **Add to Gixen** to review the low bid.
 Check the auction and certificate, enter the separate approval key, then choose **Approve bid**
-or **Skip auction**. Opening a link or running a sweep never submits a bid.
+or **Skip auction**. Opening a link or running a sweep never submits a bid. Before approving,
+check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
+or recognizes pagination or filters that could hide an existing bid.
 
 A proposal needs an active, unowned want with a ceiling, a matching photo, a confident PSA 10
 label read, known delivery, a USD auction and at least three comparable sales in 90 days. An

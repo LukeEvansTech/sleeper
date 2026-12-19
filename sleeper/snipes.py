@@ -101,9 +101,12 @@ def has_recipient(db: DB, s: Settings) -> bool:
 
 
 def tracking(db: DB, s: Settings) -> bool:
-    """Disabling new bids must leave existing commitments and stop notices visible."""
+    """Keep checking reservations and undelivered results after new bids are disabled."""
     return s.sniping or bool(
-        db.one("SELECT 1 FROM snipes WHERE state IN (?,?,?,?,'stopped') LIMIT 1", *RESERVED)
+        db.one(
+            "SELECT 1 FROM snipes WHERE state IN (?,?,?,?) OR (state='stopped' AND notified=0) LIMIT 1",
+            *RESERVED,
+        )
     )
 
 

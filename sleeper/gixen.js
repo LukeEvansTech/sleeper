@@ -94,11 +94,13 @@ async (page) => {
     waitUntil: "domcontentloaded",
   });
   if (new URL(page.url()).origin !== origin) return "unknown";
-  const button = page
-    .locator('form[action="' + login + '"] input[type="submit"]')
-    .first();
-  if (await button.count()) {
-    if (!(await submit(login, button))) return "unknown";
+  const buttons = page.locator('input[type="submit"]');
+  const loginIndex = await buttons.evaluateAll(
+    (els, url) => els.findIndex((el) => el.form?.action === url),
+    login,
+  );
+  if (loginIndex >= 0) {
+    if (!(await submit(login, buttons.nth(loginIndex)))) return "unknown";
   } else if (input.step !== "verify") {
     // Only the read-back in this same session may already be signed in.
     return "unknown";
@@ -134,8 +136,46 @@ async (page) => {
             : "exists";
         }
       }
-      if (document.body.innerText.split(/\D+/).includes(item)) return "exists";
-      return recognized ? "clear" : "unknown";
+      const text = document.body.innerText;
+      if (text.split(/\D+/).includes(item)) return "exists";
+      if (!recognized) return "unknown";
+
+      // An absent item on one page or in one group says nothing about other bids.
+      // Do not follow account links or submit filters to try to find out.
+      if (
+        document.querySelector(
+          '[rel~="next" i], [rel~="prev" i], .pagination, .pager, [aria-label*="pagination" i]',
+        ) ||
+        /\bpage\s*\d+\s*(?:of|\/)\s*(?:[2-9]|\d{2,})\b/i.test(text)
+      )
+        return "unknown";
+      for (const el of document.querySelectorAll(
+        "a[href], button, input, select",
+      )) {
+        const label =
+          el.getAttribute("aria-label") ||
+          el.title ||
+          el.innerText ||
+          el.value ||
+          "";
+        if (
+          /^(?:next|prev(?:ious)?)(?: page)?\b|^(?:»|«|›|‹|>>|<<)$/i.test(
+            label.trim(),
+          )
+        )
+          return "unknown";
+        if (
+          el.tagName === "A" &&
+          /[?&](?:page|p|offset|start|group|filter)=/i.test(el.search)
+        )
+          return "unknown";
+        if (
+          /^(?:page|offset|group|groupid|filter)$/i.test(el.name) &&
+          !el.form?.querySelector('[name="itemid"]')
+        )
+          return "unknown";
+      }
+      return "clear";
     },
     { item: input.item, bid: input.bid },
   );

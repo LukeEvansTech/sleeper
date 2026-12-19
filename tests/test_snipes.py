@@ -180,6 +180,17 @@ def test_disabled_sniping_keeps_reservations_and_sends_results(env, before, afte
     assert env.q()["state"] == after and not env.calls
 
 
+def test_disabled_sniping_finishes_tracking_once_a_stop_is_reported(env):
+    off = replace(env.s, snipes=config.Snipes(enabled=False))
+    env.db.run("UPDATE snipes SET state='stopped', notified=0")
+    assert snipes.tracking(env.db, off)
+    sweep.run(env.db, off, browser=lambda: FakeBrowser([]))
+    assert env.q()["notified"] and not snipes.tracking(env.db, off)
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    assert snipes.LABELS["stopped"] in client.get(PATH).text
+    assert "Approval key" not in client.get(PATH).text and not env.calls
+
+
 def test_snipe_pages_put_uncertain_bids_first(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
@@ -438,6 +449,18 @@ def test_same_photo_at_different_sizes(env):
     env.item["image"]["imageUrl"] = "https://i.ebayimg.com/images/g/abc/1000x1000.jpg"
     assert env.post(ticket=ticket).status_code == 303
     assert env.calls == [(ITEM, 3498)]
+
+
+def test_unverified_browser_image_cannot_reuse_a_cached_slab_check(env):
+    browser = ebay_api.row(env.item)
+    browser.pop("gallery")
+    browser.pop("cur")
+    browser["img"] = "https://i.ebayimg.com/thumbs/images/g/abc/s-l140.webp"
+    run = sweep.run(env.db, env.s, browser=lambda: FakeBrowser([browser]))
+    assert env.db.one("SELECT status FROM runs WHERE id=?", run)["status"] == "success"
+    env.run()  # Browse returns the original URL again.
+    assert env.db.one("SELECT changed_photo FROM listings WHERE item_id=?", ITEM)["changed_photo"]
+    assert env.q()["state"] == "expired" and env.post().status_code == 409 and not env.calls
 
 
 def test_scheduled_reservation_covers_the_whole_auction(env, monkeypatch):

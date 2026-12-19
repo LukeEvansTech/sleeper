@@ -334,7 +334,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             # Gixen bids in the listing's own currency, so a dollar figure goes only on USD listings.
             r["gixen_bid"] = r["bid_to"] if r.get("cur") == "USD" else None
             out.append(r)
-        return out
+        return pictures.with_card_art(out, s.refs_dir)
 
     def seen_before(seen: str | None, end: str | None) -> bool:
         """Was a sighting (sweep's naive local time) before the close (eBay's time, with offset)?"""

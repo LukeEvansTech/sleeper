@@ -273,9 +273,7 @@ def assess(
     ship_txt = (
         "free delivery" if ship == 0 else f"${ship:,.2f} delivery" if ship else "delivery not shown"
     )
-    if shop:
-        reasons.append(f"{shop} asking price ${usd:,.2f} before delivery and fees")
-    else:
+    if not shop:
         reasons.append(f"${usd:,.2f} + {ship_txt} = ${total:,.2f} landed at the Oregon address")
 
     if cap is not None:

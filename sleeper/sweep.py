@@ -191,16 +191,17 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,
-                       low_usd, active, ends, cur, gallery)
+                       low_usd, active, ends, cur, gallery, seller_info)
                    VALUES (:item_id, :kind, :want_id, :title, :usd, :ship, :star, :auction, :bids,
                        :time_left, :obo, :img, :cap, :deal, :now, :now, :run, :run, :usd,
                        NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = :item_id
-                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery)
+                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery, :seller_info)
                    ON CONFLICT(item_id, kind) DO UPDATE SET
                        want_id = excluded.want_id, title = excluded.title, usd = excluded.usd,
                        ship = excluded.ship, star = excluded.star, auction = excluded.auction,
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
                        ends = excluded.ends, cur = excluded.cur, img = excluded.img, cap = excluded.cap,
+                       seller_info = excluded.seller_info,
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
                        -- a browser search reads no gallery: what was kept stays
@@ -216,7 +217,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                                             AND o.status IN ('sold', 'unsold'))
                                 AND NOT (excluded.ends IS NOT NULL
                                          AND excluded.ends < substr(:now, 1, 16))""",
-                {"gallery": "", **f, "now": now, "run": run_id},
+                {"gallery": "", "seller_info": None, **f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
             c.execute(  # each source retires only its own rows

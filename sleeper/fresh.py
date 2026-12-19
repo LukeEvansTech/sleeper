@@ -32,7 +32,7 @@ QUERIES = (
 # A listing that shows a PSA 10 of its want exists: not a blocked one (another grader's, another
 # finish), one whose photo is another print (once its own photos were read), or one whose label read found a bare card.
 REAL = (
-    "l.kind = 'psa' AND l.star NOT LIKE 'g%' "
+    "l.kind = 'psa' AND l.star NOT LIKE 'g%' AND l.item_id NOT LIKE 'ct%' "
     "AND l.item_id NOT IN (SELECT item_id FROM blocked) "
     "AND (coalesce(json_extract(l.art, '$.verdict'), '') NOT IN ('differs', 'unwanted') "
     "OR l.active AND coalesce(json_extract(l.art, '$.retry'), 0)) "

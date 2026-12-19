@@ -25,6 +25,7 @@ from fieldkit import scheduler
 from . import (
     api,
     cards,
+    cardtrader,
     catalogue_web,
     checklists,
     export,
@@ -88,10 +89,7 @@ def buy_links(w: dict) -> list[tuple[str, str]]:
     return [
         ("eBay: live PSA 10s", match.search_url(psa_q)),
         ("eBay: sold PSA 10s", match.search_url(psa_q, sold=True)),
-        (
-            "TCGplayer (raw)",
-            f"https://www.tcgplayer.com/search/all/product?q={enc(plain)}",
-        ),
+        ("TCGplayer (raw)", f"https://www.tcgplayer.com/search/all/product?q={enc(plain)}"),
         (
             "GameStop (PSA slabs)",
             f"https://www.gamestop.com/search/?q={enc(plain + ' psa 10')}",
@@ -486,6 +484,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return {
             "rows": rows,
             "counts": counts,
+            "cardtrader": cardtrader.view(db, s, cur_want),
             "want": cur_want,
             "show": show,
             "kind": kind,
@@ -547,6 +546,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
+            ct=got["cardtrader"],
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
             cut_note=health.note(s, last),

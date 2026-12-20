@@ -144,3 +144,32 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
     settings = Snipes(username="example", password=key)
     assert gixen.schedule(settings, "123456789012", 3498, lambda: True) == expected
     assert len(runs) == len(steps)
+
+
+@pytest.mark.usefixtures("require_chromium")
+@pytest.mark.parametrize(
+    "scenario,expected",
+    [
+        ("existing", {"123456789012": "scheduled"}),
+        ("empty", {}),
+        ("inputs", {"123456789013": "outbid"}),
+        ("paged", None),
+        ("missing", None),
+    ],
+)
+def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
+    site = SITE.replace(
+        'if (scenario === "missing")',
+        """if (scenario === "inputs") html = '<table><tr><td>Title SCHEDULED</td>' +
+             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr></table>';
+           if (scenario === "missing")""",
+    )
+    script = tmp_path / "poll.js"
+    source = gixen.SCRIPT.read_text(encoding="utf-8")
+    source = source.replace("  let posted = false;", site + "  let posted = false;")
+    source = source.replace("await route.continue();", "await respond(route);")
+    assert site in source and "route.continue()" not in source
+    source = source.replace("www.gixen.com", "gixen.example")
+    script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
+    monkeypatch.setattr(gixen, "SCRIPT", script)
+    assert gixen.poll(Snipes(username="tester", password="fake")) == expected

@@ -27,10 +27,16 @@ def _snipe_limit(name: str, default: int) -> int:
 class Snipes:
     enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
     username: str = field(
-        default_factory=lambda: os.getenv("SLEEPER_GIXEN_USERNAME", ""), repr=False
+        default_factory=lambda: os.getenv(
+            "SLEEPER_GIXEN_USERNAME", os.getenv("SLEEPER_AUCTION_USERNAME", "")
+        ),
+        repr=False,
     )
     password: str = field(
-        default_factory=lambda: os.getenv("SLEEPER_GIXEN_PASSWORD", ""), repr=False
+        default_factory=lambda: os.getenv(
+            "SLEEPER_GIXEN_PASSWORD", os.getenv("SLEEPER_AUCTION_PASSWORD", "")
+        ),
+        repr=False,
     )
     key: str = field(
         default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False

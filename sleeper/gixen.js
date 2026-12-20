@@ -106,9 +106,30 @@ async (page) => {
     return "unknown";
   }
   return page.evaluate(
-    ({ item, bid }) => {
+    ({ item, bid, step }) => {
       // Read the Bid column, never Current bid, a title or a confirmation banner.
       const clean = (cell) => cell?.innerText.trim().replace(/\s+/g, " ") || "";
+      const polling = step === "poll";
+      const entries = {};
+      const statusOf = (value) => {
+        const status = value?.toLowerCase();
+        return ["scheduled", "won", "lost", "outbid"].includes(status)
+          ? status
+          : "check";
+      };
+      // Some layouts put the item number in the row's edit controls.
+      for (const field of document.querySelectorAll(
+        'input[name^="editmaxbid_"]',
+      )) {
+        const id = field.name.slice("editmaxbid_".length);
+        if (!/^[0-9]{9,15}$/.test(id)) return "unknown";
+        if (!polling && id === item && step === "inspect") return "exists";
+        const row = field.closest("tr");
+        const statuses = Array.from(row?.cells || [], (cell) =>
+          statusOf(clean(cell)),
+        ).filter((status) => status !== "check");
+        entries[id] = statuses.length === 1 ? statuses[0] : "check";
+      }
       let recognized = false;
       for (const table of document.querySelectorAll("table")) {
         let columns;
@@ -121,6 +142,15 @@ async (page) => {
           if (id >= 0 && amount >= 0 && state >= 0) {
             columns = { id, amount, state };
             recognized = true;
+            continue;
+          }
+          if (columns && polling) {
+            const ids = cells[columns.id]?.match(/\b[0-9]{9,15}\b/g);
+            if (ids?.length === 1 && cells[columns.state]) {
+              entries[ids[0]] = statusOf(cells[columns.state]);
+            } else if (cells.length >= 3 && cells.some(Boolean)) {
+              return "unknown";
+            }
             continue;
           }
           if (!columns || !cells[columns.id]?.split(/\D+/).includes(item))
@@ -137,7 +167,8 @@ async (page) => {
         }
       }
       const text = document.body.innerText;
-      if (text.split(/\D+/).includes(item)) return "exists";
+      if (!polling && text.split(/\D+/).includes(item)) return "exists";
+      if (polling && Object.keys(entries).length) recognized = true;
       if (!recognized) return "unknown";
 
       // An absent item on one page or in one group says nothing about other bids.
@@ -175,8 +206,8 @@ async (page) => {
         )
           return "unknown";
       }
-      return "clear";
+      return polling ? entries : "clear";
     },
-    { item: input.item, bid: input.bid },
+    { item: input.item, bid: input.bid, step: input.step },
   );
 };

@@ -47,6 +47,7 @@ from . import (
     tcgplayer,
     value,
     wantform,
+    watchlist,
 )
 from .config import Settings
 from .db import DB
@@ -260,6 +261,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start("catch-up")
         fresh.watch(db, s, start)
+        watchlist.start(db, s)
         if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,

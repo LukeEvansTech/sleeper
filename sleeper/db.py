@@ -104,6 +104,12 @@ CREATE TABLE IF NOT EXISTS listings (
     ends TEXT,
     PRIMARY KEY (item_id, kind)
 );
+CREATE TABLE IF NOT EXISTS favourites (
+    item_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (item_id, kind),
+    FOREIGN KEY (item_id, kind) REFERENCES listings(item_id, kind) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS listings_want ON listings (want_id);
 -- CardTrader and TCGplayer belong on individual cards only. Keep the same boundary
 -- for every feed, including alerts and the summary of listings that have since ended.

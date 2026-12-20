@@ -136,8 +136,17 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 
 ## Approving low bids on PSA 10 auctions
 
-Snipes are off by default. When enabled, open **Snipes** or follow a notification.
-On iPhone the notification opens the deal. Tap **Add to Gixen** to review the low bid.
+On iPhone, tap the heart on a listing to save it to **Watchlist**. The phone groups
+favourites into auctions, buy-it-now listings and listings no longer live. Removing a
+favourite leaves any bid and its reservation alone. Ended is under **More**.
+
+With Gixen credentials configured, Sleeper reads My Snipes every ten minutes, even with
+approvals off. A failed read keeps the last result, shows a warning and waits an hour.
+The phone shows the last check and marks listings with their snipe status. Manually added
+snipes count only in Gixen. Reading My Snipes never changes a reservation or places a bid.
+
+Approvals are off by default. When enabled, open **Snipes** on the site or tap **Review bid**
+under **Watchlist → Needs approval**. A notification still opens the deal with the same button.
 Check the auction and certificate, enter the separate approval key, then choose **Approve bid**
 or **Skip auction**. Opening a link or running a sweep never submits a bid. Before approving,
 check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
@@ -158,7 +167,8 @@ an Apprise destination or a registered phone with Apple push configured. Set the
 in the service environment and restart Sleeper.
 
 - Set `SLEEPER_GIXEN_USERNAME` and `SLEEPER_GIXEN_PASSWORD` from your secret store. Use
-  Gixen credentials for an account already linked to eBay. Sleeper blocks a form submission
+  Gixen credentials for an account already linked to eBay. The deployment can also use
+  `SLEEPER_AUCTION_USERNAME` and `SLEEPER_AUCTION_PASSWORD` for these two fields. Sleeper blocks a form submission
   if the encoded credentials differ from what you configured. This can affect non-ASCII
   characters on older pages.
 - Generate a separate random `SLEEPER_SNIPE_APPROVAL_KEY` of at least 24 characters.

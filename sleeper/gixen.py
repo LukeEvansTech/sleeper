@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import tempfile
 import urllib.parse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -49,62 +52,85 @@ def _cli(root: Path, session: str, *args: str) -> str:
     return result.stdout.strip()
 
 
+@contextmanager
+def _session(opts: Snipes, item: str = "", bid: int = 0) -> Iterator[Callable[[str], object]]:
+    """Keep the credentials, profile and browser output inside one temporary directory."""
+    session = secrets.token_hex(6)
+    # The credential file is removed explicitly before the daemon closes.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        root = Path(folder)
+        config = {
+            "browser": {
+                # An empty channel makes the CLI treat bundled Chromium as a system browser on Linux.
+                "browserName": "chromium",
+                "contextOptions": {"javaScriptEnabled": False, "serviceWorkers": "block"},
+            }
+        }
+        (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        script = SCRIPT.read_text(encoding="utf-8").strip().removesuffix(";")
+
+        def action(step: str) -> object:
+            # --filename keeps secrets out of argv. All CLI output and artifacts are private
+            # to the temporary directory. Only exact result codes ever leave this function.
+            data = {
+                "step": step,
+                "item": item,
+                "bid": f"{bid/100:.2f}",
+                "username": opts.username,
+                "password": opts.password,
+            }
+            path = root / "action.js"
+            path.write_text(
+                script.replace("/* input */ null", json.dumps(data), 1), encoding="utf-8"
+            )
+            try:
+                return json.loads(_cli(root, session, "run-code", "--filename=action.js"))
+            finally:
+                path.unlink(missing_ok=True)
+
+        try:
+            _cli(root, session, "open", "--config=config.json", "--idle-timeout=60000")
+            yield action
+        finally:
+            try:
+                _cli(root, session, "close")
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass  # The isolated session also has an idle timeout.
+
+
+def poll(opts: Snipes) -> dict[str, str] | None:
+    """Read only item numbers and known statuses. An unreadable account is never empty."""
+    try:
+        with _session(opts) as action:
+            rows = action("poll")
+            if isinstance(rows, dict) and all(
+                re.fullmatch(r"[0-9]{9,15}", item)
+                and status in ("scheduled", "won", "lost", "outbid", "check")
+                for item, status in rows.items()
+            ):
+                return rows
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return None
+
+
 def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> str:
     """Check My Snipes first, then make at most one submission and read it back."""
     result = "stopped"
     try:
-        session = secrets.token_hex(6)
-        # The credential file is removed explicitly before the daemon closes.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            root = Path(folder)
-            config = {
-                "browser": {
-                    # An empty channel makes the CLI treat bundled Chromium as a system browser on Linux.
-                    "browserName": "chromium",
-                    "contextOptions": {"javaScriptEnabled": False, "serviceWorkers": "block"},
-                }
-            }
-            (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
-            script = SCRIPT.read_text(encoding="utf-8").strip().removesuffix(";")
-
-            def action(step: str) -> str:
-                # --filename keeps secrets out of argv. All CLI output and artifacts are private
-                # to the temporary directory. Only exact result codes ever leave this function.
-                data = {
-                    "step": step,
-                    "item": item,
-                    "bid": f"{bid/100:.2f}",
-                    "username": opts.username,
-                    "password": opts.password,
-                }
-                path = root / "action.js"
-                path.write_text(
-                    script.replace("/* input */ null", json.dumps(data), 1), encoding="utf-8"
-                )
-                try:
-                    return json.loads(_cli(root, session, "run-code", "--filename=action.js"))
-                finally:
-                    path.unlink(missing_ok=True)
-
-            try:
-                _cli(root, session, "open", "--config=config.json", "--idle-timeout=60000")
-                before = action("inspect")
-                if before in ("exists", "scheduled"):
-                    result = "uncertain"  # never edit or take credit for a manual bid
-                    return result
-                if before != "clear" or not ready():
-                    return "stopped"
-                result = "uncertain"
-                added = action("add")
-                if added == "unsent":
-                    return "stopped"
-                if added == "submitted" and action("verify") == "scheduled":
-                    result = "scheduled"
-            finally:
-                try:
-                    _cli(root, session, "close")
-                except (OSError, subprocess.SubprocessError, ValueError):
-                    pass  # The isolated session also has an idle timeout.
+        with _session(opts, item, bid) as action:
+            before = action("inspect")
+            if before in ("exists", "scheduled"):
+                result = "uncertain"  # never edit or take credit for a manual bid
+                return result
+            if before != "clear" or not ready():
+                return "stopped"
+            result = "uncertain"
+            added = action("add")
+            if added == "unsent":
+                return "stopped"
+            if added == "submitted" and action("verify") == "scheduled":
+                result = "scheduled"
     except (OSError, subprocess.SubprocessError, ValueError):
         # Setup failures are safe stops. Once Add may have run, keep the reservation.
         pass

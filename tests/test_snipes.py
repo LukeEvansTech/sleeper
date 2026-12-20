@@ -32,7 +32,9 @@ def env(tmp_path, monkeypatch):
         config.load(),
         ebay_client_id="test",
         ebay_client_secret="test",
-        snipes=config.Snipes(enabled=True, username="test", password="fictional", key=KEY),
+        snipes=config.Snipes(
+            enabled=True, polling=True, username="test", password="fictional", key=KEY
+        ),
     )
     assert s.sniping
     db = DB(s.common.db_path)
@@ -802,6 +804,16 @@ def test_poll_only_credentials(monkeypatch):
 
     monkeypatch.setenv("SLEEPER_AUCTION_USERNAME", "tester")
     monkeypatch.setenv("SLEEPER_AUCTION_PASSWORD", "fixture-password")
+    assert not watchlist.connected(config.load())
+    monkeypatch.setenv("SLEEPER_AUCTION_POLL", "1")
     settings = config.load()
     assert watchlist.connected(settings) and not settings.sniping
     assert "fixture-password" not in repr(settings)
+    monkeypatch.setenv("SLEEPER_GIXEN_USERNAME", "other")
+    assert not watchlist.connected(config.load())
+
+
+def test_bad_end_does_not_break_watchlist_or_offer_a_bid(env):
+    env.db.run("UPDATE snipes SET ends='not a date'")
+    assert not env.client.get("/api/v1/watchlist").json()["snipes"]
+    assert env.client.get("/api/v1/deals?show=all").status_code == 200

@@ -28,7 +28,7 @@ LABELS = {
 
 
 def connected(s: Settings) -> bool:
-    return bool(s.snipes.username and s.snipes.password)
+    return bool(s.snipes.polling and s.snipes.username and s.snipes.password)
 
 
 def snapshot(db: DB, s: Settings) -> dict:
@@ -49,7 +49,8 @@ def poll(db: DB, s: Settings) -> None:
         return
     rows = gixen.poll(s.snipes)
     if rows is None:
-        last.update(failed=True, retry=now + 3600)
+        delay = min(last.get("delay", 1800) * 2, 86400)
+        last.update(failed=True, retry=now + delay, delay=delay)
     else:
         last = {"items": rows, "checked": now, "retry": now + 600}
     db.put("my_snipes", last | {"account": fingerprint(s.snipes.username)})
@@ -63,6 +64,13 @@ def start(db: DB, s: Settings) -> None:
 
 def _stamp(seconds: int) -> str | None:
     return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat() if seconds else None
+
+
+def _end(iso: str | None) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(iso).astimezone() if iso else None
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 class Index:
@@ -88,10 +96,12 @@ class Index:
             for row in rows:
                 q = dict(row)
                 item, state = q["item_id"], q["state"]
+                end = _end(snipes.auction_end(q))
                 if state == "review" and (
                     item in remote
                     or not q["active"]
-                    or dt.datetime.fromisoformat(q["ends"]) <= dt.datetime.now() + snipes.BUFFER
+                    or not end
+                    or end <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     continue
                 if state == "scheduled" and checked > q["updated"]:
@@ -102,7 +112,7 @@ class Index:
                     "state": state,
                     "bid": q["bid"] / 100,
                     "delivered": (q["bid"] + q["delivery"]) / 100,
-                    "ends": snipes.auction_end(q),
+                    "ends": end.isoformat() if end else None,
                     "url": s.common.link(f"/snipes/{item}") if s.snipe_origin else MY_SNIPES,
                 }
         for item, state in remote.items():
@@ -130,13 +140,12 @@ class Index:
                     bid["kind"] = row["kind"]
                     bid["image"] = pictures.url(row)
                     bid.setdefault("title", row["title"])
-                    bid.setdefault("ends", row["ends"])
+                    if "ends" not in bid and (end := _end(row["ends"])):
+                        bid["ends"] = end.isoformat()
             if (row["item_id"], row["kind"]) in self.saved:
                 favourites.append(row)
         for bid in self.bids.values():
             bid.setdefault("title", f"eBay item {bid['item_id']}")
-            if bid.get("ends"):
-                bid["ends"] = dt.datetime.fromisoformat(bid["ends"]).astimezone().isoformat()
         return {
             "connected": connected(s),
             "approvals": s.sniping,

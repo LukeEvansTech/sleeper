@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,6 +18,8 @@ from typing import Callable
 
 from .config import Snipes
 
+# A poll cannot sign in between checking an auction and verifying its submission.
+_ACCOUNT = threading.Lock()
 SCRIPT = Path(__file__).with_name("gixen.js")
 
 
@@ -101,7 +104,7 @@ def _session(opts: Snipes, item: str = "", bid: int = 0) -> Iterator[Callable[[s
 def poll(opts: Snipes) -> dict[str, str] | None:
     """Read only item numbers and known statuses. An unreadable account is never empty."""
     try:
-        with _session(opts) as action:
+        with _ACCOUNT, _session(opts) as action:
             rows = action("poll")
             if isinstance(rows, dict) and all(
                 re.fullmatch(r"[0-9]{9,15}", item)
@@ -118,7 +121,7 @@ def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> st
     """Check My Snipes first, then make at most one submission and read it back."""
     result = "stopped"
     try:
-        with _session(opts, item, bid) as action:
+        with _ACCOUNT, _session(opts, item, bid) as action:
             before = action("inspect")
             if before in ("exists", "scheduled"):
                 result = "uncertain"  # never edit or take credit for a manual bid

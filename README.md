@@ -140,8 +140,9 @@ On iPhone, tap the heart on a listing to save it to **Watchlist**. The phone gro
 favourites into auctions, buy-it-now listings and listings no longer live. Removing a
 favourite leaves any bid and its reservation alone. Ended is under **More**.
 
-With Gixen credentials configured, Sleeper reads My Snipes every ten minutes, even with
-approvals off. A failed read keeps the last result, shows a warning and waits an hour.
+Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes every ten minutes,
+even with approvals off. A failed read keeps the last result, shows a warning and waits
+an hour. Each further failure doubles the wait up to one day.
 The phone shows the last check and marks listings with their snipe status. Manually added
 snipes count only in Gixen. Reading My Snipes never changes a reservation or places a bid.
 

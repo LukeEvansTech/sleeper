@@ -111,10 +111,14 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   the eBay developer console), searches and listing photos go through the Browse API; without
   them, through headless Chromium. The Browse API query has no `-word` exclusion, so excluded words are
   matched against titles instead, and it has no sold search.
-- **TCGplayer**: a want whose extra JSON carries `"tcgplayer": <product id>` also has that
-  product's listings read each sweep (English, shipping to the US, the cheapest 50). They count as
-  raw copies against the flat raw ceiling of the want (`raw_max`), with no photo to check, and the deal
-  page opens the product on TCGplayer.
+- **TCGplayer and CardTrader** offers appear only on individual cards. Sleeper keeps offers
+  marked Mint or Near Mint and leaves both sources out of the homepage, search results, deal
+  notifications and summary emails. Seller condition and slab grade are separate. Sleeper
+  does not import seller photos from either source.
+  - Add `"tcgplayer": <product id>` to the extra JSON for a want. Each sweep checks the cheapest
+    50 matching English copies shipping to the US. They count as raw copies against the
+    flat raw ceiling (`raw_max`). On TCGplayer, use **All Filters → Listings With Photos**
+    to check photos of specific copies. Near Mint is its highest standard condition.
 - **Sold comps**: eBay sends signed-out sold searches to a sign-in page, so sales are read
   from PriceCharting: one read every three minutes, each card about once a day, its latest 30 eBay
   sales as a PSA 10 and, for a want that looks for raw copies, its latest 30 ungraded, with the
@@ -222,13 +226,10 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
   [marketplace API](https://www.cardtrader.com/en-EU/docs/api/full/reference) in read-only mode.
   It groups offers by raw or seller-reported grade, with condition, seller country, quantity
   and CardTrader Zero eligibility. CardTrader can cache prices for a day.
-  - The worldwide list stays visible. Regular sweeps check **US and UK sellers** for deals
-    and alerts using the asking price **before delivery and fees**. Seller country alone
-    does not guarantee shipping to either country. Check the total and the grade on CardTrader.
-    The normal ceilings, recent sales, PSA 10 under $50 rule and price-drop alerts apply.
-    Sleeper uses USD quotes directly and converts GBP with a current ECB rate. Other currencies
-    stay in the worldwide list. The lowest current asking price in a trend can include a
-    CardTrader listing. Offers never count as sales, scarce eBay finds or grading costs.
+  - The card’s listing table also compares US and UK asking prices against its ceilings,
+    before delivery and fees. Sleeper uses USD quotes directly and converts GBP with a
+    current ECB rate. Other currencies stay in the worldwide list. Message the seller on
+    CardTrader to ask about condition or request photos before buying.
   - Sleeper looks for one printing by set, number and name for Magic, Pokémon and Union Arena.
     It checks any saved TCGplayer and Cardmarket IDs. To choose a different printing or supply
     a missing match, open **Edit want** and add `"cardtrader": 327` under **Advanced (JSON)**.
@@ -236,8 +237,9 @@ The calculator leaves purchases, deal alerts and ceilings unchanged.
     seller’s offer. For Pokémon, Sleeper checks the first-edition flag on each offer, even when
     the two editions share a blueprint.
   - The single-card response at `/api/v1/deals?want=ID` includes the cached `cardtrader`
-    snapshot separately from the deals. Listing alerts use snapshots under 26 hours old, allowing time
-    for the next daily refresh. A failed check keeps the previous snapshot visible for a week. An empty list from CardTrader clears the offers.
+    snapshot separately from the deals. Only snapshots under 26 hours old contribute to
+    the listing table. A failed check keeps the previous snapshot visible for a week.
+    An empty list from CardTrader clears the offers.
 - **Compare eBay UK and US** reads one page per country on demand. It compares domestic
   fixed-price offers before delivery and taxes. The comparison reuses results for six hours
   and skips currency conversion when the ECB rate is over five days old. Two comparisons are

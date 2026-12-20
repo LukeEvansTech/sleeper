@@ -55,8 +55,8 @@ holds what the code does not say.
   number and finish. On a 403 or 429, or an hour of failed reads, it stops for a day and says so once; do not work round that one.
 - **TCGplayer is read with a browser's User-Agent** (owner's decision, 2026-12-10): its listings
   feed answers 403 to any other client, and `tcgplayer.py` sends that one header. Like an eBay
-  search, `listings` returns `None` when every try failed and `[]` only for a product with
-  nothing listed.
+  search, `listings` returns `None` when every try failed and `[]` for a successful read with
+  no matching offers.
 - **A want with `"foil": true` in its spec takes a PSA listing only when the slab label says foil.**
   Titles leave the finish out, so the label read decides; a label whose finish could not be read is
   inconclusive and the listing stays. A raw copy has no label, so its title must say foil. The key
@@ -82,12 +82,16 @@ holds what the code does not say.
   for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
   and leaves a kept gallery as it is). Deals only,
   until retention and the volume's size are settled.
+- **CardTrader and TCGplayer offers belong only on individual cards.** Keep only seller
+  conditions Mint and Near Mint, including on cached offers. Use `feed_listings` for the
+  homepage, search, global counts, deal alerts, baseline and summary, even for price drops
+  and inexpensive PSA 10s. Keep source health and historical alert records intact.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
 - **CardTrader listings start with `ct`.** Worldwide English offers stay on the printing. Only
   US and UK sellers with USD or convertible GBP asks from snapshots under 26 hours old enter
-  sweeps. Delivery and fees are unknown, so the PSA 10 under $50 rule uses the asking price
-  here. Keep these out of eBay checks, sales and scarcity counts. Like TCGplayer, record
+  sweeps for comparison before delivery and fees. Keep these out of eBay checks, sales
+  and scarcity counts. Like TCGplayer, record
   CardTrader after `runs.finish` if eBay is down.
 - **TCGplayer is a source of its own in the run ledger. When eBay is down it is recorded after
   `runs.finish`, not before.** That sweep has failed and says so at once; with a second source read

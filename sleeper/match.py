@@ -236,6 +236,14 @@ def searches(w: dict) -> list[tuple[str, str]]:
     return out
 
 
+OFFER_CONDITIONS = ("Mint", "Near Mint")
+
+
+def mint_condition(condition: object) -> bool:
+    """Require an explicit seller condition, independent of any claimed slab grade."""
+    return isinstance(condition, str) and condition.strip().title() in OFFER_CONDITIONS
+
+
 def tcg_product(w: dict) -> int | None:
     """The TCGplayer product whose listings count as raw copies of this want, unless raw is off.
     The feed is read for English copies only, so a want in another language reads nothing."""

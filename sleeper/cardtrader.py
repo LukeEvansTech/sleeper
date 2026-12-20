@@ -1,4 +1,4 @@
-"""Worldwide English CardTrader offers and US and UK deal candidates before delivery and fees."""
+"""Worldwide English CardTrader offers on a printing, before delivery and fees."""
 
 from __future__ import annotations
 
@@ -307,7 +307,8 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
         return {"unmatched": card is not None}
     blueprint = card["id"]
     data = catalogue.recall(db, f"ct:offers:{blueprint}") or {}
-    offers_here = data.get("rows", [])
+    # Apply this on read too, so existing snapshots and failed refreshes obey the filter.
+    offers_here = [r for r in data.get("rows", []) if match.mint_condition(r.get("condition"))]
     unverified = 0
     if w.get("set") == "PKM":
         unverified = sum(
@@ -334,7 +335,7 @@ def view(db: DB, s: Settings, w: dict | None) -> dict | None:
 
 def daily(db: DB, s: Settings) -> None:
     # Only skip snapshots fresh enough to last until the next daily job. A manual
-    # check last night must not leave the card without alerts for most of tomorrow.
+    # check last night must not leave stale prices on the card for most of tomorrow.
     since = time.time() - 3600
     retried = False
     failed = consecutive = 0

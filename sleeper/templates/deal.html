@@ -77,7 +77,8 @@
     </script>
     {% endif %}
     {% endif %}
-    {% if from_ct %}<p>Check the seller’s photos and grade on CardTrader.</p>
+    {% if from_ct %}<p>Ask the seller on CardTrader for front and back photos of this copy.</p>
+    {% elif r.item_id.startswith("tcg") %}<p>On TCGplayer, choose All Filters → Listings With Photos to see copies with seller photos.</p>
     {% elif not ordered %}<p class="muted">No official art on file for this card, so the photo was not checked.</p>{% endif %}
     <p class="muted">Photo check compares the art only: a match means the same image, not that the card is genuine. Check the cert before buying a slab.</p>
   </div>

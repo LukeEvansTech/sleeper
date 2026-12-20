@@ -1,4 +1,4 @@
-"""Read-only CardTrader offers worldwide, with deal alerts for US and UK sellers."""
+"""Read-only CardTrader offers on individual cards, worldwide."""
 
 import json
 import time
@@ -10,7 +10,17 @@ from fastapi.testclient import TestClient
 from fieldkit import net
 from PIL import Image
 from sleeper import cardtrader as ct
-from sleeper import catalogue, config, fresh, market, outcomes, report_sources, sweep, wantform
+from sleeper import (
+    catalogue,
+    config,
+    fresh,
+    market,
+    outcomes,
+    report_sources,
+    summary,
+    sweep,
+    wantform,
+)
 from sleeper.db import DB
 from sleeper.web import create_app
 from test_web import FakeBrowser
@@ -301,7 +311,36 @@ def offer(key, country, cents, **props):
     }
 
 
-def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
+def test_snapshot_uses_condition_even_for_graded_offers_and_old_cache(env):
+    db, s, _, _, responses = env
+    conditions = ["Near Mint", "Mint", "Lightly Played", "Not Mint", None]
+    responses["marketplace/products"]["327"] = [
+        offer(
+            i,
+            "GB",
+            500,
+            graded=True,
+            description="PSA 10",
+            properties_hash=OFFER["properties_hash"] | {"condition": condition},
+        )
+        for i, condition in enumerate(conditions, 1)
+    ]
+    ct.daily(db, s)
+    feed = catalogue.recall(db, "ct:offers:327")
+    feed["rows"].append(feed["rows"][0] | {"condition": "Poor", "seller": "old offer"})
+    catalogue.remember(db, "ct:offers:327", feed)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
+    client = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    data = client.get("/api/v1/deals?want=1&show=all").json()
+    assert [r["id"] for r in data["cardtrader"]["rows"]] == [1, 2]
+    assert {r["item_id"] for r in data["deals"]} == {"ct327-1", "ct327-2"}
+    for path in ("/?want=1", "/reports/1"):
+        page = client.get(path).text
+        assert "store1" in page and "store2" in page
+        assert all(name not in page for name in ("store3", "store4", "store5", "old offer"))
+
+
+def test_country_offers_stay_on_the_card_even_after_price_drops(env, monkeypatch):
     db, s, w, calls, responses = env
     db.save_want(w | {"raw_max": 10}, w["_id"])
     responses["marketplace/products"]["327"] = [
@@ -313,26 +352,18 @@ def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
     ]
     ct.daily(db, s)
     sent = []
-    db.put("baseline_done", True)
-    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "failed")
-
-    def run(**kw):
-        return sweep.run(db, s, browser=lambda: FakeBrowser([]), **kw)
-
-    run(notify_on=False)
-    assert not sent and not db.all("SELECT * FROM alerts")
-    run()
-    assert len(sent) == 2 and not db.all("SELECT * FROM alerts")
-    sent.clear()
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
+
+    def run():
+        return sweep.run(db, s, browser=lambda: FakeBrowser([]))
+
     run_id = run()
-    assert len(sent) == 2
-    for i, country in enumerate(("UK", "US"), 1):
-        assert f"CardTrader {country}" in sent[i - 1][1]
-        assert "before delivery and fees" in sent[i - 1][1]
-        assert f"store{i}" in sent[i - 1][2]
-        assert sent[i - 1][3].endswith(f"/deal/ct327-{i}/raw")
-    assert {r["item_id"] for r in db.all("SELECT * FROM alerts")} == {"ct327-1", "ct327-2"}
+    assert len(sent) == 1 and "0 deals live" in sent[0][1]
+    assert not db.all("SELECT * FROM alerts") and not db.all("SELECT * FROM run_alerts")
+    sent.clear()
+    assert db.one("SELECT deals FROM runs WHERE id=?", run_id)["deals"] == 0
+    digest = summary.gather(db, s)
+    assert digest["live"] == 0 and not digest["new_other"] and not digest["new_raw"]
     assert dict(db.all("SELECT name, count FROM run_sources WHERE run_id=?", run_id)) == {
         "eBay": 0,
         "CardTrader": 3,
@@ -349,12 +380,13 @@ def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
         assert row["shop"] == "CardTrader" and row["kind_label"] == "Raw"
         assert row["delivery"] is None and row["ebay_url"].endswith("/en/cards/327")
     run()
-    assert len(sent) == 2 and len(calls) == 3
+    assert not sent and len(calls) == 3
     db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
     responses["marketplace/products"]["327"] = [offer(1, "GB", 540), offer(2, "US", 650)]
     ct.daily(db, s)
     run()
-    assert len(sent) == 3 and "price drop" in sent[-1][1] and "$5.40" in sent[-1][1]
+    assert not sent and not db.all("SELECT * FROM alerts")
+    assert "$5.40" in client.get("/?want=1").text
     db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
     responses["marketplace/products"]["327"] = []
     ct.daily(db, s)
@@ -363,7 +395,7 @@ def test_country_alerts_link_to_deals_and_only_mark_success(env, monkeypatch):
     assert not outcomes.candidates(db, sweep.dt.datetime.now())
 
 
-def test_psa_alert_is_seller_reported_and_never_counts_towards_ebay_scarcity(env, monkeypatch):
+def test_seller_reported_psa_never_alerts_or_counts_towards_ebay_scarcity(env, monkeypatch):
     db, s, w, _, responses = env
     db.save_want(w | {"raw": False, "raw_max": 20}, 1)
     responses["marketplace/products"]["327"] = [
@@ -377,12 +409,12 @@ def test_psa_alert_is_seller_reported_and_never_counts_towards_ebay_scarcity(env
     db.put("baseline_done", True)
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
-    assert len(sent) == 1 and "PSA 10" in sent[0][1] and "seller supplied" in sent[0][2]
+    assert not sent
     assert not fresh.turned_up(db)(w, "-")
     assert [r["item_id"] for r in db.all("SELECT * FROM listings")] == ["ct327-2"]
     db.save_want(w | {"raw": False, "grades": "any", "max": {"g9": 20}}, 1)
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
-    assert len(sent) == 2 and "PSA 9" in sent[-1][1]
+    assert not sent
     assert db.one("SELECT star FROM listings WHERE item_id='ct327-3'")["star"] == "g9"
     client = TestClient(create_app(s, db), base_url="https://sleeper.example")
     deals = client.get("/api/v1/deals?want=1").json()["deals"]
@@ -406,8 +438,7 @@ def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
     assert not sent and not db.all("SELECT * FROM listings")
     db.put("reports.fx", {"rate": 0.8, "date": report_sources.today().isoformat()})
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
-    assert len(sent) == 1 and "$5.00" in sent[0][1]
-    assert "Converted from GBP" in sent[0][2]
+    assert not sent
     client = TestClient(create_app(s, db), base_url="https://sleeper.example")
     (deal,) = client.get("/api/v1/deals?want=1").json()["deals"]
     assert deal["quote_currency"] == "GBP" and deal["total"] == 5
@@ -416,7 +447,7 @@ def test_stale_unpriced_and_blocked_offers_never_alert(env, monkeypatch):
     catalogue.remember(db, "ct:offers:327", feed)
     db.run("DELETE FROM alerts")
     sweep.run(db, s, browser=lambda: FakeBrowser([]))
-    assert len(sent) == 1 and not db.all("SELECT * FROM listings WHERE active = 1")
+    assert not sent and not db.all("SELECT * FROM listings WHERE active = 1")
     client = TestClient(create_app(s, db), base_url="https://sleeper.example")
     page = client.get("/?want=1").text
     assert "Older snapshot" in page and "Refresh in market report" in page
@@ -582,7 +613,22 @@ def test_daily_retries_one_short_pause_then_checks_later_wants(env, monkeypatch,
     assert ct.view(db, s, w)["rows"] == ct.view(db, s, db.want(2))["rows"]
 
 
-def test_cardtrader_can_alert_when_ebay_does_not_answer(env, monkeypatch):
+def test_first_sweep_waits_for_ebay_before_setting_the_baseline(env, monkeypatch):
+    db, s, w, _, _ = env
+    db.save_want(w | {"raw_max": 10}, 1)
+    ct.daily(db, s)
+    sent = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a[1]) or "sent")
+    sweep.run(db, s, browser=lambda: FakeBrowser(None))
+    assert sent == ["Problem: the sweep failed"]
+    assert not db.get("baseline_done", False)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert db.get("baseline_done", False)
+    assert len(sent) == 2 and "0 deals live" in sent[-1]
+    assert not db.all("SELECT * FROM run_alerts")
+
+
+def test_cardtrader_stays_quiet_when_ebay_does_not_answer(env, monkeypatch):
     db, s, w, _, _ = env
     db.save_want(w | {"raw_max": 10}, 1)
     ct.daily(db, s)
@@ -591,7 +637,7 @@ def test_cardtrader_can_alert_when_ebay_does_not_answer(env, monkeypatch):
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
     run = sweep.run(db, s, want_ids=[1], browser=lambda: FakeBrowser(None))
     assert db.one("SELECT status FROM runs WHERE id=?", run)["status"] == "failed"
-    assert len(sent) == 1 and "CardTrader UK" in sent[0][1]
+    assert not sent
     assert (
         db.one("SELECT count FROM run_sources WHERE run_id=? AND name='CardTrader'", run)["count"]
         == 1
@@ -604,18 +650,24 @@ def test_cardtrader_tiles_use_the_selected_art_but_never_as_a_seller_photo(env):
     client = TestClient(create_app(s, db), base_url="https://sleeper.example")
     ct.daily(db, s)
     sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
-    path = "/api/v1/deals?show=new"
+    path = "/api/v1/deals?want=1&show=new"
     assert client.get(path).json()["deals"][0]["image"] == ""
     for name in ("other.jpg", "chosen.jpg"):
         Image.new("RGB", (500, 700), "blue").save(s.refs_dir / name)
     thumb = "/small/chosen.jpg"
     for show in ("new", "deals", "all"):
-        (row,) = client.get(f"/api/v1/deals?show={show}").json()["deals"]
+        feed = client.get(f"/api/v1/deals?show={show}").json()
+        assert feed["total"] == 0 and not feed["deals"] and feed["cardtrader"] is None
+        assert feed["counts"]["kind"]["raw"] == 0
+        (row,) = client.get(f"/api/v1/deals?want=1&show={show}").json()["deals"]
         assert row["image"] == thumb and row["image_full"] == "/refs/chosen.jpg"
     assert client.get(thumb).headers["content-type"] == "image/jpeg"
-    assert client.get("/api/search").json()["deals"][0]["img"] == thumb
+    assert not client.get("/api/search").json()["deals"]
+    assert "sleeper_live_deals 0" in client.get("/metrics").text
     for view in ("table", "cards"):
-        page = client.get(f"/?show=all&view={view}").text
+        for show in ("new", "deals", "all"):
+            assert "ct327-1" not in client.get(f"/?show={show}&view={view}").text
+        page = client.get(f"/?want=1&show=all&view={view}").text
         assert f'src="{thumb}"' in page and 'src="/refs/chosen.jpg"' in page
     detail = client.get("/api/v1/deals/ct327-1/raw").json()
     assert detail["image"] == thumb and detail["photo"] == "" and not detail["gallery"]
@@ -660,7 +712,7 @@ def test_store_and_region_survive_title_separators_and_refresh(env):
         db.run("DELETE FROM catalogue_cache WHERE key = 'ct:offers:327'")
         ct.daily(db, s)
         sweep.run(db, s, browser=lambda: FakeBrowser([]), notify_on=False)
-        (row,) = client.get("/api/v1/deals").json()["deals"]
+        (row,) = client.get("/api/v1/deals?want=1").json()["deals"]
         assert row["seller_info"]["region"] == region and row["seller_info"]["store"] == store
     db.run("UPDATE listings SET seller_info=NULL")
     assert client.get("/api/v1/deals/ct327-1/raw").json()["seller_info"] is None

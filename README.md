@@ -149,7 +149,8 @@ snipes count only in Gixen. Reading My Snipes never changes a reservation or pla
 Approvals are off by default. When enabled, open **Snipes** on the site or tap **Review bid**
 under **Watchlist → Needs approval**. A notification still opens the deal with the same button.
 Check the auction and certificate, enter the separate approval key, then choose **Approve bid**
-or **Skip auction**. Opening a link or running a sweep never submits a bid. Before approving,
+or **Skip auction**. The iPhone can do both in the app and optionally remember the key in
+the device Keychain. Opening a link or running a sweep never submits a bid. Before approving,
 check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
 or recognizes pagination or filters that could hide an existing bid.
 
@@ -319,5 +320,10 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 The `/api/v1` routes give a phone app the same figures the pages show. Prices are US dollars and
 `total` includes known delivery. CardTrader listings have IDs starting with `ct`, a null
 `delivery` and an asking price before delivery and fees in `total`.
+
+For a bid review, `GET /api/v1/snipes/{item}` returns the terms and, only while a decision
+is pending, the current ticket. The phone sends `decision` (`approve` or `skip`), `ticket` and
+`key` as JSON in a same-origin POST to that path. An accepted approval starts the checks.
+Read the same path for the result. Never retry the POST after a lost response.
 
 The UI has no login: run it behind an internal-only route.

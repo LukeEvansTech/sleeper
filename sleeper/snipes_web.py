@@ -8,9 +8,9 @@ import time
 from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
-from . import snipes
+from . import api, pictures, snipes
 from .config import Settings
 from .db import DB
 
@@ -34,22 +34,16 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
-    def render(request: Request, item: str = "", error: str = "", status: int = 200, *, p: int = 1):
+    def proposal(item: str) -> tuple[dict, str, int]:
         with db.tx() as c:
+            c.execute("BEGIN")
             total, held, prints = snipes.reserved(c)
-        common = {
-            "reserved": total,
-            "budget": s.snipes.budget,
-            "labels": snipes.LABELS,
-            "enabled": s.sniping,
-        }
-        if item:
-            row = db.one(
-                """SELECT s.*, l.img, l.usd, l.active, l.ends AS listing_end FROM snipes s
+            row = c.execute(
+                """SELECT s.*, l.img, l.pic, l.usd, l.active, l.ends AS listing_end FROM snipes s
                            LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
                            WHERE s.item_id=?""",
-                item,
-            )
+                (item,),
+            ).fetchone()
             if not row or (not s.sniping and row["state"] == "review"):
                 raise HTTPException(404, "Snipe not found")
             q = dict(row)
@@ -57,9 +51,13 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 q["ends"] = snipes.auction_end(q)
             why = ""
             if q["state"] == "review":
+                end = api.stamp(q["ends"])
+                if not end:
+                    raise HTTPException(409, "The auction end is unknown. Wait for a new sweep.")
                 if (
                     not q["active"]
-                    or dt.datetime.fromisoformat(q["ends"]) <= dt.datetime.now() + snipes.BUFFER
+                    or dt.datetime.fromisoformat(end)
+                    <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     why = "The listing is inactive or too close to its end."
                 elif not snipes.has_recipient(db, s):
@@ -68,13 +66,48 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     why = "Another snipe for this want is reserved."
                 elif q["bid"] + q["delivery"] + total > s.snipes.budget * 100:
                     why = "This snipe would exceed the budget."
-                else:
-                    with db.tx() as c:
-                        if not snipes.current(c, db, s, q):
-                            why = "The listing or want changed. Wait for a new sweep."
+                elif not snipes.current(c, db, s, q):
+                    why = "The listing or want changed. Wait for a new sweep."
+        return q, why, total
+
+    @app.get("/api/v1/snipes/{item}")
+    def phone_review(item: str):
+        q, why, total = proposal(item)
+        return JSONResponse(
+            {
+                "item_id": item,
+                "title": q["title"],
+                "image": pictures.url(q),
+                "image_full": pictures.preview(q),
+                "ends": api.stamp(q["ends"]),
+                "last_bid": q["usd"],
+                "median": q["median"],
+                "sales": q["sales"],
+                "bid": q["bid"] / 100,
+                "delivery": q["delivery"] / 100,
+                "delivered": (q["bid"] + q["delivery"]) / 100,
+                "reserved": total / 100,
+                "budget": s.snipes.budget if s.sniping else None,
+                "state": q["state"],
+                "label": snipes.LABELS[q["state"]],
+                "reason": why,
+                "ticket": q["ticket"] if q["state"] == "review" else None,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    def render(request: Request, item: str = "", error: str = "", status: int = 200, *, p: int = 1):
+        common = {
+            "budget": s.snipes.budget,
+            "labels": snipes.LABELS,
+            "enabled": s.sniping,
+        }
+        if item:
+            q, why, total = proposal(item)
             response = page(
                 request,
                 "snipe.html",
+                reserved=total,
                 q=q,
                 why=why,
                 error=error,
@@ -88,6 +121,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             ):
                 response.headers["Refresh"] = "5"
         else:
+            with db.tx() as c:
+                total = snipes.reserved(c)[0]
             rows = db.all(
                 """SELECT * FROM snipes WHERE ? OR state!='review'
                    ORDER BY CASE state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
@@ -101,6 +136,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             response = page(
                 request,
                 "snipes.html",
+                reserved=total,
                 rows=rows[:PER_PAGE],
                 p=p,
                 more=len(rows) > PER_PAGE,
@@ -127,8 +163,30 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
     if not s.sniping:
         return
 
-    @app.post("/snipes/{item}")
     def decide(
+        request: Request, item: str, tasks: BackgroundTasks, ticket: str, decision: str, key: str
+    ):
+        if request.headers.get("origin") != s.snipe_origin or not hmac.compare_digest(
+            key.strip().encode(), s.snipes.key.strip().encode()
+        ):
+            raise HTTPException(403, "Approval refused. Check the site address and approval key.")
+        try:
+            approved = snipes.decide(db, s, item, ticket, decision)
+        except snipes.Refused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if approved:
+            tasks.add_task(snipes.submit, db, s, approved)
+
+    @app.post("/api/v1/snipes/{item}")
+    def phone_decide(request: Request, item: str, tasks: BackgroundTasks, body: dict[str, str]):
+        action = body.get("decision", "")
+        if action not in ("approve", "skip"):
+            raise HTTPException(400, "Choose whether to approve or skip this bid.")
+        decide(request, item, tasks, body.get("ticket", ""), action, body.get("key", ""))
+        return {"state": "checking" if action == "approve" else "skipped"}
+
+    @app.post("/snipes/{item}")
+    def web_decide(
         request: Request,
         item: str,
         tasks: BackgroundTasks,
@@ -136,16 +194,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         decision: str = Form(""),
         key: str = Form(""),
     ):
-        if request.headers.get("origin") != s.snipe_origin or not hmac.compare_digest(
-            key.strip().encode(), s.snipes.key.strip().encode()
-        ):
-            return render(
-                request, item, "Approval refused. Check the site address and approval key.", 403
-            )
         try:
-            approved = snipes.decide(db, s, item, ticket, decision)
-        except snipes.Refused as exc:
-            return render(request, item, str(exc), 409)
-        if approved:
-            tasks.add_task(snipes.submit, db, s, approved)
+            decide(request, item, tasks, ticket, decision, key)
+        except HTTPException as exc:
+            return render(request, item, exc.detail, exc.status_code)
         return RedirectResponse(f"/snipes/{item}", status_code=303)

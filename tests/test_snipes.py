@@ -32,7 +32,9 @@ def env(tmp_path, monkeypatch):
         config.load(),
         ebay_client_id="test",
         ebay_client_secret="test",
-        snipes=config.Snipes(enabled=True, username="test", password="fictional", key=KEY),
+        snipes=config.Snipes(
+            enabled=True, polling=True, username="test", password="fictional", key=KEY
+        ),
     )
     assert s.sniping
     db = DB(s.common.db_path)
@@ -711,3 +713,107 @@ def test_crash_before_sending_still_needs_new_approval(env):
     env.run()
     assert env.q()["state"] == "review" and env.q()["ticket"] != ticket
     assert env.post(ticket=ticket).status_code == 409 and not env.calls
+
+
+def test_watchlist_favourites_are_independent_of_approval(env):
+    path = f"/api/v1/watchlist/{ITEM}/psa"
+    watch = "/api/v1/watchlist"
+    client = env.client
+    before = env.q()
+    assert client.put(f"{watch}/{ITEM}/raw").status_code == 404
+    assert client.put(path, headers={"Origin": "https://elsewhere.example"}).status_code == 403
+    assert not client.get(watch).json()["favourites"]
+    for _ in range(2):
+        assert client.put(path).json() == {"saved": True}
+    response = client.get(watch)
+    assert KEY not in response.text and before["ticket"] not in response.text
+    page = response.json()
+    assert page["reserved"] == 0 and page["budget"] == 100
+    (bid,) = page["snipes"]
+    (listing,) = page["favourites"]
+    assert bid["bid"] == 34.98 and bid["delivered"] == 39.98
+    assert bid["status"] == {"state": "review", "label": "Needs approval", "url": URL + PATH}
+    assert listing["snipe"] == bid["status"] and listing["saved"]
+    assert client.get(f"/api/v1/deals/{ITEM}/psa").json()["saved"]
+    assert client.get("/api/v1/deals?show=all").json()["deals"][0]["snipe"] == bid["status"]
+    assert env.q() == before and not env.calls
+    assert env.post().status_code == 303
+    for _ in range(2):
+        assert client.delete(path).json() == {"saved": False}
+    page = client.get(watch).json()
+    assert not page["favourites"] and page["reserved"] == 39.98
+    assert page["snipes"][0]["status"]["label"] == "Snipe set"
+    assert env.calls == [(ITEM, 3498)]
+    # A listing or its want may disappear, but the reservation is independent.
+    env.db.run("DELETE FROM listings")
+    assert client.get(watch).json()["snipes"][0]["status"]["url"] == URL + PATH
+
+
+def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
+    from sleeper import watchlist
+
+    results = iter([{ITEM: "scheduled", "123456789013": "scheduled"}, None, {}])
+    monkeypatch.setattr(gixen, "poll", lambda _: next(results))
+    now = env.q()["updated"] + 10
+    monkeypatch.setattr(watchlist, "time", SimpleNamespace(time=lambda: now))
+
+    def page():
+        watchlist.poll(env.db, env.s)
+        return env.client.get("/api/v1/watchlist").json()
+
+    p = page()
+    assert len(p["snipes"]) == 2 and p["checked"] and not p["stale"]
+    assert p["snipes"][0]["status"]["url"] == watchlist.MY_SNIPES
+    assert "bid" not in p["snipes"][0] and "kind" not in p["snipes"][1]
+    assert p["reserved"] == 0 and env.q()["state"] == "review"
+    assert env.client.get(f"/api/v1/deals/{ITEM}/psa").json()["gixen_url"] == watchlist.MY_SNIPES
+    assert page() == p  # no second login
+    assert not watchlist.snapshot(
+        env.db, replace(env.s, snipes=replace(env.s.snipes, username="different"))
+    )
+    now += 601
+    stale = page()
+    assert stale["stale"] and stale["checked"] == p["checked"] and len(stale["snipes"]) == 2
+    now += 1800
+    assert stale["snipes"][0]["status"]["label"] == "Check Gixen"
+    assert page() == stale
+    env.db.run("UPDATE snipes SET state='scheduled'")
+    now += 1801
+    fresh = page()
+    assert not fresh["stale"] and len(fresh["snipes"]) == 1
+    assert fresh["snipes"][0]["status"]["label"] == "Check Gixen"
+    assert fresh["reserved"] == 39.98 and env.q()["state"] == "scheduled"
+    assert not env.calls
+
+
+def test_watchlist_without_approvals_or_credentials(env):
+    off = replace(env.s, snipes=config.Snipes(enabled=False))
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    path = f"/api/v1/watchlist/{ITEM}/psa"
+    assert client.put(path).status_code == 200
+    env.db.run("UPDATE listings SET active=0, auction=0")
+    page = client.get("/api/v1/watchlist").json()
+    assert not page["connected"] and not page["snipes"] and not page["approvals"]
+    assert not page["favourites"][0]["active"] and not page["favourites"][0]["auction"]
+    env.db.run("DELETE FROM listings")
+    assert not env.db.all("SELECT * FROM favourites")
+
+
+def test_poll_only_credentials(monkeypatch):
+    from sleeper import watchlist
+
+    monkeypatch.setenv("SLEEPER_AUCTION_USERNAME", "tester")
+    monkeypatch.setenv("SLEEPER_AUCTION_PASSWORD", "fixture-password")
+    assert not watchlist.connected(config.load())
+    monkeypatch.setenv("SLEEPER_AUCTION_POLL", "1")
+    settings = config.load()
+    assert watchlist.connected(settings) and not settings.sniping
+    assert "fixture-password" not in repr(settings)
+    monkeypatch.setenv("SLEEPER_GIXEN_USERNAME", "other")
+    assert not watchlist.connected(config.load())
+
+
+def test_bad_end_does_not_break_watchlist_or_offer_a_bid(env):
+    env.db.run("UPDATE snipes SET ends='not a date'")
+    assert not env.client.get("/api/v1/watchlist").json()["snipes"]
+    assert env.client.get("/api/v1/deals?show=all").status_code == 200

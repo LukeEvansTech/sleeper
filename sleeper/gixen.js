@@ -1,6 +1,8 @@
 // Executed by Playwright CLI in an ephemeral session with page scripts disabled.
 async (page) => {
   const input = /* input */ null;
+  if (!["inspect", "verify", "poll", "add"].includes(input.step))
+    return "unknown";
   const origin = "https://www.gixen.com";
   const login = origin + "/main/home_1.php";
   const add = origin + "/autosnipe.php";
@@ -105,14 +107,51 @@ async (page) => {
     // Only the read-back in this same session may already be signed in.
     return "unknown";
   }
+  // Wait for Gixen’s timed redirect. Never follow arbitrary account links.
+  if (
+    page.url().split("?")[0] === login &&
+    (await page.locator('meta[http-equiv="refresh" i]').count())
+  ) {
+    await page.waitForURL(
+      (url) => url.origin === origin && url.pathname === "/main/home_2.php",
+      { waitUntil: "domcontentloaded" },
+    );
+  }
+  if (new URL(page.url()).origin !== origin) return "unknown";
   return page.evaluate(
-    ({ item, bid }) => {
+    ({ item, bid, step }) => {
       // Read the Bid column, never Current bid, a title or a confirmation banner.
       const clean = (cell) => cell?.innerText.trim().replace(/\s+/g, " ") || "";
+      const polling = step === "poll";
+      const entries = {};
+      const record = (id, status) => {
+        entries[id] = entries[id] && entries[id] !== status ? "check" : status;
+      };
+      const statusOf = (value) => {
+        const status = value?.toLowerCase();
+        return ["scheduled", "won", "lost", "outbid"].includes(status)
+          ? status
+          : "check";
+      };
+      // Some layouts put the item number in the row's edit controls.
+      for (const field of document.querySelectorAll(
+        'input[name^="editmaxbid_"]',
+      )) {
+        const id = field.name.slice("editmaxbid_".length);
+        if (!/^[0-9]{9,15}$/.test(id)) continue;
+        if (!polling && id === item && step === "inspect") return "exists";
+        const row = field.closest("tr");
+        const statuses = Array.from(row?.cells || [], (cell) =>
+          statusOf(clean(cell)),
+        ).filter((status) => status !== "check");
+        if (statuses.length === 1) record(id, statuses[0]);
+      }
       let recognized = false;
       for (const table of document.querySelectorAll("table")) {
         let columns;
+        let continuation;
         for (const row of table.rows) {
+          if (row === continuation) continue;
           const cells = Array.from(row.cells, clean);
           const index = (pattern) => cells.findIndex((v) => pattern.test(v));
           const id = index(/^(ebay )?item (number|#)$/i);
@@ -121,6 +160,47 @@ async (page) => {
           if (id >= 0 && amount >= 0 && state >= 0) {
             columns = { id, amount, state };
             recognized = true;
+            continue;
+          }
+          // In the two-row layout the first row has the number and edit controls.
+          // A spanning thumbnail shifts Bid and Status left one cell on the next row.
+          if (columns && row.cells[0]?.rowSpan === 2) {
+            const number = cells[columns.id];
+            const next = row.nextElementSibling;
+            if (
+              !/^\d{9,15}$/.test(number) ||
+              next?.tagName !== "TR" ||
+              columns.id !== 1 ||
+              columns.amount !== 3 ||
+              columns.state !== 5 ||
+              row.querySelector('input[name="edititemid_' + number + '"]')
+                ?.value !== number
+            )
+              return "unknown";
+            continuation = next;
+            const status = statusOf(clean(next.cells[4]));
+            if (polling) record(number, status);
+            else if (number === item) {
+              const maximum = row.querySelector(
+                'input[name="editmaxbid_' + number + '"]',
+              )?.value;
+              return step === "verify" &&
+                status === "scheduled" &&
+                maximum === bid &&
+                clean(next.cells[2]) === bid &&
+                /\bUSD\b/i.test(clean(next.cells[3]))
+                ? "scheduled"
+                : "exists";
+            }
+            continue;
+          }
+          if (columns && polling) {
+            const ids = cells[columns.id]?.match(/\b[0-9]{9,15}\b/g);
+            if (ids?.length === 1 && cells[columns.state]) {
+              record(ids[0], statusOf(cells[columns.state]));
+            } else if (cells.length >= 3 && cells.some(Boolean)) {
+              return "unknown";
+            }
             continue;
           }
           if (!columns || !cells[columns.id]?.split(/\D+/).includes(item))
@@ -137,7 +217,16 @@ async (page) => {
         }
       }
       const text = document.body.innerText;
-      if (text.split(/\D+/).includes(item)) return "exists";
+      if (!polling && text.split(/\D+/).includes(item)) return "exists";
+      if (polling) {
+        for (const field of document.querySelectorAll(
+          'input[name^="editmaxbid_"]',
+        )) {
+          const id = field.name.slice("editmaxbid_".length);
+          if (!/^\d{9,15}$/.test(id) || !entries[id]) return "unknown";
+        }
+        if (Object.keys(entries).length) recognized = true;
+      }
       if (!recognized) return "unknown";
 
       // An absent item on one page or in one group says nothing about other bids.
@@ -175,8 +264,8 @@ async (page) => {
         )
           return "unknown";
       }
-      return "clear";
+      return polling ? entries : "clear";
     },
-    { item: input.item, bid: input.bid },
+    { item: input.item, bid: input.bid, step: input.step },
   );
 };

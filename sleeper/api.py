@@ -30,6 +30,7 @@ from . import (
     printings,
     tcgplayer,
     trend,
+    watchlist,
 )
 from .config import Settings
 from .db import DB
@@ -280,8 +281,26 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
     )
 
-    def tile(r: dict, since: str, owned_now: dict[int, dict]) -> dict:
-        return listing_json(r, since, gixen, owned_now)
+    watchlist.add_routes(app, db)
+
+    def make_tile(index: watchlist.Index | None = None) -> Callable[[dict], dict]:
+        marks = index or watchlist.Index(db, s)
+        since, mine = new_since(), db.owned()
+        return lambda r: marks.mark(listing_json(r, since, gixen, mine))
+
+    @app.get("/api/v1/watchlist")
+    def watching() -> dict:
+        index = watchlist.Index(db, s)
+        rows = db.all(
+            """SELECT l.* FROM listings l JOIN favourites f USING (item_id,kind)
+               UNION SELECT * FROM listings WHERE item_id IN (SELECT value FROM json_each(?))
+               ORDER BY ends, item_id, kind""",
+            json.dumps(list(index.bids)),
+        )
+        data = index.page(s, [dict(row) for row in rows])
+        tile = make_tile(index)
+        data["favourites"] = [tile(r) for r in views.scored(data["favourites"])]
+        return data
 
     @app.get("/api/search")
     def search() -> dict:
@@ -348,9 +367,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         got = views.listed(
             show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q, held
         )
-        since = new_since()
+        tile = make_tile()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
-        rows, mine = got["rows"], db.owned()
+        rows = got["rows"]
         return {
             "version": s.common.version,
             "show": got["show"],
@@ -373,7 +392,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
+            "deals": (shown := [tile(r) for r in rows[:400]]),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
             "cardtrader": got["cardtrader"],
@@ -385,14 +404,14 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     def deal(item_id: str, kind: str) -> dict:
         """One listing with its reasons, photos, sold prices and the card's other live listings."""
         c = views.deal(item_id, kind)
-        r, since = c["r"], new_since()
+        r = c["r"]
         artd = r.get("artd") or {}
         refs = ([artd["ref"]] if artd.get("ref") in c["refs"] else []) + [
             x for x in c["refs"] if x != artd.get("ref")
         ]
         alerted = c["alerted"]
-        mine = db.owned()
-        return tile(r, since, mine) | {
+        tile = make_tile()
+        return tile(r) | {
             "reasons": list(r["v"].reasons),
             "limit_why": r["v"].limit_why,
             "expected": r["v"].expected,
@@ -424,7 +443,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
                 for x in c["recent"]
             ],
-            "others": [tile(x, since, mine) for x in c["others"]],
+            "others": [tile(x) for x in c["others"]],
             "links": [{"label": label, "url": url} for label, url in c["links"]],
             "alerted": (
                 {"sent": utc(alerted["sent"]), "price": alerted["usd"]} if alerted else None
@@ -447,12 +466,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     def ended(q: str = "") -> dict:
         """Deals and alerts whose listing has ended, newest first, with how each finished."""
         got = views.ended(q)
-        since, mine = new_since(), db.owned()
+        tile = make_tile()
         return {
             "total": got["total"],
             "sold": got["sold"],
             "tally": got["tally"],
-            "deals": (shown := [tile(r, since, mine) for r in got["rows"]]),
+            "deals": (shown := [tile(r) for r in got["rows"]]),
         } | views_json(shown)
 
     @app.get("/api/v1/wants")

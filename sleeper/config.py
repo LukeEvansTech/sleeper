@@ -23,15 +23,19 @@ def _snipe_limit(name: str, default: int) -> int:
         return 0
 
 
+def _account(field_name: str) -> str:
+    # Never pair one account's username with the other account's password.
+    if os.getenv("SLEEPER_GIXEN_USERNAME") or os.getenv("SLEEPER_GIXEN_PASSWORD"):
+        return os.getenv(f"SLEEPER_GIXEN_{field_name}", "")
+    return os.getenv(f"SLEEPER_AUCTION_{field_name}", "")
+
+
 @dataclass(frozen=True)
 class Snipes:
     enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
-    username: str = field(
-        default_factory=lambda: os.getenv("SLEEPER_GIXEN_USERNAME", ""), repr=False
-    )
-    password: str = field(
-        default_factory=lambda: os.getenv("SLEEPER_GIXEN_PASSWORD", ""), repr=False
-    )
+    polling: bool = field(default_factory=lambda: os.getenv("SLEEPER_AUCTION_POLL") == "1")
+    username: str = field(default_factory=lambda: _account("USERNAME"), repr=False)
+    password: str = field(default_factory=lambda: _account("PASSWORD"), repr=False)
     key: str = field(
         default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False
     )

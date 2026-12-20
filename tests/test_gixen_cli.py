@@ -27,6 +27,18 @@ SITE = r"""
       if (scenario === "relative") html = html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
       if (scenario === "wrong-site") html = '<base href="https://other.example/">' +
           html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
+    } else if (scenario.startsWith("paired") && path === "/main/home_1.php") {
+      html = '<meta http-equiv="refresh" content="1;url=/main/home_2.php">';
+    } else if (path === "/main/home_2.php") {
+      html = '<table><tr><th></th><th>eBay Item Number</th><th>Time to End</th><th>Bid</th>' +
+             '<th>Current bid</th><th>Status</th><th>Edit</th><th>Delete</th></tr>';
+      if (added || scenario === "paired-existing") {
+        html += '<tr><td rowspan="2"></td><td>123456789012</td><td colspan="4">Title</td>' +
+          '<td><input name=editmaxbid_123456789012 value="RECEIPT">' +
+          '<input name=edititemid_123456789012 value="123456789012"></td><td></td></tr>' +
+          '<tr><td></td><td>1d</td><td>34.98</td><td>USD 22.00</td><td>SCHEDULED</td><td colspan=2></td></tr>';
+      }
+      html += '</table>';
     } else if ((index && signedIn) || (path === "/main/home_1.php" && posted)) {
       const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
@@ -59,6 +71,9 @@ SITE = r"""
     "scenario,price,expected",
     [
         ("login", "34.98", "scheduled"),
+        ("paired", "34.98", "scheduled"),
+        ("paired", "30.50", "uncertain"),
+        ("paired-existing", "34.98", "uncertain"),
         ("relative", "34.98", "scheduled"),
         ("wrong-site", "", "stopped"),
         ("paged", "", "stopped"),
@@ -95,7 +110,17 @@ def test_cli_through_approved_form(tmp_path, monkeypatch, scenario, price, expec
     )
     assert approved == (
         []
-        if scenario in {"missing", "existing", "wrong-site", "paged", "next", "split", "filtered"}
+        if scenario
+        in {
+            "paired-existing",
+            "missing",
+            "existing",
+            "wrong-site",
+            "paged",
+            "next",
+            "split",
+            "filtered",
+        }
         else [1]
     )
 
@@ -144,3 +169,33 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
     settings = Snipes(username="example", password=key)
     assert gixen.schedule(settings, "123456789012", 3498, lambda: True) == expected
     assert len(runs) == len(steps)
+
+
+@pytest.mark.usefixtures("require_chromium")
+@pytest.mark.parametrize(
+    "scenario,expected",
+    [
+        ("existing", {"123456789012": "scheduled"}),
+        ("empty", {}),
+        ("paired-existing", {"123456789012": "scheduled"}),
+        ("inputs", {"123456789013": "outbid"}),
+        ("paged", None),
+        ("missing", None),
+    ],
+)
+def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
+    site = SITE.replace(
+        'if (scenario === "missing")',
+        """if (scenario === "inputs") html = '<table><tr><td>Title SCHEDULED</td>' +
+             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr></table>';
+           if (scenario === "missing")""",
+    )
+    script = tmp_path / "poll.js"
+    source = gixen.SCRIPT.read_text(encoding="utf-8")
+    source = source.replace("  let posted = false;", site + "  let posted = false;")
+    source = source.replace("await route.continue();", "await respond(route);")
+    assert site in source and "route.continue()" not in source
+    source = source.replace("www.gixen.com", "gixen.example")
+    script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
+    monkeypatch.setattr(gixen, "SCRIPT", script)
+    assert gixen.poll(Snipes(username="tester", password="fake")) == expected

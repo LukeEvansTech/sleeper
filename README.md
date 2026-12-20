@@ -75,11 +75,12 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 - **Deal**: under the ceiling and either `great`, `good` or `unknown` (no sold prices yet). A raw
   copy rated `fair` or `high` still counts when grading it costs under 85% of the PSA 10 sold
   median. Anything else under the ceiling is listed but not alerted.
-- **Running auctions** are rated on their likely finish, not the bid so far: the larger of the
-  landed bid and the sold median plus this listing's delivery. One with comps is a deal (and alerts) while it runs only when
-  a max bid is still possible and that likely finish is within the ceiling, or is over it but the ceiling
-  does not lower the max bid or that bid still reaches the lowest sale in 90 days; or for a raw copy that
-  is cheap to grade at that price. With no comps it is `unknown` and not a deal until it is within six hours
+- **Running auctions** rate the current bid plus known delivery against the 90-day sold median.
+  The estimated winning bid is the higher of the current bid and the median, before delivery.
+  Sleeper adds delivery when checking the ceiling and grading costs. A low bid alone doesn't trigger
+  a deal alert. With sales history, the next bid must fit the max bid and the estimated total must
+  fit the ceiling, unless the ceiling leaves the max bid unchanged or the max bid reaches the lowest
+  sale in 90 days. A raw copy can also qualify on grading value. With no comps it is `unknown` and not a deal until it is within six hours
   of its end, the default sweep interval. Each shows a **max bid**: the lower of the
   ceiling and 92% of the PSA 10 sold median (for a raw copy: what still beats grading, else 92% of the raw median), less delivery, then nudged to an amount other bidders
   avoid (not ending in 0 or 5, .01 or .99), or none when that is below the next eBay increment.

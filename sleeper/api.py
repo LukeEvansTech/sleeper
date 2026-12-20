@@ -289,7 +289,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         counts = {
             r["want_id"]: (r["n"], r["d"] or 0)
             for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings WHERE active = 1 "
+                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
                 "GROUP BY want_id"
             )
         }
@@ -310,7 +310,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         deals = views.scored(
             [
                 dict(r)
-                for r in db.all(f"SELECT * FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}")
+                for r in db.all(
+                    f"SELECT * FROM feed_listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
+                )
             ]
         )
         deals.sort(key=lambda r: (RATING_ORDER.get(r["v"].rating, 9), r["v"].total))
@@ -459,7 +461,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         counts = {
             r["want_id"]: (r["n"], r["d"] or 0)
             for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings "
+                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings "
                 "WHERE active = 1 GROUP BY want_id"
             )
         }

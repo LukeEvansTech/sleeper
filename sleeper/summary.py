@@ -54,7 +54,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
     wants = {w["_id"]: w for w in db.wants()}
     cmp, pop = sweep.context(db)
     live: list[dict] = []
-    for row in db.all("SELECT * FROM listings WHERE active = 1 AND deal = 1"):
+    for row in db.all("SELECT * FROM feed_listings WHERE active = 1 AND deal = 1"):
         w = wants.get(row["want_id"])
         if not w:
             continue
@@ -77,7 +77,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
     blocked = db.blocked()
     others: list[dict] = []
     for row in db.all(
-        "SELECT * FROM listings WHERE first_run > ? AND first_run <= ?", after, last_run
+        "SELECT * FROM feed_listings WHERE first_run > ? AND first_run <= ?", after, last_run
     ):
         w = wants.get(row["want_id"])
         if (

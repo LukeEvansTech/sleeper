@@ -1,7 +1,8 @@
 """TCGplayer listings join the raw listings of a want, and a failed read never retires them."""
 
 from fieldkit import notify, runs
-from sleeper import sweep, tcgplayer
+from sleeper import summary, sweep, tcgplayer
+from sleeper.db import DB
 from test_web import FakeBrowser, env  # noqa: F401  pylint: disable=unused-import
 
 FEED = {
@@ -44,7 +45,54 @@ def test_feed_rows_and_failures():
     assert tcgplayer.listings(1, wait=0, post=refused) is None
 
 
-def test_listings_alert_and_survive_a_failed_read(env, monkeypatch):  # noqa: F811
+def test_condition_filter_before_page_limit_and_after_read():
+    assert set(tcgplayer.BODY["filters"]["term"]["condition"]) == {"Mint", "Near Mint"}
+    row = FEED["results"][0]["results"][0]
+    mixed = [
+        row | {"condition": c, "listingId": i}
+        for i, c in enumerate(("Mint", "Near Mint", "Lightly Played", "Damaged", None, "Mint-ish"))
+    ]
+
+    def read(rows):
+        return tcgplayer.listings(
+            1, post=lambda _: {"results": [{"totalResults": len(rows), "results": rows}]}
+        )
+
+    assert [r["id"] for r in read(mixed)] == ["tcg0", "tcg1"]
+    assert read(mixed[2:]) == []
+
+
+def test_upgrade_retires_only_ineligible_offers(env):  # noqa: F811
+    s, db, _ = env
+    db.save_want({"set": "SLD", "who": "Mage: Alpha"})
+    db.run("DELETE FROM kv WHERE key='mint_offers_only'")
+    for item, title, info in (
+        ("111", "Damaged", None),
+        ("tcg1", "Mage: Alpha: Near Mint, Foil, sold by B", None),
+        ("tcg2", "Mage: Alpha: Played, Foil, sold by A: Near Mint, B", None),
+        ("ct1-1", "CardTrader UK · Mint · A", None),
+        ("ct1-2", "CardTrader US · Played · Near Mint · A", None),
+        ("ct1-3", "CardTrader UK · Mint · A", '{"condition": "Unspecified"}'),
+        ("ct1-4", "CardTrader US · Mint · B", "broken"),
+        ("ct1-5", "CardTrader US · Mint · C", '{"condition": "Mint"}'),
+    ):
+        db.run(
+            """INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen,
+               last_seen, seller_info) VALUES (?, 'raw', 1, ?, 1, '-', '', '', ?)""",
+            item,
+            title,
+            info,
+        )
+    reopened = DB(s.common.db_path)
+    assert {r["item_id"] for r in reopened.all("SELECT item_id FROM listings WHERE active")} == {
+        "111",
+        "tcg1",
+        "ct1-1",
+        "ct1-5",
+    }
+
+
+def test_listings_stay_on_the_card_and_survive_a_failed_read(env, monkeypatch):  # noqa: F811
     s, db, client = env
     sent = []
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a) or "sent")
@@ -59,7 +107,20 @@ def test_listings_alert_and_survive_a_failed_read(env, monkeypatch):  # noqa: F8
     sweep.run(db, s, browser=lambda: FakeBrowser([ebay_raw]))
     assert [r["item_id"] for r in db.all(live)] == ["111", "tcg77"]
     assert db.one("SELECT deal FROM listings WHERE item_id = 'tcg77'")["deal"] == 1
-    assert any("on TCGplayer" in a[2] for a in sent)
+    assert len(sent) == 1 and sent[0][3].endswith("/deal/111/raw")
+    assert {r["item_id"] for r in db.all("SELECT * FROM alerts")} == {"111"}
+    for show in ("new", "deals", "all"):
+        assert "tcg77" not in client.get(f"/?show={show}").text
+        assert "tcg77" in client.get(f"/?show={show}&want=1").text
+        assert "tcg77" in client.get(f"/?show={show}&want=1&view=cards").text
+        feed = client.get(f"/api/v1/deals?show={show}&set=SLD").json()
+        assert feed["total"] == feed["counts"]["kind"]["raw"] == 1
+        assert [r["item_id"] for r in feed["deals"]] == ["111"]
+        assert client.get(f"/api/v1/deals?want=1&show={show}").json()["total"] == 2
+    assert client.get("/api/search").json()["wants"][0]["side"] == "1 deal, 1 live"
+    digest = summary.gather(db, s)
+    assert digest["live"] == 1 and not digest["new_other"]
+    assert [r["item_id"] for r in digest["new_raw"]] == ["111"]
     page = client.get("/deal/tcg77/raw").text
     assert "https://www.tcgplayer.com/product/554649" in page and "Open on TCGplayer" in page
 
@@ -71,6 +132,7 @@ def test_listings_alert_and_survive_a_failed_read(env, monkeypatch):  # noqa: F8
     monkeypatch.setattr(tcgplayer, "listings", lambda _p: [])  # sold: eBay's row stays
     sweep.run(db, s, browser=lambda: FakeBrowser([ebay_raw]))
     assert [r["item_id"] for r in db.all(live)] == ["111"]
+    assert not summary.gather(db, s)["new_other"]
     assert sweep.match.tcg_product({"tcgplayer": 5, "lang": "japanese"}) is None
     assert not sweep.outcomes.candidates(db, sweep.dt.datetime.now())
 

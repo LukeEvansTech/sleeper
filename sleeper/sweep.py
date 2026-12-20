@@ -669,7 +669,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     rows = [
         dict(r)
         for r in db.all(
-            """SELECT l.*, a.usd AS alerted_usd FROM listings l
+            """SELECT l.*, a.usd AS alerted_usd FROM feed_listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
                WHERE l.active = 1 AND l.last_run = ?
                  AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))
@@ -708,7 +708,6 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             v.advice,
             r["time_left"] and f"auction {r['bids']} {r['time_left']}",
             tag,
-            r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
         ]
         title, body, button = notify.compose(
             (r["why"] or v.rating).upper(), f"{v.headline}{drop}", [x for x in facts if x], "deal"
@@ -757,7 +756,7 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     res = _tell(db, s, words, f"/run/{run_id}", "deals")
     if res == "sent":
         for r in db.all(
-            "SELECT item_id, kind, usd, ship, art FROM listings WHERE last_run = ? AND deal = 1",
+            "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
             run_id,
         ):
             # A provisional photo mismatch stays out of the ledger so a later match can alert.
@@ -774,7 +773,7 @@ def _mark(db: DB, r: dict, run_id: int) -> None:
         "sent = datetime('now')",
         r["item_id"],
         r["kind"],
-        r["usd"] + (r.get("ship") or 0),  # CardTrader quotes omit delivery and fees
+        r["usd"] + (r.get("ship") or 0),
         run_id,
     )
     db.run(
@@ -946,10 +945,10 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
         if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
             snipes.update(db, s, run_id)
-        row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
+        row = db.one("SELECT count(*) AS n FROM feed_listings WHERE last_run = ? AND deal", run_id)
         deals = row["n"] if row else 0
         first = not db.get("baseline_done", False) and not only and not want_ids
-        if not searched and not offers:
+        if not answered:
             sent, status = 0, "nothing searched"
         elif notify_on and first:
             sent, status = baseline(db, s, run_id, deals)

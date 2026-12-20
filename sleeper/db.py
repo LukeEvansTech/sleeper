@@ -9,6 +9,8 @@ from pathlib import Path
 from fieldkit import db as fkdb
 from fieldkit import llm_cache, runs
 
+from . import match
+
 REPORT_RUNS = runs.Ledger(prefix="report_")
 
 SCHEMA = """
@@ -103,6 +105,10 @@ CREATE TABLE IF NOT EXISTS listings (
     PRIMARY KEY (item_id, kind)
 );
 CREATE INDEX IF NOT EXISTS listings_want ON listings (want_id);
+-- CardTrader and TCGplayer belong on individual cards only. Keep the same boundary
+-- for every feed, including alerts and the summary of listings that have since ended.
+CREATE VIEW IF NOT EXISTS feed_listings AS
+    SELECT * FROM listings WHERE item_id NOT LIKE 'ct%' AND item_id NOT LIKE 'tcg%';
 CREATE TABLE IF NOT EXISTS sold (
     item_id TEXT PRIMARY KEY,
     want_id INTEGER NOT NULL,
@@ -246,6 +252,36 @@ RETIRE_PAUSED = (
 )
 
 
+def retire_worn_offers(c: sqlite3.Connection) -> None:
+    """Retire older offers once, before the first sweep with condition filters."""
+    if not c.execute(
+        "INSERT OR IGNORE INTO kv (key, value) VALUES ('mint_offers_only', 'true')"
+    ).rowcount:
+        return
+    rows = c.execute(
+        """SELECT l.item_id, l.kind, l.title, l.seller_info, json_extract(w.spec, '$.who') AS who,
+                  CASE WHEN json_valid(l.seller_info) THEN json_extract(l.seller_info, '$.condition') END AS cond
+           FROM listings l JOIN wants w ON w.id = l.want_id
+           WHERE l.active AND (l.item_id LIKE 'ct%' OR l.item_id LIKE 'tcg%')"""
+    ).fetchall()
+    for row in rows:
+        # TCGplayer stored "card: condition, finish, sold by …". Older CardTrader
+        # rows have "market · condition · …" instead of structured seller details.
+        title = row["title"]
+        if row["item_id"].startswith("tcg"):
+            prefix = f"{row['who']}: "
+            condition = title[len(prefix) :].partition(",")[0] if title.startswith(prefix) else ""
+        elif row["seller_info"]:
+            condition = row["cond"]
+        else:
+            condition = title.partition(" · ")[2].partition(" · ")[0]
+        if not match.mint_condition(condition):
+            c.execute(
+                "UPDATE listings SET active = 0 WHERE item_id = ? AND kind = ?",
+                (row["item_id"], row["kind"]),
+            )
+
+
 def migrate(c: sqlite3.Connection) -> None:
     # A sweep and the approval worker can both see the same unsent result.
     fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
@@ -271,6 +307,7 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "owned", "paid_minor", "INTEGER")
     fkdb.add_column(c, "owned", "paid_currency", "TEXT")
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
+    retire_worn_offers(c)
 
 
 class DB(fkdb.DB):

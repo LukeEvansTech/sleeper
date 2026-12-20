@@ -274,10 +274,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         where = f"active = 1 AND deal = 1 AND {SHOWN}" if show != "all" else "active = 1"
         args = [new_since()] if show == "new" else []
         where += " AND first_seen >= ?" if args else ""
+        source = "listings" if current else "feed_listings"
         live = {
             r["want_id"]: r["n"]
             for r in db.all(
-                f"SELECT want_id, count(*) AS n FROM listings WHERE {where} GROUP BY want_id",
+                f"SELECT want_id, count(*) AS n FROM {source} WHERE {where} GROUP BY want_id",
                 *args,
             )
         }
@@ -409,7 +410,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def gauges() -> dict:
         live = db.one(
-            f"SELECT count(*) AS n FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
+            f"SELECT count(*) AS n FROM feed_listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
         )
         wants = db.one("SELECT count(*) AS n FROM wants WHERE enabled = 1")
         return {
@@ -438,14 +439,15 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         """The live listings a set of filters shows, for the listings page and the API. more is
         the phone's: what to find, then how much of the card is held (grading_web.HELD)."""
         q, held = (*more, "", "")[:2]
-        sql = "SELECT * FROM listings WHERE active = 1"
         args: list = []
         cur_want = db.want(want) if want else None
         if want and not cur_want:  # detail as before: the API answers with it too
             raise pages.not_found("want not found", "Open Wants", "/wants")
         if cur_want:
-            sql += " AND want_id = ?"
+            sql = "SELECT * FROM listings WHERE active = 1 AND want_id = ?"
             args.append(want)
+        else:
+            sql = "SELECT * FROM feed_listings WHERE active = 1"
         show = show if show in SHOWS else "all"
         if show != "all":
             sql += f" AND deal = 1 AND {SHOWN}"
@@ -655,7 +657,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             [
                 dict(r)
                 for r in db.all(
-                    "SELECT l.* FROM listings l JOIN run_alerts a ON a.item_id = l.item_id "
+                    "SELECT l.* FROM feed_listings l JOIN run_alerts a ON a.item_id = l.item_id "
                     "AND a.kind = l.kind WHERE a.run_id = ?",
                     run_id,
                 )
@@ -666,7 +668,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 [
                     dict(r)
                     for r in db.all(
-                        "SELECT * FROM listings WHERE last_run = ? AND deal = 1", run_id
+                        "SELECT * FROM feed_listings WHERE last_run = ? AND deal = 1", run_id
                     )
                 ]
             )
@@ -712,7 +714,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         counts = {
             (r["want_id"]): (r["n"], r["d"])
             for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings WHERE active = 1 "
+                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
                 "GROUP BY want_id"
             )
         }

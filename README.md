@@ -113,7 +113,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   marked Mint or Near Mint and leaves both sources out of the homepage, search results, deal
   notifications and summary emails. Seller condition and slab grade are separate. Sleeper
   does not import seller photos from either source.
-  - With `"tcgplayer": <product id>` in a want’s extra JSON, each sweep checks the cheapest
+  - Add `"tcgplayer": <product id>` to the extra JSON for a want. Each sweep checks the cheapest
     50 matching English copies shipping to the US. They count as raw copies against the
     flat raw ceiling (`raw_max`). On TCGplayer, use **All Filters → Listings With Photos**
     to check photos of specific copies. Near Mint is its highest standard condition.

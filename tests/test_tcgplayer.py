@@ -1,5 +1,7 @@
 """TCGplayer listings join the raw listings of a want, and a failed read never retires them."""
 
+import datetime as dt
+
 from fieldkit import notify, runs
 from sleeper import summary, sweep, tcgplayer
 from sleeper.db import DB
@@ -70,6 +72,8 @@ def test_upgrade_retires_only_ineligible_offers(env):  # noqa: F811
         ("111", "Damaged", None),
         ("tcg1", "Mage: Alpha: Near Mint, Foil, sold by B", None),
         ("tcg2", "Mage: Alpha: Played, Foil, sold by A: Near Mint, B", None),
+        ("tcg3", "Old name: Print 1: Near Mint, non-foil, sold by A: Played, B", None),
+        ("tcg4", "No condition recorded", None),
         ("ct1-1", "CardTrader UK · Mint · A", None),
         ("ct1-2", "CardTrader US · Played · Near Mint · A", None),
         ("ct1-3", "CardTrader UK · Mint · A", '{"condition": "Unspecified"}'),
@@ -87,6 +91,7 @@ def test_upgrade_retires_only_ineligible_offers(env):  # noqa: F811
     assert {r["item_id"] for r in reopened.all("SELECT item_id FROM listings WHERE active")} == {
         "111",
         "tcg1",
+        "tcg3",
         "ct1-1",
         "ct1-5",
     }
@@ -135,6 +140,44 @@ def test_listings_stay_on_the_card_and_survive_a_failed_read(env, monkeypatch): 
     assert not summary.gather(db, s)["new_other"]
     assert sweep.match.tcg_product({"tcgplayer": 5, "lang": "japanese"}) is None
     assert not sweep.outcomes.candidates(db, sweep.dt.datetime.now())
+
+
+def test_card_picker_and_past_alerts_for_both_marketplaces(env):  # noqa: F811
+    _, db, client = env
+    first = db.save_want({"who": "Alpha", "set": "SLD", "tcgplayer": 123})
+    second = db.save_want({"who": "Beta", "set": "FIN"})
+    run = db.run("INSERT INTO runs (status) VALUES ('success')")
+    now = dt.datetime.now().isoformat()
+    for item, wid in (("tcg11", first), ("ct42-1", second), ("222", second)):
+        db.run(
+            """INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal, first_seen,
+               last_seen, last_run) VALUES (?, 'raw', ?, 'Near Mint', 15, '-', 1, ?, ?, ?)""",
+            item,
+            wid,
+            now,
+            now,
+            run,
+        )
+    for show in ("deals", "new", "all"):
+        home = client.get(f"/?show={show}").text
+        assert "Alpha (0)" in home and "Beta (1)" in home
+        alpha = client.get(f"/?want={first}&show={show}").text
+        assert "Alpha (1)" in alpha and "Beta (1)" in alpha
+        beta = client.get(f"/?want={second}&show={show}").text
+        assert "Alpha (0)" in beta and "Beta (2)" in beta
+    assert "Beta (2)" in client.get(f"/?want={second}&kind=psa").text
+
+    # A run without alerts falls back to the feed. Old alerts retain the exact items sent.
+    path = f"/run/{run}"
+    page = client.get(path).text
+    assert (
+        "/deal/222/raw" in page and "/deal/ct42-1/raw" not in page and "/deal/tcg11/raw" not in page
+    )
+    for item in ("tcg11", "ct42-1"):
+        db.run("INSERT INTO run_alerts (run_id, item_id, kind) VALUES (?, ?, 'raw')", run, item)
+    db.run("UPDATE listings SET active = 0 WHERE item_id = 'tcg11'")
+    page = client.get(path).text
+    assert "/deal/ct42-1/raw" in page and "/deal/tcg11/raw" in page and "/deal/222/raw" not in page
 
 
 def test_a_foil_want_skips_non_foil_printings():

@@ -259,18 +259,18 @@ def retire_worn_offers(c: sqlite3.Connection) -> None:
     ).rowcount:
         return
     rows = c.execute(
-        """SELECT l.item_id, l.kind, l.title, l.seller_info, json_extract(w.spec, '$.who') AS who,
-                  CASE WHEN json_valid(l.seller_info) THEN json_extract(l.seller_info, '$.condition') END AS cond
-           FROM listings l JOIN wants w ON w.id = l.want_id
-           WHERE l.active AND (l.item_id LIKE 'ct%' OR l.item_id LIKE 'tcg%')"""
+        "SELECT item_id, kind, title, seller_info, "
+        "CASE WHEN json_valid(seller_info) THEN json_extract(seller_info, '$.condition') END AS cond "
+        "FROM listings WHERE active AND (item_id LIKE 'ct%' OR item_id LIKE 'tcg%')"
     ).fetchall()
     for row in rows:
         # TCGplayer stored "card: condition, finish, sold by …". Older CardTrader
         # rows have "market · condition · …" instead of structured seller details.
         title = row["title"]
         if row["item_id"].startswith("tcg"):
-            prefix = f"{row['who']}: "
-            condition = title[len(prefix) :].partition(",")[0] if title.startswith(prefix) else ""
+            # The card may have been renamed. Ignore punctuation in the seller name.
+            card = title.partition(", sold by ")[0]
+            condition = card.rpartition(": ")[2].partition(",")[0]
         elif row["seller_info"]:
             condition = row["cond"]
         else:

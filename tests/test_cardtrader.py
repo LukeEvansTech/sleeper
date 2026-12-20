@@ -613,6 +613,21 @@ def test_daily_retries_one_short_pause_then_checks_later_wants(env, monkeypatch,
     assert ct.view(db, s, w)["rows"] == ct.view(db, s, db.want(2))["rows"]
 
 
+def test_first_sweep_waits_for_ebay_before_setting_the_baseline(env, monkeypatch):
+    db, s, w, _, _ = env
+    db.save_want(w | {"raw_max": 10}, 1)
+    ct.daily(db, s)
+    sent = []
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: sent.append(a[1]) or "sent")
+    sweep.run(db, s, browser=lambda: FakeBrowser(None))
+    assert sent == ["Problem: the sweep failed"]
+    assert not db.get("baseline_done", False)
+    sweep.run(db, s, browser=lambda: FakeBrowser([]))
+    assert db.get("baseline_done", False)
+    assert len(sent) == 2 and "0 deals live" in sent[-1]
+    assert not db.all("SELECT * FROM run_alerts")
+
+
 def test_cardtrader_stays_quiet_when_ebay_does_not_answer(env, monkeypatch):
     db, s, w, _, _ = env
     db.save_want(w | {"raw_max": 10}, 1)

@@ -268,17 +268,18 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 name="summary email",
             )
 
-    def card_index(show: str, current: int = 0) -> list[tuple[str, list[tuple[int, str]]]]:
+    def card_index(
+        show: str, current: int, current_count: int
+    ) -> list[tuple[str, list[tuple[int, str]]]]:
         """Every enabled want (and the one on screen, paused or not) with its live listing count
         (deals only on the deals view), by set: the card picker on the listings page."""
         where = f"active = 1 AND deal = 1 AND {SHOWN}" if show != "all" else "active = 1"
         args = [new_since()] if show == "new" else []
         where += " AND first_seen >= ?" if args else ""
-        source = "listings" if current else "feed_listings"
         live = {
             r["want_id"]: r["n"]
             for r in db.all(
-                f"SELECT want_id, count(*) AS n FROM {source} WHERE {where} GROUP BY want_id",
+                f"SELECT want_id, count(*) AS n FROM feed_listings WHERE {where} GROUP BY want_id",
                 *args,
             )
         }
@@ -290,7 +291,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 {
                     "id": w["_id"],
                     "who": w.get("who") or w.get("q", ""),
-                    "n": live.get(w["_id"], 0),
+                    "n": current_count if w["_id"] == current else live.get(w["_id"], 0),
                 }
             )
         out = []
@@ -455,6 +456,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             sql += " AND first_seen >= ?"
             args.append(new_since())
         rows = scored([dict(r) for r in db.all(sql, *args)])
+        # The picker counts every listing on the selected card before applying further filters.
+        card_count = len(rows)
         if set_ and not cur_want:  # a card picked from another set keeps its own listings
             rows = [r for r in rows if r["want"].get("set") == set_]
         rows = [r for r in rows if find.matches(q, find.listing(r))]
@@ -481,6 +484,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return {
             "rows": rows,
             "counts": counts,
+            "card_count": card_count,
             "cardtrader": cardtrader.view(db, s, cur_want),
             "want": cur_want,
             "show": show,
@@ -509,7 +513,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         group = group if group in GROUPS else "kind" if cur_want else "rating"
         set_order = db.get(SET_ORDER, [])
         sets = ordered_sets((w.get("set", "") for w in db.wants()), set_order)
-        picker = card_index(show, want)
+        picker = card_index(show, want, got["card_count"])
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
@@ -653,25 +657,16 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         run = db.one("SELECT * FROM runs WHERE id = ?", run_id)
         if not run:
             raise pages.not_found("Run not found", "Open Runs", "/runs")
-        rows = scored(
-            [
-                dict(r)
-                for r in db.all(
-                    "SELECT l.* FROM feed_listings l JOIN run_alerts a ON a.item_id = l.item_id "
-                    "AND a.kind = l.kind WHERE a.run_id = ?",
-                    run_id,
-                )
-            ]
+        # Old alerts still open the listings they covered, including marketplace offers.
+        alerted = db.all(
+            "SELECT l.* FROM listings l JOIN run_alerts a ON a.item_id = l.item_id "
+            "AND a.kind = l.kind WHERE a.run_id = ?",
+            run_id,
         )
+        rows = scored([dict(r) for r in alerted])
         if not rows:
-            rows = scored(
-                [
-                    dict(r)
-                    for r in db.all(
-                        "SELECT * FROM feed_listings WHERE last_run = ? AND deal = 1", run_id
-                    )
-                ]
-            )
+            deals = db.all("SELECT * FROM feed_listings WHERE last_run = ? AND deal = 1", run_id)
+            rows = scored([dict(r) for r in deals])
         rows.sort(key=lambda r: (RATING_ORDER.get(r["v"].rating, 9), r["v"].total))
         return page(
             request,

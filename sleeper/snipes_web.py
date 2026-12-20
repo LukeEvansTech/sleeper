@@ -51,9 +51,13 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 q["ends"] = snipes.auction_end(q)
             why = ""
             if q["state"] == "review":
+                end = api.stamp(q["ends"])
+                if not end:
+                    raise HTTPException(409, "The auction end is unknown. Wait for a new sweep.")
                 if (
                     not q["active"]
-                    or dt.datetime.fromisoformat(q["ends"]) <= dt.datetime.now() + snipes.BUFFER
+                    or dt.datetime.fromisoformat(end)
+                    <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     why = "The listing is inactive or too close to its end."
                 elif not snipes.has_recipient(db, s):

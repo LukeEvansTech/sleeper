@@ -815,6 +815,7 @@ def test_poll_only_credentials(monkeypatch):
 
 def test_bad_end_does_not_break_watchlist_or_offer_a_bid(env):
     env.db.run("UPDATE snipes SET ends='not a date'")
+    assert env.client.get("/api/v1" + PATH).status_code == 409
     assert not env.client.get("/api/v1/watchlist").json()["snipes"]
     assert env.client.get("/api/v1/deals?show=all").status_code == 200
 
@@ -845,11 +846,17 @@ def test_phone_review_and_approval(env):
         refused = env.client.post(path, headers=headers, json=body | change)
         assert refused.status_code == status and refused.json()["error"]
         assert KEY not in refused.text and q["ticket"] not in refused.text
+    for malformed in ([body], body | {"key": [KEY]}):
+        invalid = env.client.post(path, headers=headers, json=malformed)
+        assert invalid.status_code == 422 and KEY not in invalid.text
     assert not env.calls and env.q()["state"] == "review"
     assert env.client.post(path, headers=headers, json=body).json() == {"state": "checking"}
     result = env.client.get(path).json()
     assert result["ticket"] is None and result["state"] == "scheduled"
     assert result["reserved"] == 39.98
+    env.db.run("DELETE FROM listings")
+    result = env.client.get(path).json()
+    assert result["state"] == "scheduled" and not result["image"] and result["last_bid"] is None
     assert env.client.post(path, headers=headers, json=body).status_code == 409
     assert env.post().status_code == 409 and env.calls == [(ITEM, 3498)]
 

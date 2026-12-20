@@ -90,7 +90,7 @@
     <dt>Price</dt><dd><span class="num">{{ r.usd | money }}</span>{% if from_ct %} before delivery and fees{% elif r.ship is not none %} + {{ r.ship | money if r.ship else 'free' }} delivery = <b class="num">{{ r.v.total | money }}</b>{% endif %}</dd>
     <dt>Your ceiling</dt><dd>{% if r.cap %}<span class="num">{{ r.cap | money }}</span>{% else %}None set for this star bucket{% endif %}</dd>
     {% if r.auction %}<dt>Auction</dt><dd>{{ r.bids }} · {{ r.time_left }} left{% if r.v.snipe and not r.outcome %} · max bid <b class="num">{{ r.v.snipe | bid }}</b>{% endif %}</dd>
-    {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span>.{% endif %}</dd>{% endif %}{% endif %}
+    {% if r.v.limit_why and not r.outcome %}<dt>Max bid</dt><dd>{% if r.v.snipe %}<b class="num">{{ r.v.snipe | bid }}</b>: {% endif %}{{ r.v.limit_why }}.{% if r.v.expected %} Expected finish <span class="num">${{ '{:,.0f}'.format(r.v.expected) }}</span> before delivery.{% endif %}</dd>{% endif %}{% endif %}
     {% if r.obo %}<dt>Best Offer</dt><dd>Accepts offers</dd>{% endif %}
     <dt>Seen</dt><dd>First {{ fkp.when(seen[0]) }}, last {{ fkp.when(seen[1]) }}{% if r.low_usd and r.low_usd < r.usd %}, lowest <span class="num">{{ r.low_usd | money }}</span>{% endif %}</dd>
     {% if alerted %}<dt>Alerted</dt><dd>{{ fkp.when(alerted.sent) }} at <span class="num">{{ alerted.usd | money }}</span></dd>{% endif %}

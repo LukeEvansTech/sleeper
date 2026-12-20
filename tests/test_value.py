@@ -126,9 +126,9 @@ def test_early_low_bid_is_not_a_deal_while_the_auction_runs():
     cmp = value.comps(sold("psa", "2", 700, 720, 740), TODAY)
     a = auction(33, ship=0, cap=200)  # $33 now, but these finish near $720
     v = value.assess(a, W, cmp, [], {}, 39.99, 6, now=NOW)
-    assert not v.is_deal and v.expected == 720 and v.rating in ("fair", "high")
-    assert "likely to finish near $720" in v.advice and "bid up to" in v.advice
-    # the same listing as buy it now, or once the auction is over, is rated on its price
+    assert not v.is_deal and v.expected == 720 and v.rating == "great"
+    assert "Expected finish $720" in v.advice and "bid up to" in v.advice
+    # At a fixed price or once the auction is over, the low price qualifies on its own.
     assert value.assess({**a, "auction": 0}, W, cmp, [], {}, 39.99, 6, now=NOW).is_deal
     done = auction(33, hours=-1, cap=200)
     assert value.assess(done, W, cmp, [], {}, 39.99, 6, now=NOW).is_deal
@@ -139,6 +139,7 @@ def test_auction_without_comps_is_a_deal_only_in_its_final_hour():
     assert early.rating == "unknown" and not early.is_deal
     last = value.assess(auction(10, hours=0.5, cap=200), W, {}, [], {}, 39.99, 6, now=NOW)
     assert last.is_deal
+    assert early.expected is None and last.expected is None
 
 
 def test_max_bid_is_under_ceiling_and_95_percent_of_the_median_less_delivery():
@@ -159,17 +160,27 @@ def test_limit_below_the_next_bid_gives_no_max_bid():
     assert "below the next minimum bid" in v.advice
 
 
+def test_good_current_bid_cannot_make_an_unbiddable_auction_a_deal():
+    cmp = value.comps(sold("psa", "2", 100), TODAY)
+    v = value.assess(auction(91, cap=100), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert v.rating == "good" and v.snipe is None  # next bid $92, max snipe $91.98
+    assert not v.is_deal
+
+
 def test_a_bid_at_the_median_does_not_claim_there_are_no_comps():
     cmp = value.comps(sold("psa", "2", 100), TODAY)
     v = value.assess(auction(100, cap=300), W, cmp, [], {}, 39.99, 6, now=NOW)
     assert "already at the $100 sold median" in v.advice
+    above = value.assess(auction(105, ship=5), W, cmp, [], {}, 39.99, 6, now=NOW)
+    assert above.rating == "high" and above.expected == 105
+    assert "above the $100 sold median" in above.advice
 
 
 def test_running_auction_that_usually_sells_within_the_ceiling_is_a_snipe_deal():
     cmp = value.comps(sold("psa", "2", 700, 720, 740), TODAY)
     v = value.assess(auction(300, cap=1000), W, cmp, [], {}, 39.99, 6, now=NOW)
     assert v.is_deal and v.snipeable and v.snipe == 662.39  # 0.92 x 720 = 662.40
-    assert "likely to finish near $720" in v.advice and "bid up to $662.39" in v.advice
+    assert "Expected finish $720" in v.advice and "bid up to $662.39" in v.advice
     # already bid past the limit: nothing left to snipe
     gone = value.assess(auction(690, cap=1000), W, cmp, [], {}, 39.99, 6, now=NOW)
     assert not gone.is_deal
@@ -206,13 +217,21 @@ def test_a_raw_auction_keeps_the_raw_market_limit_when_grading_does_not_pay():
     assert v.snipe == 91.98 and v.is_deal
 
 
-def test_the_likely_finish_includes_delivery():
+def test_forecast_excludes_delivery_but_the_ceiling_includes_it():
     cmp = value.comps(sold("psa", "2", 100), TODAY)
     v = value.assess(auction(10, ship=30, cap=110), W, cmp, [], {}, 39.99, 6, now=NOW)
-    assert v.expected == 130 and v.snipe == 61.98  # 0.92 x 100, less the $30 delivery
+    assert v.expected == 100 and v.snipe == 61.98  # 0.92 x 100, less the $30 delivery
     assert (
         v.is_deal
     )  # the finish is over the ceiling, but the max bid is the market's, not the ceiling's
+
+
+def test_raw_grading_still_uses_the_expected_cost_with_delivery():
+    cmp = value.comps(sold("raw", "2", 100), TODAY)
+    a = auction(20, ship=10, kind="raw", cap=200)
+    v = value.assess(a, W, cmp, [], {"FMA": 0.5}, 40, 6, now=NOW)
+    assert v.rating == "great" and v.expected == 100
+    assert v.grade_cost == (100 + 10 + 40 + 6) / 0.5
 
 
 def test_typed_psa_pop_sets_the_gem_rate_and_band():

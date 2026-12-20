@@ -817,3 +817,63 @@ def test_bad_end_does_not_break_watchlist_or_offer_a_bid(env):
     env.db.run("UPDATE snipes SET ends='not a date'")
     assert not env.client.get("/api/v1/watchlist").json()["snipes"]
     assert env.client.get("/api/v1/deals?show=all").status_code == 200
+
+
+def test_phone_review_and_approval(env):
+    path = "/api/v1" + PATH
+    response = env.client.get(path)
+    q = response.json()
+    assert response.headers["Cache-Control"] == "no-store"
+    assert q["item_id"] == ITEM and q["ticket"] == env.q()["ticket"]
+    assert q["bid"] == 34.98 and q["delivery"] == 5 and q["delivered"] == 39.98
+    assert q["last_bid"] == 12 and q["sales"] == 3 and q["median"] == 80
+    assert q["budget"] == 100 and q["reserved"] == 0 and not q["reason"]
+    assert q["image_full"].endswith("/s-l1600.jpg")
+    assert dt.datetime.fromisoformat(q["ends"]).tzinfo
+    assert KEY not in response.text and "revision" not in q and not env.calls
+
+    body = {"decision": "approve", "ticket": q["ticket"], "key": KEY}
+    headers = {"Origin": URL}
+    for origin in ({}, {"Origin": "https://other.example"}, {"Origin": "http://sleeper.example"}):
+        assert env.client.post(path, json=body, headers=origin).status_code == 403
+    for change, status in [
+        ({"ticket": "old"}, 409),
+        ({"decision": "release"}, 400),
+        ({"key": "invalid"}, 403),
+        ({"decision": 1}, 422),
+    ]:
+        refused = env.client.post(path, headers=headers, json=body | change)
+        assert refused.status_code == status and refused.json()["error"]
+        assert KEY not in refused.text and q["ticket"] not in refused.text
+    assert not env.calls and env.q()["state"] == "review"
+    assert env.client.post(path, headers=headers, json=body).json() == {"state": "checking"}
+    result = env.client.get(path).json()
+    assert result["ticket"] is None and result["state"] == "scheduled"
+    assert result["reserved"] == 39.98
+    assert env.client.post(path, headers=headers, json=body).status_code == 409
+    assert env.post().status_code == 409 and env.calls == [(ITEM, 3498)]
+
+
+def test_phone_refusal_and_skip(env):
+    path = "/api/v1" + PATH
+    env.db.run("UPDATE listings SET active=0")
+    q = env.client.get(path).json()
+    assert "inactive" in q["reason"]
+    body = {"decision": "approve", "ticket": q["ticket"], "key": KEY}
+    headers = {"Origin": URL}
+    refused = env.client.post(path, headers=headers, json=body)
+    assert refused.status_code == 409 and "changed" in refused.json()["error"]
+    body["decision"] = "skip"
+    assert env.client.post(path, headers=headers, json=body).json() == {"state": "skipped"}
+    assert env.client.get(path).json()["ticket"] is None
+    assert env.q()["state"] == "skipped" and not env.calls
+
+
+def test_phone_review_disabled(env):
+    s = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
+    client = TestClient(create_app(s, env.db), base_url=URL)
+    path = "/api/v1" + PATH
+    body = {"decision": "approve", "ticket": env.q()["ticket"], "key": KEY}
+    assert client.get(path).status_code == 404
+    assert client.post(path, json=body, headers={"Origin": URL}).status_code in (404, 405)
+    assert not env.calls

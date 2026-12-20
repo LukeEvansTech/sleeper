@@ -695,7 +695,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         r["why"] = "under $50" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
-    scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].rating, 5), x[1].total))
+    scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].alert_rating, 5), x[1].total))
     alone = max(s.alert_individual, sum(bool(r["why"]) for r, _ in scored))
     results, sent = [], 0
     for r, v in scored[:alone]:

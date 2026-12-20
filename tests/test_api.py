@@ -150,13 +150,14 @@ def test_auction_rating_and_forecast_on_the_phone_and_web(env, monkeypatch):
     tile = client.get("/api/v1/deals").json()["deals"][0]
     detail = client.get("/api/v1/deals/111/psa").json()
     assert tile["rating"] == detail["rating"] == "great"
+    assert tile["deal"] and detail["deal"]
     assert detail["total"] == 10 and detail["expected"] == 45 and detail["max_bid"] == 34.24
     assert not detail["steal"]
     assert "$10.00 delivered (78% below market)" in detail["advice"]
     assert "Expected finish $45 before delivery" in detail["advice"]
     assert "bid up to $34.24" in detail["advice"]
     page = plain(client.get("/deal/111/psa").text)
-    assert detail["advice"] in page and "Expected finish $51" not in page
+    assert detail["advice"] in page and "Expected finish $45 before delivery." in page
 
 
 def test_a_sent_alert_is_in_the_notification_history(env, monkeypatch):

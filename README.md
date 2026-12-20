@@ -77,8 +77,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   median. Anything else under the ceiling is listed but not alerted.
 - **Running auctions** rate the current bid plus known delivery against the 90-day sold median.
   The estimated winning bid is the higher of the current bid and the median, before delivery.
-  Sleeper adds delivery when checking the ceiling and grading costs. A low bid alone doesn't trigger
-  a deal alert. With sales history, the next bid must fit the max bid and the estimated total must
+  Sleeper adds delivery when checking the ceiling and grading costs. The estimated total still
+  determines priority for individual alerts. A low bid alone doesn't trigger a deal alert.
+  With sales history, the next bid must fit the max bid and the estimated total must
   fit the ceiling, unless the ceiling leaves the max bid unchanged or the max bid reaches the lowest
   sale in 90 days. A raw copy can also qualify on grading value. With no comps it is `unknown` and not a deal until it is within six hours
   of its end, the default sweep interval. Each shows a **max bid**: the lower of the

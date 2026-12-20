@@ -157,6 +157,7 @@ class Verdict:
     pop: tuple[int, int] | None = None  # (PSA 10s, total graded) for this card
 
     bargain: bool = False  # a PSA 10 under $50: a deal whatever the ceiling and recent sales say
+    alert_rating: str = ""  # rank individual alerts by likely cost, even on a low opening bid
 
     @property
     def steal(self) -> bool:
@@ -247,6 +248,17 @@ def _pct(a: float, b: float) -> str:
     return f"{a / b:.0%}"
 
 
+def _market_rating(total: float, median: float) -> str:
+    ratio = total / median
+    if ratio <= 0.75:
+        return "great"
+    if ratio <= 0.92:
+        return "good"
+    if ratio <= 1.08:
+        return "fair"
+    return "high"
+
+
 def _auction_outlook(usd: float, ship: float | None, median: float) -> str:
     if usd >= median:
         where = "at" if usd == median else "above"
@@ -297,12 +309,11 @@ def assess(
 
     same = ten if kind == "psa" else raw
     label = match.label(kind, star)
-    ratio = None
     # Sold prices exclude delivery. Keep it in the cost for ceilings and grading.
     expected = max(usd, same.median) if running and same else None
     expected_total = expected + (ship or 0) if expected is not None else total
     if same:
-        ratio = total / same.median
+        rating = _market_rating(total, same.median)
         reasons.append(
             f"{_pct(total, same.median)} of the {label} sold median ${same.median:,.0f} "
             f"({same.count} sale{'s' * (same.count != 1)} in 90 days, ${same.low:,.0f}-${same.high:,.0f}, "
@@ -313,6 +324,7 @@ def assess(
                 f"At the sold median, this auction would cost ${expected_total:,.2f} with delivery"
             )
     else:
+        rating = "unknown" if cap is None or total > cap else "good"
         reasons.append(f"No {label} sales of this card recorded in the last 90 days")
 
     grade_cost = None
@@ -327,17 +339,6 @@ def assess(
                 f"Grading {what}: ${base:,.0f} + ${fee:.2f} PSA Value + ${grade_ship:.0f} shipping, "
                 f"÷ {rate:.0%} gem rate ({rate_src}) = ${grade_cost:,.0f} per PSA 10"
             )
-
-    if ratio is None:
-        rating = "unknown" if cap is None or total > cap else "good"
-    elif ratio <= 0.75:
-        rating = "great"
-    elif ratio <= 0.92:
-        rating = "good"
-    elif ratio <= 1.08:
-        rating = "fair"
-    else:
-        rating = "high"
 
     held = False
     if running:
@@ -489,4 +490,5 @@ def assess(
         gem_own=pop_total >= 10,
         pop=(pop_gems, pop_total) if pop_total else None,
         bargain=cheap,
+        alert_rating=_market_rating(expected_total, same.median) if running and same else rating,
     )

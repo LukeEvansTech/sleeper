@@ -292,7 +292,7 @@ def add_routes(
     def current(want_id: int) -> dict:
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         return w
 
     @app.post("/api/owned/{want_id}/market")
@@ -316,7 +316,7 @@ def add_routes(
             c.execute("BEGIN IMMEDIATE")
             w = db.read_want(c, want_id)
             if not w:
-                raise pages.not_found("Want not found", "Open Wants", "/wants")
+                raise pages.not_found("Want not found", "Open Wanted", "/wants")
             if not w["_owned"] or (
                 confirm_remove and not matches_fingerprint(c, confirm_remove, wantform.revision(w))
             ):

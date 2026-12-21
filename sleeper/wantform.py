@@ -337,11 +337,11 @@ def add_routes(
             raise HTTPException(400, "Choose graded only or raw copies too")
         result = set_raw(db, want_id, raw == "on", version)
         if result == "missing":
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         if result == "changed":
             w = db.want(want_id)
             if not w:
-                raise pages.not_found("Want not found", "Open Wants", "/wants")
+                raise pages.not_found("Want not found", "Open Wanted", "/wants")
             response = editor(request, w, stale=True)
             response.status_code = 409
             return response
@@ -354,7 +354,7 @@ def add_routes(
     def want_explain(request: Request, want_id: int):
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         result = health.check_searches(db, s, w) if s.ebay_api and not w["_owned"] else None
         response = page(request, "explain.html", w=w, result=result)
         if result is None:
@@ -366,7 +366,7 @@ def add_routes(
             c.execute("BEGIN")
             target = deletion(c, want_id)
         if target is None:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         stale = seen is not None and seen != target["version"]
         response = page(request, "delete.html", target=target, stale=stale)
         if stale or request.method == "POST":
@@ -381,7 +381,7 @@ def add_routes(
     def want_delete(request: Request, want_id: int, proof: str = Form(""), version: str = Form("")):
         result = remove_want(db, want_id, proof)
         if result == "missing":
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         if result == "changed":
             return confirmation(request, want_id, version)
         return RedirectResponse("/wants", status_code=303)

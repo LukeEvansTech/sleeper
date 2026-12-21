@@ -7,12 +7,12 @@
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
 {% if cur_want %}
-{#- back to this card's row or tile, in the view it was opened from: Wants opens in cards -#}
+{#- back to this card's row or tile, in the view it was opened from: Wanted opens in cards -#}
 {% set view = "table" if request.query_params.get("from") == "table" else none %}
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
   {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
-  {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, note=pop_note, crumbs=[("Wants", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
+  {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, note=pop_note, crumbs=[("Wanted", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
     <a class="btn" href="/reports/{{ cur_want._id }}">Market report</a>
     {% if ct is not none %}<a class="btn" href="{% if not ct.checked %}/reports/{{ cur_want._id }}{% endif %}#cardtrader">CardTrader{% if ct.checked %} · {{ fkp.count(ct.rows | length, "offer") }}{% endif %}</a>{% endif %}
     <a class="btn" href="/wants/{{ cur_want._id }}">Edit want</a>
@@ -74,7 +74,7 @@
   {% set q = request.query_params %}
   {% if kind or buy or q.q or q.held %}{{ fkp.empty("Nothing matches these filters", "", "Clear listing filters", fk.href("/", q, kind=none, buy=none, q=none, held=none)) }}
   {% elif show == 'new' %}{{ fkp.empty("No new deals in the last %d hours" % new_hours, "", "See every deal", fk.href("/", q, show="deals", sort=none)) }}
-  {% elif show == 'deals' %}{{ fkp.empty("No deals right now", "Or raise a ceiling on the Wants page.", "See every live listing", fk.href("/", q, show="all")) }}
+  {% elif show == 'deals' %}{{ fkp.empty("No deals right now", "Or raise a ceiling on the Wanted page.", "See every live listing", fk.href("/", q, show="all")) }}
   {% else %}{{ fkp.empty("No live listings yet", "The next sweep will look again.") }}{% endif %}
 </div>
 {% endif %}

@@ -210,6 +210,16 @@ def increment(current: float) -> float:
     return step / 100
 
 
+def bid_cents(limit: float) -> int:
+    """Round down a dollar limit, ignoring floating point noise at whole cents."""
+    return math.floor(round(limit * 100, 6))
+
+
+def minimum_bid(current: float, bids: int) -> int:
+    """Next acceptable bid in cents. The opening price needs no increment."""
+    return max(1, round(current * 100) + (round(increment(current) * 100) if bids else 0))
+
+
 def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> float | None:
     """The amount to enter in Gixen: just under the limit, avoiding the round amounts other bidders use.
 
@@ -218,15 +228,13 @@ def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> floa
     or the opening price itself while there are no bids), or when nothing positive is left."""
     if not math.isfinite(limit) or limit <= 0:
         return None
-    cents = math.floor(round(limit * 100, 6))
+    cents = bid_cents(limit)
     while cents > 0 and (cents % 5 == 0 or cents % 100 in (1, 99)):
         cents -= 1
     if cents <= 0:
         return None
-    if current is not None:
-        need = round(current * 100) + (round(increment(current) * 100) if bids else 0)
-        if cents < need:
-            return None
+    if current is not None and cents < minimum_bid(current, bids):
+        return None
     return cents / 100
 
 

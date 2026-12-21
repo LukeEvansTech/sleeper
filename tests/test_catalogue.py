@@ -614,7 +614,7 @@ def test_wallet_paces_artwork_without_blocking_cached_prints(extra):
     assert client.get(art).status_code == 429
     assert "PokeWallet 0/16 ready" in client.get("/catalogue").text
     cached = choose(client, "source=wallet&name=Fish")
-    assert "Try again at" in cached.text and "Add to Wants" not in cached.text
+    assert "Try again at" in cached.text and "Add to Wanted" not in cached.text
     resp = client.post("/catalogue/add", data={"token": token(page), "action": "want"})
     assert resp.status_code == 429 and "Nothing was added" in resp.text
     assert len(calls) == 2 and not db.wants()
@@ -642,7 +642,7 @@ def test_justtcg_wait_does_not_prevent_catalogue_actions(env, monkeypatch):
     for _ in range(8):
         catalogue_quota.reserve(db, "justtcg")
     detail = client.get(page.url.path + "?compare=true")
-    assert "Try again at" in detail.text and "Add to Wants" in detail.text
+    assert "Try again at" in detail.text and "Add to Wanted" in detail.text
     assert not any("justtcg.com" in url for url in calls)
     assert (
         client.post("/catalogue/add", data={"action": "want", "token": token(detail)}).status_code

@@ -16,13 +16,13 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
               ─▶ alert each new deal (Apprise), deal page per alert
 ```
 
-- **Wants** are edited on the Wants page (or loaded with `POST /api/import`). A Union Arena want
+- **Wants** are edited on the Wanted page (or loaded with `POST /api/import`). A Union Arena want
   (set `FMA`, `EVA`, `CSM`, `AOT`) builds its searches from the card name; any other card takes an
   eBay query. Ceilings are per star bucket, in USD, compared with the landed price (price plus
-  delivery). The Wants page shows each want as a card with its official art; on the page for one want you
+  delivery). The Wanted page shows each want as a card with its official art; on the page for one want you
   can untick arts you don't want, and listings whose photo matches only those stop counting as
-  deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wants page.
-- **Managing a want.** On Wants, filter by **To find**, **To submit** or **In grading**.
+  deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wanted page.
+- **Managing a want.** On Wanted, filter by **To find**, **To submit** or **In grading**.
   In Table, choose **Group by → My copies** to see all three in that order. Listings has the
   same **My copies** filter. Search for a sub-set name in Cards to see the whole sub-set.
   **Mark as owned** opens the grade and purchase form. Open a card's name to switch between
@@ -31,7 +31,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   others were dropped. This uses the Browse API and leaves listings and alerts untouched.
 - **Catalogue** (`/catalogue` on the web) searches TCGdex for Pokémon, Scryfall for Magic
   and the North American Union Arena list. Search by name or set and collector number. Open a
-  printing to check the art, finish and available marketplace IDs. Add it to Wants for PSA 10
+  printing to check the art, finish and available marketplace IDs. Add it to Wanted for PSA 10
   searches or to Owned or Grading with searches paused. An existing printing links to its record.
   Source replies are cached for a day. Selected art stays in the reference folder. No catalogue
   download or scheduled sync is needed.
@@ -63,7 +63,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   PokeWallet. The set, name, number and finish must match one unambiguous printing. Partial
   results or a conflicting TCGdex finish stop the import. CSV previews make no provider calls.
   The preview expires after 30 minutes. A changed collection or failed lookup cancels the selection.
-- **Sub-sets.** The Wants page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
+- **Sub-sets.** The Wanted page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
   ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a
   slab faded too; its table lists the
@@ -99,7 +99,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   That max bid is recalculated for just before the end from sales on earlier days, never the
   auction's own result (the ceiling is the one sleeper stored for the listing; grading figures are today's). Beating the final price counts as "in range",
   not a win, because eBay hides the winner's own maximum, and the page totals the results.
-- **Owned** moves a card from Wants to Owned and stops its searches. On the web, choose **Bought on**
+- **Owned** moves a card from Wanted to Owned and stops its searches. On the web, choose **Bought on**
   and optionally enter **Amount paid** in USD, GBP or EUR. The day defaults to today. For a card
   already in Owned, open it and use **Save purchase** to add or correct the details. To work through
   a collection, go to **Owned → Purchases**, optionally tick **Missing prices only**, and save each
@@ -175,7 +175,11 @@ known delivery, a USD auction and at least three comparable sales in 90 days. El
 appear in **Needs approval** even if the card has no ceiling or the auction is outside Deals.
 By default, Sleeper limits the delivered price to the lower of half the sale median and $50.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
-Sleeper subtracts delivery, rounds down and checks the next bid.
+Sleeper subtracts delivery and suggests a bid just below the limit. On the web you can
+edit **Gixen max bid (USD)** before approving. Enter the bid without delivery. Sleeper
+shows the total with delivery and reserves it on approval. The amount you enter goes to
+Gixen to the cent, including round amounts. It must meet the next minimum bid and fit
+the card limit and remaining budget. The iPhone still approves the suggested amount.
 It needs a Browse API search to verify the currency and photo gallery.
 It skips auctions with five minutes or less left. A different main photo or a changed set
 of gallery photos rules out the auction, even if the old pictures later return. Sleeper

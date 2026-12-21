@@ -175,7 +175,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         kind_label=match.label,
     )
     tracking = snipes.tracking(db, s)
-    tabs = [*TABS, ("snipes", "Snipes", "/snipes")] if tracking else TABS
+    tabs = [tab for tab in TABS if tracking or tab[0] != "snipes"]
     pages.register(tpl.env, "sleeper", tabs, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
@@ -446,7 +446,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         args: list = []
         cur_want = db.want(want) if want else None
         if want and not cur_want:  # detail as before: the API answers with it too
-            raise pages.not_found("want not found", "Open Wants", "/wants")
+            raise pages.not_found("want not found", "Open Wanted", "/wants")
         if cur_want:
             sql = "SELECT * FROM listings WHERE active = 1 AND want_id = ?"
             args.append(want)
@@ -799,7 +799,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def want_edit(request: Request, want_id: int):
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         return editor(request, w)
 
     def editor(request: Request, w: dict, **context) -> HTMLResponse:
@@ -845,7 +845,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def want_sweep(want_id: int):
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         start("one card", want_ids=[want_id])
         return RedirectResponse("/runs", status_code=303)
 

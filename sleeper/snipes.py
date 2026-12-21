@@ -9,6 +9,8 @@ import re
 import secrets
 import sqlite3
 import time
+from decimal import Decimal
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from fieldkit import notify, push
@@ -31,6 +33,17 @@ LABELS = {
     "closed": "Reservation released",
 }
 BUFFER = dt.timedelta(minutes=5)
+
+
+def bid_limit(s: Settings, w: dict, star: str, defaults: dict, median: float, ship: float) -> float:
+    """Maximum in dollars before the suggestion avoids common bid endings."""
+    limit = min(s.snipes.maximum, median * s.snipes.percent / 100)
+    cap = match.ceiling(w, "psa", star, defaults)
+    if cap is not None:
+        if not math.isfinite(cap) or cap <= 0:
+            return 0
+        limit = min(limit, cap)
+    return limit - ship
 
 
 def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
@@ -60,7 +73,6 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         return None
     comp = comps.get((match.comp_id(w), "psa", r["star"]))
     ship = r["ship"]
-    cap = match.ceiling(w, "psa", r["star"], defaults)
     left = value.hours_left(r)
     if not comp or comp.count < 3 or not math.isfinite(comp.median):
         return None
@@ -74,12 +86,8 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         return None
     if left is None or left * 3600 <= BUFFER.total_seconds():
         return None
-    limit = min(s.snipes.maximum, comp.median * s.snipes.percent / 100)
-    if cap is not None:
-        if not math.isfinite(cap) or cap <= 0:
-            return None
-        limit = min(limit, cap)
-    bid = value.snipe_bid(limit - ship, r["usd"], int(r["bids"].split()[0]))
+    limit = bid_limit(s, w, r["star"], defaults, comp.median, ship)
+    bid = value.snipe_bid(limit, r["usd"], int(r["bids"].split()[0]))
     if bid is None:
         return None
     return {
@@ -311,7 +319,17 @@ def reserved(c: sqlite3.Connection) -> tuple[int, set[int], set[str]]:
     return sum(r[1] for r in rows), {r[0] for r in rows}, {r[2] for r in rows}
 
 
-def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> dict | None:
+class BidRange(NamedTuple):
+    minimum: int
+    maximum: int
+
+    def allows(self, bid: int) -> bool:
+        return self.minimum <= bid <= self.maximum
+
+
+def current(
+    c: sqlite3.Connection, db: DB, s: Settings, q: dict, other_reserved: int
+) -> BidRange | None:
     """Recompute from current data. The approval and submission checks hold a write lock."""
     w = DB.read_want(c, q["want_id"])
     r = c.execute(
@@ -330,8 +348,14 @@ def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> dict | None:
     wants = {x["_id"]: x for x in db.wants(enabled_only=True)}
     if json.loads(r["art"] or "{}").get("refs") != photos.cache_key(s, w, wants):
         return None
-    check = proposal(s, dict(r), w, comps, db.defaults())
-    return dict(r) if check and check["revision"] == q["revision"] else None
+    defaults = db.defaults()
+    check = proposal(s, dict(r), w, comps, defaults)
+    if not check or check["revision"] != q["revision"]:
+        return None
+    limit = bid_limit(s, w, r["star"], defaults, check["median"], r["ship"])
+    available = s.snipes.budget * 100 - other_reserved - check["delivery"]
+    minimum = value.minimum_bid(r["usd"], int(r["bids"].split()[0]))
+    return BidRange(minimum, min(value.bid_cents(limit), available))
 
 
 def live(s: Settings, q: dict, r: dict) -> bool:
@@ -370,7 +394,7 @@ def live(s: Settings, q: dict, r: dict) -> bool:
         )
         and math.isfinite(usd)
         and usd > 0
-        and value.snipe_bid(q["bid"] / 100, usd, bids) == q["bid"] / 100
+        and q["bid"] >= value.minimum_bid(usd, bids)
     )
 
 
@@ -394,7 +418,9 @@ def releasable(q: dict) -> bool:
     return q["state"] == "uncertain"
 
 
-def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | None:
+def decide(
+    db: DB, s: Settings, item: str, ticket: str, action: str, bid: str | None = None
+) -> dict | None:
     """Serialize the reservation, never hold SQLite open during browser or Browse calls."""
     if not s.sniping:
         raise Refused("Snipes are off.")
@@ -425,11 +451,19 @@ def decide(db: DB, s: Settings, item: str, ticket: str, action: str) -> dict | N
         total, held, prints = reserved(c)
         if q["want_id"] in held or overlaps(q["printing"], prints):
             raise Refused("Another snipe for this want is still reserved.")
-        if total + q["delivery"] + q["bid"] > s.snipes.budget * 100:
-            raise Refused("This would exceed your budget for open snipes.")
-        if not current(c, db, s, q):
+        limits = current(c, db, s, q, total)
+        if not limits:
             raise Refused("The listing or want changed. Wait for a new sweep.")
-        c.execute("UPDATE snipes SET state='checking',updated=? WHERE ticket=?", (now, ticket))
+        if bid is not None:
+            if not re.fullmatch(r"[0-9]{1,7}(?:[.][0-9]{1,2})?", bid.strip()):
+                raise Refused("Enter a USD bid like 25 or 25.50.")
+            q["bid"] = int(Decimal(bid.strip()) * 100)
+        if not limits.allows(q["bid"]):
+            raise Refused("The bid is outside the current auction or budget limits.")
+        c.execute(
+            "UPDATE snipes SET state='checking',bid=?,updated=? WHERE ticket=?",
+            (q["bid"], now, ticket),
+        )
 
     return q | {"updated": now}
 
@@ -448,13 +482,15 @@ def submit(db: DB, s: Settings, q: dict) -> None:
                 return False
             with db.tx() as c:
                 c.execute("BEGIN IMMEDIATE")
-                if time.time() - now > 120 or not current(c, db, s, q):
+                other = reserved(c)[0] - q["bid"] - q["delivery"]
+                limits = current(c, db, s, q, other)
+                if time.time() - now > 120 or not limits or not limits.allows(q["bid"]):
                     return False
                 return (
                     c.execute(
                         """UPDATE snipes SET state='sending', updated=?
-                                  WHERE ticket=? AND state='checking'""",
-                        (int(time.time()), ticket),
+                                  WHERE ticket=? AND state='checking' AND bid=? AND delivery=?""",
+                        (int(time.time()), ticket, q["bid"], q["delivery"]),
                     ).rowcount
                     == 1
                 )

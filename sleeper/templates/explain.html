@@ -3,7 +3,7 @@
 {% block title %}Searches · {{ w.who }}{% endblock %}
 {% block main %}
 {% set card = "/?want=" ~ w._id ~ "&show=all" %}
-{% call fkp.page_head("Searches for " ~ w.who, level=1, crumbs=[("Wants", "/wants#want-" ~ w._id), (w.who, card), ("Searches", "")]) %}
+{% call fkp.page_head("Searches for " ~ w.who, level=1, crumbs=[("Wanted", "/wants#want-" ~ w._id), (w.who, card), ("Searches", "")]) %}
   <a class="btn" href="{{ card }}">Back to card</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
   {% if result %}<form method="post" action="/wants/{{ w._id }}/explain">{{ fkp.button("Check again") }}</form>{% endif %}

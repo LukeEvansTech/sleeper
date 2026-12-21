@@ -5,49 +5,88 @@
 {{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("PSA 10", "")]) }}
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if not enabled %}<p>Sniping is off. This page is read-only. Check Gixen for active bids and results.</p>{% endif %}
+{% set editable = enabled and q.state == 'review' and not why %}
 <section class="panel">
-  {{ fkp.panel_head(labels[q.state]) }}
+  {% call fkp.panel_head(labels[q.state]) %}
+    <a class="btn" href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a>
+  {% endcall %}
   <div class="pad">
-    <div class="row">
-      {% if q.img and q.img.startswith('https://') %}{{ fkp.picture(q.img, "Listing photo", full=q.img | ebay_img(1600), id="listing", cls="medium") }}{% endif %}
-      <dl class="facts">
-        <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
-        <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>
-        <dt>Last seen bid</dt><dd>{{ q.usd | bid }}</dd>
-        <dt>90-day median</dt><dd>{{ q.median | bid }} from {{ q.sales }} PSA 10 sales</dd>
-        <dt>Gixen max bid</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
-        <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
-        <dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>
-        <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}{% if enabled %} of {{ budget | bid }}{% endif %}</dd>
-      </dl>
-    </div>
-    <p>The budget includes delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
-    <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a> · <a href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a></p>
-    {% if q.state == 'review' %}
-      {% if why %}<p>{{ why }}</p>{% else %}
-      <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
-      {% endif %}
-    {% elif q.state in ('checking', 'sending', 'uncertain') %}
-      <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>
-    {% elif q.state == 'scheduled' %}
-      <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
-      {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
-    {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
-    {% if enabled and (q.state == 'review' or release) %}
-    <form method="post" action="/snipes/{{ q.item_id }}">
-      <input type="hidden" name="ticket" value="{{ q.ticket }}">
-      <label>Approval key <input type="password" name="key" required autocomplete="current-password"></label>
-      {% if release %}
-        <p>Check in Gixen that this snipe has ended or is absent. Record any win in Owned before releasing the money. Releasing does not cancel a bid.</p>
-        <button type="submit" name="decision" value="release">Release reservation</button>
-      {% else %}
-      <div class="row">
-        <button type="submit" name="decision" value="skip">Skip auction</button>
-        {% if not why %}<button type="submit" class="primary" name="decision" value="approve">Approve bid of {{ (q.bid / 100) | bid }}</button>{% endif %}
+    <div class="side">
+      {% set photo = q.img and q.img.startswith('https://') %}
+      {{ fkp.picture_frame(q | pic if photo else "", "Listing photo", "listing", full=pictures.preview(q) if photo else "", shape="whole") }}
+      <div class="cols">
+        <div class="stack">
+          <dl class="facts">
+            <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
+            <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>
+            <dt>Last seen bid</dt><dd>{{ q.usd | bid or "Unknown" }}</dd>
+            <dt>90-day median</dt><dd>{{ q.median | bid }} from {{ q.sales }} PSA 10 sales</dd>
+            <dt>{{ "Suggested bid" if editable else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
+            <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
+            {% if not editable %}<dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>{% endif %}
+            <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}{% if enabled %} of {{ budget | bid }}{% endif %}</dd>
+          </dl>
+          <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a></p>
+          <p class="muted">The budget includes delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
+        </div>
+        <div class="stack">
+          {% if why %}<p>{{ why }}</p>
+          {% elif q.state in ('checking', 'sending', 'uncertain') %}
+            <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>
+          {% elif q.state == 'scheduled' %}
+            <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
+            {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
+          {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
+          {% if enabled and (q.state == 'review' or release) %}
+          <form method="post" action="/snipes/{{ q.item_id }}" class="stack">
+            <input type="hidden" name="ticket" value="{{ q.ticket }}">
+            {# Enter in either field must neither skip nor approve an auction. #}
+            <button type="submit" disabled hidden></button>
+            {% if editable %}
+              {% set amount = draft if draft is not none else ("%.2f" | format(q.bid / 100) if limits.allows(q.bid) else "") %}
+              {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " to " ~ ((limits.maximum / 100) | bid) ~ " before delivery.") }}
+              <p><b><output for="fk-bid" id="total" data-delivery="{{ q.delivery }}"></output></b></p>
+              <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid. The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.</noscript>
+              <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
+            {% elif release %}
+              <p>Check in Gixen that this snipe has ended or is absent. Record any win in Owned before releasing the money. Releasing does not cancel a bid.</p>
+            {% endif %}
+            {{ fkp.text("key", "Approval key", type="password", required=true, autocomplete="current-password") }}
+            <div class="row">
+              {% if release %}
+                {{ fkp.button("Release reservation", name="decision", value="release") }}
+              {% else %}
+                {% if editable %}{{ fkp.button("Approve bid", "primary", name="decision", value="approve") }}{% endif %}
+                {{ fkp.button("Skip auction", name="decision", value="skip", novalidate=true) }}
+              {% endif %}
+            </div>
+          </form>
+          {% endif %}
+        </div>
       </div>
-      {% endif %}
-    </form>
-    {% endif %}
+    </div>
   </div>
 </section>
+{% if editable %}
+<script>
+(() => {
+  const bid = document.getElementById("fk-bid");
+  const total = document.getElementById("total");
+  const approve = bid.form.querySelector('button[value="approve"]');
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  function update() {
+    const amount = bid.value.trim();
+    const cents = Math.round(Number(amount) * 100);
+    const valid = /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(amount) &&
+      cents >= {{ limits.minimum }} && cents <= {{ limits.maximum }};
+    bid.setCustomValidity(valid || !amount ? "" : "Enter a bid in the range shown, with up to two decimal places.");
+    approve.textContent = valid ? "Approve bid of " + usd.format(cents / 100) : "Approve bid";
+    total.value = valid ? usd.format((cents + Number(total.dataset.delivery)) / 100) + " with delivery" : "";
+  }
+  bid.addEventListener("input", update);
+  window.addEventListener("pageshow", update);
+  update();
+})();
+</script>
+{% endif %}
 {% endblock %}

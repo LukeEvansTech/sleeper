@@ -245,6 +245,7 @@ class Index:
                 if "kind" not in bid or row["kind"] == "psa":
                     bid["kind"] = row["kind"]
                     bid["image"] = pictures.url(row)
+                    bid["image_full"] = pictures.preview(row)
                     bid.setdefault("title", row["title"])
                     if "ends" not in bid and (end := _end(row["ends"])):
                         bid["ends"] = end.isoformat()

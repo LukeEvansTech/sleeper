@@ -32,13 +32,11 @@ def _account(field_name: str) -> str:
 
 @dataclass(frozen=True)
 class Snipes:
-    enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "1")
+    # An upgrade must not turn a deployment that relied on a separate key into a bidding site.
+    enabled: bool = field(default_factory=lambda: os.getenv("SLEEPER_SNIPES") == "gateway")
     polling: bool = field(default_factory=lambda: os.getenv("SLEEPER_AUCTION_POLL") == "1")
     username: str = field(default_factory=lambda: _account("USERNAME"), repr=False)
     password: str = field(default_factory=lambda: _account("PASSWORD"), repr=False)
-    key: str = field(
-        default_factory=lambda: os.getenv("SLEEPER_SNIPE_APPROVAL_KEY", ""), repr=False
-    )
     percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 50))
     maximum: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_MAX_USD", 50))
     budget: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_BUDGET_USD", 100))
@@ -125,8 +123,6 @@ class Settings:
             and self.snipe_origin
             and opts.username
             and opts.password
-            and len(opts.key.strip()) >= 24
-            and opts.key.strip() != opts.password.strip()
             and 0 < opts.percent <= 100
             and 0 < opts.maximum <= opts.budget <= 1_000_000
         )

@@ -1,0 +1,150 @@
+"""The queue previews one auction at a time and only submits an explicit decision."""
+
+from urllib.parse import urlsplit
+
+import pytest
+import test_snipes
+from sleeper import config, snipes, snipes_web
+
+ITEM = test_snipes.ITEM
+PATH = test_snipes.PATH
+URL = test_snipes.URL
+env = test_snipes.env
+
+
+def test_gateway_approval_requires_deliberate_opt_in(monkeypatch):
+    monkeypatch.setenv("SLEEPER_SNIPE_APPROVAL_KEY", test_snipes.KEY)
+    monkeypatch.setenv("SLEEPER_SNIPES", "1")
+    assert not config.Snipes().enabled
+    monkeypatch.setenv("SLEEPER_SNIPES", "gateway")
+    assert config.Snipes().enabled
+    monkeypatch.delenv("SLEEPER_SNIPE_APPROVAL_KEY")
+    assert config.Snipes().enabled
+
+
+def test_queue_refusals_stay_in_the_queue(env):
+    data = {"ticket": env.q()["ticket"], "decision": "approve", "bid": "99.50"}
+    headers = {"Origin": URL}
+    page = env.client.post(PATH + "?p=1", headers=headers, data=data)
+    assert page.status_code == 409 and "Action refused" in page.text
+    assert 'value="99.50"' in page.text and "Cancel" in page.text and "PSA 10 auction" in page.text
+    stale = dict(data, decision="skip", ticket="old")
+    failed = env.client.post(PATH + "?p=1", headers=headers, data=stale)
+    assert failed.status_code == 409 and 'name="bid"' not in failed.text
+    data["bid"] = "30.10"
+    encoded = PATH.replace("snipes", "%73nipes")
+    assert env.client.post(encoded, headers=headers, data=data).status_code == 403
+    assert env.client.post("/api/v1" + encoded, headers=headers, json=data).status_code == 403
+    assert not env.calls and env.q()["state"] == "review"
+
+
+def test_queue_photos_and_review(env):
+    env.db.run("UPDATE listings SET pic='slab.jpg'")
+    page = env.client.get("/snipes")
+    assert "no-store" in page.headers["cache-control"]
+    assert 'src="/img/slab.jpg"' in page.text and "s-l1600.jpg" in page.text
+    assert 'name="bid"' not in page.text and 'name="key"' not in page.text
+    (auction,) = env.client.get("/api/v1/watchlist").json()["snipes"]
+    review = env.client.get("/api/v1" + PATH).json()
+    assert auction["image"] == review["image"] == "/img/slab.jpg"
+    assert auction["image_full"] == review["image_full"]
+    assert review["minimum_bid"] == 12.50 and review["maximum_bid"] == 35
+    assert not env.calls
+
+
+def test_pending_bid_refresh_leaves_open_editor_alone(env):
+    env.db.run(
+        """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
+               sales,ends,revision,'other','checking',1,updated,0 FROM snipes""",
+        snipes.printing(env.w | {"who": "Another"}),
+    )
+    listing = env.client.get("/snipes")
+    assert listing.headers["refresh"] == "5"
+    editor = env.client.get(f"/snipes?review={ITEM}")
+    assert "refresh" not in editor.headers
+    nonce = editor.headers["content-security-policy"].split("'nonce-")[1].split("'")[0]
+    assert f'<script nonce="{nonce}">' in editor.text
+    assert nonce not in listing.headers["content-security-policy"]
+
+
+def test_dismiss_only_the_reviewed_ticket(env, monkeypatch):
+    monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
+    env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
+               sales,ends,revision,'other','uncertain',1,updated,0 FROM snipes""")
+    assert "Dismiss" not in env.client.get("/snipes?review=123456789013").text
+    assert 'name="bid"' not in env.client.get(f"/snipes?review={ITEM}").text
+    page = env.client.get("/snipes?p=2").text
+    assert "Dismiss" in page and f'action="{PATH}?p=1"' in page
+    data = {"decision": "skip", "ticket": env.q()["ticket"]}
+    assert env.client.post(PATH, data=data).status_code == 403
+    assert env.post("skip", ticket="other").status_code == 409
+    assert env.q()["state"] == "review"
+    result = env.client.post(PATH + "?p=1", data=data, headers={"Origin": URL})
+    assert result.url.path == "/snipes" and "Next page" not in result.text
+    assert PATH not in result.text and "123456789013" in result.text
+    env.run()
+    assert env.q()["state"] == "skipped" and not env.calls
+    assert env.client.get("/api/v1" + PATH).json()["reserved"] == 39.98
+
+
+def test_changed_auction_cannot_be_approved_from_the_queue(env):
+    env.db.run("UPDATE listings SET active=0")
+    page = env.client.get(f"/snipes?review={ITEM}").text
+    assert "inactive" in page and "Dismiss" in page and 'name="bid"' not in page
+    assert env.post().status_code == 409
+    assert env.post("skip").headers["location"] == "/snipes" and not env.calls
+    assert "No snipes to show" in env.client.get("/snipes").text
+
+
+@pytest.mark.usefixtures("require_chromium")
+@pytest.mark.parametrize("action", ["suggestion", "custom", "dismiss"])
+def test_queue_in_chromium(env, action):
+    """Intercept every request and send only Sleeper requests to the local test app."""
+    from playwright.sync_api import sync_playwright
+
+    redirects = []
+
+    def serve(route):
+        req = route.request
+        url = urlsplit(req.url)
+        if url.hostname != "sleeper.example":
+            route.abort()
+            return
+        response = env.client.request(
+            req.method,
+            req.url,
+            headers=req.all_headers(),
+            content=req.post_data_buffer,
+            follow_redirects=False,
+        )
+        # Chromium can follow a redirect outside Playwright's interception. Keep it offline.
+        if response.status_code == 303:
+            redirects.append(response.headers["location"])
+            response = env.client.get(redirects[-1])
+        route.fulfill(
+            status=response.status_code, headers=dict(response.headers), body=response.content
+        )
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True, viewport={"width": 375, "height": 750})
+        page.route("**/*", serve)
+        page.goto(URL + "/snipes")
+        if action == "dismiss":
+            page.get_by_role("button", name="Dismiss").click()
+            page.get_by_text("No snipes to show").wait_for()
+            assert not env.calls
+        else:
+            page.get_by_role("link", name="Approve", exact=True).click()
+            amount = page.get_by_label("Gixen max bid (USD)")
+            assert amount.input_value() == "34.98" and not env.calls
+            assert not page.locator('[name="key"]').count()
+            if action == "custom":
+                amount.fill("24.01")
+                assert page.locator("#total").inner_text() == "$29.01 with delivery"
+            page.get_by_role("button", name="Approve bid").click()
+            page.get_by_text("Scheduled on Gixen").wait_for()
+            assert env.calls == [(ITEM, 2401 if action == "custom" else 3498)]
+            assert not page.get_by_role("button", name="Dismiss").count()
+        assert redirects == ["/snipes"]
+        browser.close()

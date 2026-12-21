@@ -162,42 +162,52 @@ for each new result and labels corrections. Tap it to open the listing if Sleepe
 Sleeper retries rejected deliveries for up to a week. Reading My Snipes never changes a
 reservation or places a bid.
 
-Approvals are off by default. When enabled, open **Snipes** on the site or tap **Review bid**
-under **Watchlist → Needs approval**. A notification still opens the deal with the same button.
-Check the auction and certificate, enter the separate approval key, then choose **Approve bid**
-or **Skip auction**. The iPhone can do both in the app and optionally remember the key in
-the device Keychain. Opening a link or running a sweep never submits a bid. Before approving,
-check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
-or recognizes pagination or filters that could hide an existing bid.
+Approvals are off by default. Once enabled, open **Snipes** and tap the listing photo
+to enlarge it. **Dismiss** removes just that auction from the queue, even after another sweep.
+It leaves the listing and want alone. **Approve** opens the suggested bid for review. Check
+the auction and certificate, keep or edit the bid, then choose **Approve bid** to submit it.
+The site's passkey sign-in covers these decisions. Opening a link or running a sweep never
+submits a bid. Check My Snipes for any bid you already placed manually. Sleeper stops if it
+sees the item or recognizes pagination or filters that could hide an existing bid.
 
 A proposal needs an active, unowned want, a matching photo, a confident PSA 10 label read,
 known delivery, a USD auction and at least three comparable sales in 90 days. Eligible auctions
 appear in **Needs approval** even if the card has no ceiling or the auction is outside Deals.
 By default, Sleeper limits the delivered price to the lower of half the sale median and $50.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
-Sleeper subtracts delivery and suggests a bid just below the limit. On the web you can
+Sleeper subtracts delivery and suggests a bid just below the limit. You can
 edit **Gixen max bid (USD)** before approving. Enter the bid without delivery. Sleeper
 shows the total with delivery and reserves it on approval. The amount you enter goes to
 Gixen to the cent, including round amounts. It must meet the next minimum bid and fit
-the card limit and remaining budget. The iPhone still approves the suggested amount.
-It needs a Browse API search to verify the currency and photo gallery.
+the card limit and remaining budget. If the suggestion exceeds the remaining budget,
+enter a lower amount within the range shown.
+
+Sleeper needs a Browse API search to verify the currency and photo gallery.
 It skips auctions with five minutes or less left. A different main photo or a changed set
 of gallery photos rules out the auction, even if the old pictures later return. Sleeper
 recognizes common eBay thumbnail sizes but treats unfamiliar photo URLs as changes.
 
 To enable this feature, use an authenticated internal HTTPS route and set `SLEEPER_PUBLIC_URL`
-to its origin. Configure the Browse API and slab reader. New proposals and approvals require
-an Apprise destination or a registered phone with Apple push configured. Set the following
-in the service environment and restart Sleeper.
+to its origin. Use a dedicated host and a network policy that restricts direct access to
+the service. Anyone who can reach the backend can
+read a proposal ticket and supply an Origin header. The gateway must limit POST requests
+under `/snipes` and `/api/v1/snipes` to the signed-in user and their phone. Exclude
+automation tokens even if they can edit wants.
+
+Upgrading removes the extra key. Sleeper ignores `SLEEPER_SNIPE_APPROVAL_KEY` and leaves
+approvals off with the former `SLEEPER_SNIPES=1` setting.
+
+Configure the Browse API and slab reader. New proposals and
+approvals require an Apprise destination or a registered phone with Apple push configured.
+Set the following in the service environment and restart Sleeper.
 
 - Set `SLEEPER_GIXEN_USERNAME` and `SLEEPER_GIXEN_PASSWORD` from your secret store. Use
   Gixen credentials for an account already linked to eBay. The deployment can also use
   `SLEEPER_AUCTION_USERNAME` and `SLEEPER_AUCTION_PASSWORD` for these two fields. Sleeper blocks a form submission
   if the encoded credentials differ from what you configured. This can affect non-ASCII
   characters on older pages.
-- Generate a separate random `SLEEPER_SNIPE_APPROVAL_KEY` of at least 24 characters.
-  Save it in your password manager. Never put these secrets in a URL.
-- Set `SLEEPER_SNIPES=1`. Optional whole-number settings are `SLEEPER_SNIPE_PERCENT` (50),
+- After securing the routes, set `SLEEPER_SNIPES=gateway`. Optional whole-number settings
+  are `SLEEPER_SNIPE_PERCENT` (50),
   `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
   An invalid or blank limit disables sniping. Both dollar limits include delivery to the
   forwarding address. Taxes, import charges and onward shipping are extra.
@@ -207,8 +217,8 @@ The Snipes pages stay available read-only for existing reservations. Sweeps stil
 interrupted checks and send outstanding results when a notification channel is available.
 Re-enable sniping to release reservations in Sleeper. Each new bid still needs approval.
 
-Approval reserves the full delivered amount. The page refreshes while Sleeper checks Gixen
-and sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
+Approval reserves the full delivered amount. The detail page refreshes while Sleeper checks
+Gixen. Sleeper sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
 temporary browser session to check My Snipes, refreshes the auction through eBay and submits
 once. It confirms the item, bid and scheduled status in Gixen. A changed form, failed login
 or missing confirmation can stop the process. Check Gixen if the result is uncertain.
@@ -344,8 +354,11 @@ The `/api/v1` routes give a phone app the same figures the pages show. Prices ar
 `delivery` and an asking price before delivery and fees in `total`.
 
 For a bid review, `GET /api/v1/snipes/{item}` returns the terms and, only while a decision
-is pending, the current ticket. The phone sends `decision` (`approve` or `skip`), `ticket` and
-`key` as JSON in a same-origin POST to that path. An accepted approval starts the checks.
-Read the same path for the result. Never retry the POST after a lost response.
+is pending, the current ticket. For an eligible auction, `minimum_bid` and `maximum_bid`
+are inclusive USD bounds before delivery. Send the ticket and `decision` as JSON in a
+same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as a USD decimal
+string to approve an exact amount. Omitting `bid` approves the original suggestion if it
+still fits the limits. Older clients can still send a key, which Sleeper ignores. Read
+the same path for the result. Never retry the POST after a lost response.
 
-The UI has no login: run it behind an internal-only route.
+Sleeper relies on the gateway for sign-in. Use an authenticated internal route.

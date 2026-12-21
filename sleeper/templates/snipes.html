@@ -3,22 +3,77 @@
 {% block title %}Snipes{% endblock %}
 {% block main %}
 {{ fkp.page_head("Snipes", level=1) }}
-{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery, before taxes and fees. Each bid needs your approval.</p>
+{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery, before taxes and fees.</p>
 {% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Check Gixen for active bids and results.</p>{% endif %}
+{% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if rows %}
 <section class="panel">
-  {{ fkp.panel_head("PSA 10 auctions") }}
-  {% for q in rows %}
-  <div class="item">
-    <div>
-      <a href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
-      <p>{{ fkp.badge(labels[q.state], 'warn' if q.state in ('review', 'uncertain') else 'ok' if q.state == 'scheduled' else '') }}
-        · {{ q.ends | when }} · Bid {{ (q.bid / 100) | bid }} · {{ ((q.bid + q.delivery) / 100) | bid }} with delivery</p>
-    </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>PSA 10 auction</th><th class="r">Bid</th><th class="r">Actions</th></tr></thead>
+      <tbody>
+      {% for q in rows %}
+        {% set pending = enabled and q.state == "review" %}
+        {% set expanded = pending and q.ends and q.item_id == review %}
+        <tr id="snipe-{{ q.item_id }}"{% if expanded %} aria-selected="true"{% endif %}>
+          <td>
+            <div class="item">
+              {% if q.pic or (q.img and q.img.startswith("https://")) %}
+                {{ fkp.picture(q | pic(300), q.title, full=pictures.preview(q), id="snipe-" ~ q.item_id) }}
+              {% else %}<span class="thumb row no-ph">No photo</span>{% endif %}
+              <div>
+                <a class="title" href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
+                <div class="row">
+                  {% if pending %}{{ fkp.badge(labels[q.state], "warn") }}
+                  {% elif q.state == "uncertain" %}<strong>{{ labels[q.state] }}</strong>
+                  {% else %}<small>{{ labels[q.state] }}</small>{% endif %}
+                  <small>{{ q.ends | when if q.ends else "End unknown" }}</small>
+                </div>
+              </div>
+            </div>
+          </td>
+          <td class="r wide">
+            <small class="muted">{{ "Suggested" if pending else "Max bid" }}</small> <strong class="num">{{ (q.bid / 100) | bid }}</strong>
+            <div><small class="muted">{{ ((q.bid + q.delivery) / 100) | bid }} <span class="nowrap">with delivery</span></small></div>
+          </td>
+          <td>
+            {% if pending %}
+            <form class="acts" method="post" action="/snipes/{{ q.item_id }}?p={{ p - 1 if p > 1 and rows | length == 1 and not more else p }}">
+              <input type="hidden" name="ticket" value="{{ q.ticket }}">
+              {% if not q.ends %}<small>Wait for a new sweep</small>
+              {% elif not expanded %}
+                <a class="btn primary" href="/snipes?p={{ p }}&amp;review={{ q.item_id }}#snipe-{{ q.item_id }}">Approve</a>
+              {% else %}<a class="btn" href="/snipes?p={{ p }}#snipe-{{ q.item_id }}">Cancel</a>{% endif %}
+              {{ fkp.button("Dismiss", name="decision", value="skip") }}
+            </form>
+            {% else %}
+              <div class="acts"><a class="btn" href="/snipes/{{ q.item_id }}">Details</a></div>
+            {% endif %}
+          </td>
+        </tr>
+        {% if expanded %}
+        <tr aria-selected="true">
+          <td colspan="3">
+            {% if why %}<p role="alert">{{ why }}</p>
+            {% else %}
+              {% set editable = true %}
+              <div class="stack">
+                <div class="row">
+                  <a href="/deal/{{ q.item_id }}/psa" target="_blank" rel="noopener">Check the slab and sale history</a>
+                  <span class="muted">Last seen bid {{ q.usd | bid }} · Delivery {{ (q.delivery / 100) | bid }} · 90-day median {{ q.median | bid }} from {{ q.sales }} sales</span>
+                </div>
+                {% include "_snipe_form.html" %}
+              </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
-  {% endfor %}
 </section>
-{% elif p == 1 %}<section class="panel">{{ fkp.empty("No snipes yet", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
+{% elif p == 1 %}<section class="panel">{{ fkp.empty("No snipes to show", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
 {% if p > 1 or more %}
 <nav class="row" aria-label="Snipe pages">
   {% if p > 1 %}<a rel="prev" href="/snipes?p={{ p - 1 }}">Previous page</a>{% endif %}

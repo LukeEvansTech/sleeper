@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import datetime as dt
-import hmac
+import secrets
+import sqlite3
 import time
 from typing import Callable
 
@@ -15,6 +16,8 @@ from .config import Settings
 from .db import DB
 
 PER_PAGE = 50
+LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.active, l.ends AS listing_end FROM snipes s
+              LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'"""
 
 
 def links(db: DB, s: Settings, rows: list[dict]) -> None:
@@ -34,50 +37,47 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
+    def terms(c: sqlite3.Connection, q: dict, reserved: tuple[int, set[int], set[str]]):
+        total, held, prints = reserved
+        why = ""
+        limits = None
+        if q["state"] == "review":
+            end = api.stamp(q["ends"])
+            if not end:
+                raise HTTPException(409, "The auction end is unknown. Wait for a new sweep.")
+            if (
+                not q["active"]
+                or dt.datetime.fromisoformat(end) <= dt.datetime.now().astimezone() + snipes.BUFFER
+            ):
+                why = "The listing is inactive or too close to its end."
+            elif not snipes.has_recipient(db, s):
+                why = "Register a phone or configure notifications before approving a bid."
+            elif q["want_id"] in held or snipes.overlaps(q["printing"], prints):
+                why = "Another snipe for this want is reserved."
+            else:
+                limits = snipes.current(c, db, s, q, total)
+                if not limits:
+                    why = "The listing or want changed. Wait for a new sweep."
+                elif limits.maximum < limits.minimum:
+                    why = "This snipe would exceed the budget."
+        return why, limits
+
     def proposal(item: str) -> tuple[dict, str, int, snipes.BidRange | None]:
         with db.tx() as c:
             c.execute("BEGIN")
-            total, held, prints = snipes.reserved(c)
-            row = c.execute(
-                """SELECT s.*, l.img, l.pic, l.usd, l.active, l.ends AS listing_end FROM snipes s
-                           LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
-                           WHERE s.item_id=?""",
-                (item,),
-            ).fetchone()
+            row = c.execute(LISTINGS + " WHERE s.item_id=?", (item,)).fetchone()
             if not row or (not s.sniping and row["state"] == "review"):
                 raise HTTPException(404, "Snipe not found")
             q = dict(row)
             if q["state"] == "scheduled":
                 q["ends"] = snipes.auction_end(q)
-            why = ""
-            limits = None
-            if q["state"] == "review":
-                end = api.stamp(q["ends"])
-                if not end:
-                    raise HTTPException(409, "The auction end is unknown. Wait for a new sweep.")
-                if (
-                    not q["active"]
-                    or dt.datetime.fromisoformat(end)
-                    <= dt.datetime.now().astimezone() + snipes.BUFFER
-                ):
-                    why = "The listing is inactive or too close to its end."
-                elif not snipes.has_recipient(db, s):
-                    why = "Register a phone or configure notifications before approving a bid."
-                elif q["want_id"] in held or snipes.overlaps(q["printing"], prints):
-                    why = "Another snipe for this want is reserved."
-                else:
-                    limits = snipes.current(c, db, s, q, total)
-                    if not limits:
-                        why = "The listing or want changed. Wait for a new sweep."
-                    elif limits.maximum < limits.minimum:
-                        why = "This snipe would exceed the budget."
-        return q, why, total, limits
+            reserved = snipes.reserved(c)
+            why, limits = terms(c, q, reserved)
+        return q, why, reserved[0], limits
 
     @app.get("/api/v1/snipes/{item}")
     def phone_review(item: str):
         q, why, total, limits = proposal(item)
-        if not why and limits and not limits.allows(q["bid"]):
-            why = "This snipe would exceed the budget."
         return JSONResponse(
             {
                 "item_id": item,
@@ -89,6 +89,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "median": q["median"],
                 "sales": q["sales"],
                 "bid": q["bid"] / 100,
+                "minimum_bid": limits.minimum / 100 if limits and not why else None,
+                "maximum_bid": limits.maximum / 100 if limits and not why else None,
                 "delivery": q["delivery"] / 100,
                 "delivered": (q["bid"] + q["delivery"]) / 100,
                 "reserved": total / 100,
@@ -108,12 +110,17 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         status: int = 200,
         *,
         p: int = 1,
+        review: str = "",
         draft: str | None = None,
     ):
+        nonce = secrets.token_urlsafe(18)
         common = {
+            "nonce": nonce,
             "budget": s.snipes.budget,
             "labels": snipes.LABELS,
             "enabled": s.sniping,
+            "error": error,
+            "draft": draft,
         }
         if item:
             q, why, total, limits = proposal(item)
@@ -124,52 +131,72 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 q=q,
                 why=why,
                 limits=limits,
-                draft=draft,
-                error=error,
                 release=snipes.releasable(q),
                 **common,
             )
-            if (
-                request.method == "GET"
-                and q["state"] in ("checking", "sending")
-                and time.time() - q["updated"] < 300
-            ):
-                response.headers["Refresh"] = "5"
+            visible = [q]
         else:
             with db.tx() as c:
-                total = snipes.reserved(c)[0]
-            rows = db.all(
-                """SELECT * FROM snipes WHERE ? OR state!='review'
-                   ORDER BY CASE state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
+                c.execute("BEGIN")
+                reserved = snipes.reserved(c)
+                rows = [
+                    dict(row)
+                    for row in c.execute(
+                        LISTINGS + """ WHERE s.state!='skipped' AND (? OR s.state!='review')
+                        ORDER BY CASE s.state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
                             WHEN 'sending' THEN 1 WHEN 'review' THEN 2 WHEN 'scheduled' THEN 3 ELSE 4 END,
-                            CASE WHEN state='review' THEN ends END, updated DESC, item_id
-                   LIMIT ? OFFSET ?""",
-                s.sniping,
-                PER_PAGE + 1,
-                (p - 1) * PER_PAGE,
-            )
+                            CASE WHEN s.state='review' THEN s.ends END, s.updated DESC, s.item_id
+                        LIMIT ? OFFSET ?""",
+                        (s.sniping, PER_PAGE + 1, (p - 1) * PER_PAGE),
+                    )
+                ]
+                # Only the expanded row needs the full eligibility and spending checks.
+                why, limits = "", None
+                visible = rows[:PER_PAGE]
+                for row in visible:
+                    if row["state"] == "scheduled":
+                        row["ends"] = snipes.auction_end(row)
+                    row["ends"] = api.stamp(row["ends"])
+                    if row["state"] == "review" and row["item_id"] == review and row["ends"]:
+                        why, limits = terms(c, row, reserved)
             response = page(
                 request,
                 "snipes.html",
-                reserved=total,
-                rows=rows[:PER_PAGE],
+                reserved=reserved[0],
+                review=review,
+                why=why,
+                limits=limits,
+                rows=visible,
                 p=p,
                 more=len(rows) > PER_PAGE,
                 **common,
             )
+        # Never replace an open bid editor, even if another submission is still pending.
+        if (
+            request.method == "GET"
+            and not review
+            and any(
+                row["state"] in ("checking", "sending") and time.time() - row["updated"] < 300
+                for row in visible
+            )
+        ):
+            response.headers["Refresh"] = "5"
         response.headers.update(
             {
                 "Cache-Control": "no-store",
                 "Referrer-Policy": "same-origin",
-                "Content-Security-Policy": "frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+                "Content-Security-Policy": (
+                    "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; "
+                    f"script-src 'self' 'nonce-{nonce}'"
+                ),
             }
         )
         response.status_code = status
         return response
 
     @app.get("/snipes")
-    def index(request: Request, p: int = Query(1, ge=1, le=1_000_000)):
-        return render(request, p=p)
+    def index(request: Request, p: int = Query(1, ge=1, le=1_000_000), review: str = ""):
+        return render(request, p=p, review=review)
 
     @app.get("/snipes/{item}")
     def review(request: Request, item: str):
@@ -184,13 +211,16 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         tasks: BackgroundTasks,
         ticket: str,
         decision: str,
-        key: str,
         bid: str | None = None,
     ):
-        if request.headers.get("origin") != s.snipe_origin or not hmac.compare_digest(
-            key.strip().encode(), s.snipes.key.strip().encode()
+        # Match the gateway's decision paths exactly, before any URL decoding.
+        if request.scope.get("raw_path") not in (
+            f"/snipes/{item}".encode(),
+            f"/api/v1/snipes/{item}".encode(),
         ):
-            raise HTTPException(403, "Approval refused. Check the site address and approval key.")
+            raise HTTPException(403, "Use the original review link.")
+        if request.headers.get("origin") != s.snipe_origin:
+            raise HTTPException(403, "Approval refused. Check the site address.")
         try:
             approved = snipes.decide(db, s, item, ticket, decision, bid)
         except snipes.Refused as exc:
@@ -202,8 +232,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
     def phone_decide(request: Request, item: str, tasks: BackgroundTasks, body: dict[str, str]):
         action = body.get("decision", "")
         if action not in ("approve", "skip"):
-            raise HTTPException(400, "Choose whether to approve or skip this bid.")
-        decide(request, item, tasks, body.get("ticket", ""), action, body.get("key", ""))
+            raise HTTPException(400, "Choose whether to approve or dismiss this bid.")
+        decide(request, item, tasks, body.get("ticket", ""), action, body.get("bid"))
         return {"state": "checking" if action == "approve" else "skipped"}
 
     @app.post("/snipes/{item}")
@@ -213,13 +243,21 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         tasks: BackgroundTasks,
         ticket: str = Form(""),
         decision: str = Form(""),
-        key: str = Form(""),
+        p: int | None = Query(None, ge=1, le=1_000_000),
         bid: str = Form(""),
     ):
         try:
-            decide(request, item, tasks, ticket, decision, key, bid)
+            decide(request, item, tasks, ticket, decision, bid)
         except HTTPException as exc:
             return render(
-                request, item, exc.detail, exc.status_code, draft=bid if len(bid) <= 10 else ""
+                request,
+                "" if p else item,
+                exc.detail,
+                exc.status_code,
+                p=p or 1,
+                review=item if decision == "approve" else "",
+                draft=bid if len(bid) <= 10 else "",
             )
+        if p is not None or decision == "skip":
+            return RedirectResponse(f"/snipes?p={p}" if p and p > 1 else "/snipes", status_code=303)
         return RedirectResponse(f"/snipes/{item}", status_code=303)

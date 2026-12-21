@@ -121,9 +121,10 @@ def env(tmp_path, monkeypatch):
 def test_low_snipe_without_a_deal_and_exact_approval(env):
     e = env
     assert not e.db.one("SELECT deal FROM listings")["deal"]
-    assert e.q()["state"] == "review" and e.q()["bid"] == 3498 and e.q()["delivery"] == 500
+    assert e.q()["state"] == "review" and e.q()["bid"] == 3398 and e.q()["delivery"] == 500
     assert len(e.notices) == 1 and e.notices[0][0][3] == URL + PATH
     assert e.notices[0][1]["open"] == f"deals/{ITEM}/psa"
+    assert "bid $33.98, $38.98 with delivery" in e.notices[0][0][2]
     e.run()
     assert len(e.notices) == 1 and e.q()["notified"]
     assert "Needs approval" in e.client.get("/snipes").text
@@ -134,7 +135,7 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     photo, approval = page.text.split('<form method="post" action="/snipes/', 1)
     assert 'popovertarget="fk-zoom-listing"' in photo and "s-l1600.jpg" in photo
     assert "popover" not in approval
-    assert re.search(r'name="bid"\s+value="34.98"', page.text) and "$39.98" in page.text
+    assert re.search(r'name="bid"\s+value="33.98"', page.text) and "$38.98" in page.text
     assert "s-l500.jpg" in photo or "/img/" in photo
     assert "Taxes, import charges and onward shipping are extra" in page.text
     assert "no-store" in page.headers["cache-control"]
@@ -151,12 +152,12 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert "Scheduled on Gixen" in e.notices[-1][0][1]
     assert e.post().status_code == 409
     e.run()
-    assert e.calls == [(ITEM, 3498)] and len(e.notices) == 2
+    assert e.calls == [(ITEM, 3398)] and len(e.notices) == 2
     assert "Approve bid" not in e.client.get(PATH).text
-    assert "$39.98" in e.client.get("/snipes").text
+    assert "$38.98" in e.client.get("/snipes").text
 
 
-@pytest.mark.parametrize("multiplier,bid", [(1, 34.98), (4, 44.98)])
+@pytest.mark.parametrize("multiplier,bid", [(1, 33.98), (4, 43.68)])
 def test_auction_without_ceiling_enters_review_outside_deals(env, multiplier, bid):
     want = env.w.copy()
     del want["max"]
@@ -201,6 +202,7 @@ def test_zero_ceiling_rules_out_bid_review(env):
     assert env.q()["state"] == "review" and env.q()["delivery"] == 0
     env.notices.clear()
     env.db.save_want(env.w | {"max": {"any": 0}}, 1)
+    assert not env.client.get("/api/v1" + PATH).json()["market"]["explanation"]
     assert env.post().status_code == 409 and not env.calls
     env.run()
     assert env.q()["state"] == "expired"
@@ -236,7 +238,7 @@ def test_disabled_sniping_keeps_reservations_and_sends_results(env, before, afte
     assert snipes.LABELS[after] in client.get("/snipes").text
     assert client.get(f"/api/v1/deals/{ITEM}/psa").json()["gixen_url"] == URL + PATH
     page = client.get(PATH).text
-    assert "Sniping is off" in page and "$39.98" in page and "Approval key" not in page
+    assert "Sniping is off" in page and "$38.98" in page and "Approval key" not in page
     for action in ("release", "approve"):
         data = {"decision": action, "ticket": env.q()["ticket"]}
         assert client.post(PATH, data=data, headers={"origin": URL}).status_code == 405
@@ -269,7 +271,7 @@ def test_approval_uses_browser_origin(env):
     def configured(url):
         return replace(env.s, common=replace(env.s.common, public_url=url))
 
-    data = {"decision": "approve", "ticket": env.q()["ticket"], "bid": "34.98"}
+    data = {"decision": "approve", "ticket": env.q()["ticket"], "bid": "33.98"}
     for invalid in ("http://sleeper.example", URL + ":bad", URL + "/other", URL + "?test"):
         assert not configured(invalid).sniping
     port = configured(URL + ":8443")
@@ -280,7 +282,7 @@ def test_approval_uses_browser_origin(env):
     standard = configured("https://SLEEPER.EXAMPLE:443")
     client = TestClient(create_app(standard, env.db), base_url=URL)
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
-    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+    assert response.status_code == 303 and env.calls == [(ITEM, 3398)]
 
 
 def test_skip_is_final(env):
@@ -323,7 +325,7 @@ def test_new_quote_replaces_ticket_and_failed_notice_retries(env, monkeypatch):
     env.db.save_want(env.w | {"max": {"any": 30}}, 1)
     monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
     env.run()
-    assert env.q()["bid"] == 2498 and not env.q()["notified"]
+    assert env.q()["bid"] == 2427 and not env.q()["notified"]
     assert env.q()["ticket"] != old and env.post(ticket=old).status_code == 409
     monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "sent")
     env.run(notify_on=False)
@@ -445,7 +447,10 @@ def test_approval_from_chromium(env):
 
     def serve(route):
         req = route.request
-        if req.url != URL + PATH:
+        if req.url.startswith(URL + "/design/") and req.method == "GET":
+            asset = env.client.get(req.url)
+            route.fulfill(headers=dict(asset.headers), body=asset.content)
+        elif req.url != URL + PATH:
             route.abort()
         elif req.method == "GET":
             route.fulfill(headers=dict(review.headers), body=review.content)
@@ -459,6 +464,7 @@ def test_approval_from_chromium(env):
         page.route("**/*", serve)
         page.goto(URL + PATH)
         assert not page.locator("[name=key]").count()
+        assert page.locator("#bid-steps").is_hidden()
         page.get_by_role("button", name="Approve bid").click()
         browser.close()
 
@@ -466,7 +472,7 @@ def test_approval_from_chromium(env):
     headers, body = submitted[0]
     assert headers.get("origin") == URL
     response = env.client.post(PATH, headers=headers, content=body, follow_redirects=False)
-    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+    assert response.status_code == 303 and env.calls == [(ITEM, 3398)]
 
 
 def test_only_changed_bid_terms_need_another_alert(env):
@@ -497,7 +503,7 @@ def test_same_photo_at_different_sizes(env):
     env.run()
     env.item["image"]["imageUrl"] = "https://i.ebayimg.com/images/g/abc/1000x1000.jpg"
     assert env.post(ticket=ticket).status_code == 303
-    assert env.calls == [(ITEM, 3498)]
+    assert env.calls == [(ITEM, 3398)]
 
 
 def test_unverified_browser_image_cannot_reuse_a_cached_slab_check(env):
@@ -536,7 +542,7 @@ def test_scheduled_reservation_covers_the_whole_auction(env, monkeypatch):
     assert env.q()["state"] == "closed" and env.post().status_code == 409
     with env.db.tx() as c:
         assert snipes.reserved(c)[0] == 0
-    assert env.calls == [(ITEM, 3498)]
+    assert env.calls == [(ITEM, 3398)]
 
 
 @pytest.mark.parametrize("before,after", [(91, 91), (90, 121), (90, 120)])
@@ -575,7 +581,7 @@ def test_invalid_snipe_limit_disables_only_bidding(env, monkeypatch, limit, bad)
 
 def test_different_photo_order_on_browse_read(env):
     env.item["additionalImages"].reverse()
-    assert env.post().status_code == 303 and env.calls == [(ITEM, 3498)]
+    assert env.post().status_code == 303 and env.calls == [(ITEM, 3398)]
 
 
 def test_changed_main_photo_with_same_gallery(env):
@@ -601,7 +607,7 @@ def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
     assert env.q()["state"] == "review" and env.q()["ticket"] != ticket
     assert "Needs approval" in env.notices[-1][0][1]
     assert env.post(ticket=ticket).status_code == 409 and not env.calls
-    assert env.post().status_code == 303 and env.calls == [(ITEM, 3498)]
+    assert env.post().status_code == 303 and env.calls == [(ITEM, 3398)]
 
 
 def test_duplicate_wants_with_different_reference_photos(env):
@@ -689,7 +695,7 @@ def test_phone_only_needs_a_registered_device(env):
     assert settings.sniping
     client = TestClient(create_app(settings, env.db), base_url=URL)
     run = env.db.one("SELECT last_run FROM listings")["last_run"]
-    data = {"decision": "approve", "ticket": env.q()["ticket"], "bid": "34.98"}
+    data = {"decision": "approve", "ticket": env.q()["ticket"], "bid": "33.98"}
     assert not snipes.candidates(env.db, settings, run, checked=True)
     assert "Approve bid" not in client.get(PATH).text
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
@@ -698,7 +704,7 @@ def test_phone_only_needs_a_registered_device(env):
     assert ITEM in snipes.candidates(env.db, settings, run, checked=True)
     assert "Approve bid" in client.get(PATH).text
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
-    assert response.status_code == 303 and env.calls == [(ITEM, 3498)]
+    assert response.status_code == 303 and env.calls == [(ITEM, 3398)]
 
 
 def test_search_reordering_preserves_only_unchanged_photos(env):
@@ -776,7 +782,7 @@ def test_watchlist_favourites_are_independent_of_approval(env):
     assert page["reserved"] == 0 and page["budget"] == 100
     (bid,) = page["snipes"]
     (listing,) = page["favourites"]
-    assert bid["bid"] == 34.98 and bid["delivered"] == 39.98
+    assert bid["bid"] == 33.98 and bid["delivered"] == 38.98
     assert bid["status"] == {"state": "review", "label": "Needs approval", "url": URL + PATH}
     assert listing["snipe"] == bid["status"] and listing["saved"]
     assert client.get(f"/api/v1/deals/{ITEM}/psa").json()["saved"]
@@ -786,9 +792,9 @@ def test_watchlist_favourites_are_independent_of_approval(env):
     for _ in range(2):
         assert client.delete(path).json() == {"saved": False}
     page = client.get(watch).json()
-    assert not page["favourites"] and page["reserved"] == 39.98
+    assert not page["favourites"] and page["reserved"] == 38.98
     assert page["snipes"][0]["status"]["label"] == "Snipe set"
-    assert env.calls == [(ITEM, 3498)]
+    assert env.calls == [(ITEM, 3398)]
     # A listing or its want may disappear, but the reservation is independent.
     env.db.run("DELETE FROM listings")
     assert client.get(watch).json()["snipes"][0]["status"]["url"] == URL + PATH
@@ -835,7 +841,7 @@ def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
     fresh = page()
     assert not fresh["stale"] and len(fresh["snipes"]) == 1
     assert fresh["snipes"][0]["status"]["label"] == "Check Gixen"
-    assert fresh["reserved"] == 39.98 and env.q()["state"] == "scheduled"
+    assert fresh["reserved"] == 38.98 and env.q()["state"] == "scheduled"
     assert not env.calls
 
 
@@ -881,7 +887,7 @@ def test_phone_review_and_approval(env):
     q = response.json()
     assert response.headers["Cache-Control"] == "no-store"
     assert q["item_id"] == ITEM and q["ticket"] == env.q()["ticket"]
-    assert q["bid"] == 34.98 and q["delivery"] == 5 and q["delivered"] == 39.98
+    assert q["bid"] == 33.98 and q["delivery"] == 5 and q["delivered"] == 38.98
     assert q["last_bid"] == 12 and q["sales"] == 3 and q["median"] == 80
     assert q["budget"] == 100 and q["reserved"] == 0 and not q["reason"]
     assert q["image_full"].endswith("/s-l1600.jpg")
@@ -914,12 +920,12 @@ def test_phone_review_and_approval(env):
     assert response.json() == {"state": "checking"}
     result = env.client.get(path).json()
     assert result["ticket"] is None and result["state"] == "scheduled"
-    assert result["reserved"] == 39.98
+    assert result["reserved"] == 38.98
     env.db.run("DELETE FROM listings")
     result = env.client.get(path).json()
     assert result["state"] == "scheduled" and not result["image"] and result["last_bid"] is None
     assert env.client.post(path, headers=headers, json=body).status_code == 409
-    assert env.post().status_code == 409 and env.calls == [(ITEM, 3498)]
+    assert env.post().status_code == 409 and env.calls == [(ITEM, 3398)]
 
 
 def test_phone_refusal_and_skip(env):

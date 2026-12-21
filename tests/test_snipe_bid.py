@@ -109,6 +109,60 @@ def test_no_room_for_the_next_bid(env):
     assert env.post(bid="12.50").status_code == 409 and not env.calls
 
 
+def test_old_suggestion_needs_a_new_ticket_even_if_the_amount_is_still_valid(env, monkeypatch):
+    with monkeypatch.context() as old:
+        old.setattr(snipes.value, "review_bid", snipes.value.snipe_bid)
+        env.run()
+    assert env.q()["bid"] == 3498
+    data = {"ticket": env.q()["ticket"], "decision": "approve"}
+    path = "/api/v1" + PATH
+    assert env.client.post(path, headers={"Origin": URL}, json=data).status_code == 409
+    assert env.post(bid="30.00").status_code == 409
+    assert "Approve bid" not in env.client.get(PATH).text
+    env.run()
+    assert env.q()["bid"] == 3398 and env.q()["ticket"] != data["ticket"]
+    assert "$34.98" in env.notices[-2][0][2] and "$33.98" in env.notices[-1][0][2]
+    assert env.post(ticket=data["ticket"], bid="30.00").status_code == 409 and not env.calls
+
+
+def test_changed_suggestion_stops_an_unsubmitted_approval(env, monkeypatch):
+    with monkeypatch.context() as old:
+        old.setattr(snipes.value, "review_bid", snipes.value.snipe_bid)
+        env.run()
+        approved = snipes.decide(env.db, env.s, ITEM, env.q()["ticket"], "approve", "30.00")
+        assert env.q()["state"] == "checking"
+    snipes.submit(env.db, env.s, approved)
+    assert env.q()["state"] == "stopped" and not env.calls
+    assert env.client.get("/api/v1" + PATH).json()["reserved"] == 0
+
+
+def test_new_suggestion_preserves_a_previously_scheduled_bid(env, monkeypatch):
+    with monkeypatch.context() as old:
+        old.setattr(snipes.value, "review_bid", snipes.value.snipe_bid)
+        env.run()
+        assert env.post().status_code == 303
+    env.run()
+    terms = env.client.get("/api/v1" + PATH).json()
+    assert terms["state"] == "scheduled" and (terms["bid"], terms["reserved"]) == (34.98, 39.98)
+    assert env.calls == [(ITEM, 3498)]
+
+
+def test_suggestion_stays_stable_when_auction_minimum_leaves_little_room(env):
+    terms = env.client.get("/api/v1" + PATH).json()
+    assert (terms["bid"], terms["maximum_bid"]) == (33.98, 35)
+    env.item["currentBidPrice"]["value"] = "33.50"
+    env.run()
+    fresh = env.client.get("/api/v1" + PATH).json()
+    assert fresh["ticket"] != terms["ticket"]
+    assert (fresh["minimum_bid"], fresh["bid"], fresh["maximum_bid"]) == (34.50, 34.98, 35)
+    assert env.post(ticket=terms["ticket"], bid="34.80").status_code == 409 and not env.calls
+    env.item["currentBidPrice"]["value"] = "33.75"
+    env.run()
+    assert env.q()["ticket"] == fresh["ticket"] and len(env.notices) == 2
+    assert env.post(ticket=fresh["ticket"], bid="34.80").status_code == 303
+    assert env.calls == [(ITEM, 3480)]
+
+
 def test_custom_bid_obeys_card_ceiling_including_delivery(env):
     env.db.save_want(env.w | {"max": {"any": 25}}, 1)
     env.run()
@@ -132,8 +186,8 @@ def test_edit_bid_in_chromium(env):
         page.route("**/*", lambda route: route.abort())
         page.set_content(review.text)
         amount = page.get_by_label("Gixen max bid (USD)")
-        assert amount.input_value() == "34.98"
-        assert page.locator("#total").inner_text() == "$39.98 with delivery"
+        assert amount.input_value() == "33.98"
+        assert page.locator("#total").inner_text() == "$38.98 with delivery"
         assert not page.get_by_label("Approval key").count()
         amount.fill("30")
         page.evaluate("""document.addEventListener("submit", event => {
@@ -144,7 +198,53 @@ def test_edit_bid_in_chromium(env):
         assert not page.locator("body").get_attribute("data-submitted")
         assert page.locator("#total").inner_text() == "$35.00 with delivery"
         assert page.get_by_role("button", name="Approve bid of $30.00").is_visible()
-        amount.fill("35.01")
+        up = page.get_by_role("button", name="+1% Increase bid")
+        down = page.get_by_role("button", name="−1% Decrease bid")
+        up.click()
+        assert amount.input_value() == "30.31"
+        down.click()
+        assert amount.input_value() == "30.00"
+        amount.fill("34.87")
+        up.click()
+        assert amount.input_value() == "34.98" and up.is_disabled()
+        amount.fill("12.52")
+        down.click()
+        assert amount.input_value() == "12.51" and down.is_disabled()
+        up.click()
+        assert amount.input_value() == "12.52"
+        up.click()
+        amount.fill("30.00")
+        down.click()
+        assert amount.input_value() == "29.71"
+        page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+        assert amount.input_value() == "29.71"
+        up.click()
+        assert amount.input_value() == "30.00"
+        down.click()
+        amount.evaluate("input => { input.value = '25.00' }")
+        page.evaluate("window.dispatchEvent(new Event('pageshow'))")
+        assert amount.input_value() == "25.00"
+        up.click()
+        assert amount.input_value() == "25.26"
+        amount.evaluate("input => { input.value = '20.00' }")
+        up.click()
+        assert amount.input_value() == "20.00"
+        assert page.locator("#total").inner_text() == "$25.00 with delivery"
+        up.click()
+        assert amount.input_value() == "20.21"
+        for invalid in ("", "0", "1e1", "30.123", "35.01"):
+            amount.fill(invalid)
+            assert up.is_disabled() and down.is_disabled()
+        assert not page.locator("body").get_attribute("data-submitted")
         assert not amount.evaluate("input => input.checkValidity()")
         assert not page.locator("#total").inner_text()
+        approve = page.get_by_role("button", name="Approve bid")
+        amount.evaluate("input => { input.value = '24.13' }")
+        approve.click()
+        assert amount.evaluate("input => input.checkValidity()")
+        assert approve.inner_text() == "Approve bid of $24.13"
+        amount.evaluate("input => { input.value = '' }")
+        approve.click()
+        assert approve.inner_text() == "Approve bid" and not page.locator("#total").inner_text()
+        assert not page.locator("body").get_attribute("data-submitted")
         browser.close()

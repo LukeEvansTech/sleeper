@@ -49,6 +49,8 @@ def test_queue_photos_and_review(env):
     assert auction["image"] == review["image"] == "/img/slab.jpg"
     assert auction["image_full"] == review["image_full"]
     assert review["minimum_bid"] == 12.50 and review["maximum_bid"] == 35
+    assert review["common_endings"] == list(snipes.value.COMMON_ENDINGS)
+    assert all(isinstance(n, int) and 0 <= n <= 99 for n in review["common_endings"])
     assert not env.calls
 
 
@@ -84,7 +86,7 @@ def test_dismiss_only_the_reviewed_ticket(env, monkeypatch):
     assert PATH not in result.text and "123456789013" in result.text
     env.run()
     assert env.q()["state"] == "skipped" and not env.calls
-    assert env.client.get("/api/v1" + PATH).json()["reserved"] == 39.98
+    assert env.client.get("/api/v1" + PATH).json()["reserved"] == 38.98
 
 
 def test_changed_auction_cannot_be_approved_from_the_queue(env):
@@ -97,8 +99,11 @@ def test_changed_auction_cannot_be_approved_from_the_queue(env):
 
 
 @pytest.mark.usefixtures("require_chromium")
-@pytest.mark.parametrize("action", ["suggestion", "custom", "dismiss"])
-def test_queue_in_chromium(env, action):
+@pytest.mark.parametrize(
+    "action,expected",
+    [("suggestion", 3398), ("custom", 2401), ("steps", 3466), ("dismiss", 0), ("no-js", 3398)],
+)
+def test_queue_in_chromium(env, action, expected):
     """Intercept every request and send only Sleeper requests to the local test app."""
     from playwright.sync_api import sync_playwright
 
@@ -127,7 +132,11 @@ def test_queue_in_chromium(env, action):
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page(offline=True, viewport={"width": 375, "height": 750})
+        page = browser.new_page(
+            offline=True,
+            java_script_enabled=action != "no-js",
+            viewport={"width": 375, "height": 750},
+        )
         page.route("**/*", serve)
         page.goto(URL + "/snipes")
         if action == "dismiss":
@@ -137,14 +146,33 @@ def test_queue_in_chromium(env, action):
         else:
             page.get_by_role("link", name="Approve", exact=True).click()
             amount = page.get_by_label("Gixen max bid (USD)")
-            assert amount.input_value() == "34.98" and not env.calls
+            assert amount.input_value() == "33.98" and not env.calls
             assert not page.locator('[name="key"]').count()
+            if action == "no-js":
+                assert page.locator("#bid-steps").is_hidden()
             if action == "custom":
                 amount.fill("24.01")
                 assert page.locator("#total").inner_text() == "$29.01 with delivery"
+            if action == "steps":
+                amount.evaluate("input => { input.value = '31.00' }")
+                page.get_by_role("button", name="Approve bid of $33.98").click()
+                assert page.get_by_role("button", name="Approve bid of $31.00").is_visible()
+                assert not redirects and not env.calls
+                amount.fill("33.98")
+                up = page.get_by_role("button", name="+1% Increase bid")
+                down = page.get_by_role("button", name="−1% Decrease bid")
+                for value in ("34.32", "34.66", "34.98"):
+                    up.click()
+                    assert amount.input_value() == value
+                assert up.is_disabled()
+                down.click()
+                assert amount.input_value() == "34.66"
+                assert page.locator("#total").inner_text() == "$39.66 with delivery"
+                assert page.get_by_role("button", name="Approve bid of $34.66").is_visible()
+                assert not redirects and not env.calls
             page.get_by_role("button", name="Approve bid").click()
             page.get_by_text("Scheduled on Gixen").wait_for()
-            assert env.calls == [(ITEM, 2401 if action == "custom" else 3498)]
+            assert env.calls == [(ITEM, expected)]
             assert not page.get_by_role("button", name="Dismiss").count()
         assert redirects == ["/snipes"]
         browser.close()

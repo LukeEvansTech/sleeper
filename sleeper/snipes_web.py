@@ -11,7 +11,7 @@ from typing import Callable
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from . import api, pictures, snipe_market, snipes
+from . import api, pictures, snipe_market, snipes, value
 from .config import Settings
 from .db import DB
 
@@ -109,6 +109,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "median": q["median"],
                 "sales": q["sales"],
                 "bid": q["bid"] / 100,
+                "common_endings": value.COMMON_ENDINGS,
                 "minimum_bid": limits.minimum / 100 if limits and not why else None,
                 "maximum_bid": limits.maximum / 100 if limits and not why else None,
                 "delivery": q["delivery"] / 100,
@@ -141,6 +142,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             "enabled": s.sniping,
             "error": error,
             "draft": draft,
+            "common_endings": value.COMMON_ENDINGS,
         }
         if item:
             q, why, total, limits = proposal(item)

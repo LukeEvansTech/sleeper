@@ -104,7 +104,10 @@ def read(c: sqlite3.Connection, s: Settings, w: dict, star: str, defaults: dict)
         explanation = f"{s.snipes.percent}% of the {source} (${basis:.2f}) gives ${target/100:.2f}."
         if limit < target:
             explanation += f" The {cap} limit caps that at ${limit/100:.2f}."
-        explanation += " We subtract delivery and avoid common bid endings."
+        explanation += (
+            " We subtract delivery, leave about 3% room to raise the bid when possible"
+            " and skip common bid endings."
+        )
     return {
         "days": days,
         "median": midpoint,

@@ -143,8 +143,14 @@ favourite leaves any bid and its reservation alone. Ended is under **More**.
 Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes every ten minutes,
 even with approvals off. A failed read keeps the last result, shows a warning and waits
 an hour. Each further failure doubles the wait up to one day.
-The phone shows the last check and marks listings with their snipe status. Manually added
-snipes count only in Gixen. Reading My Snipes never changes a reservation or places a bid.
+Watchlist shows **Won** or **Lost** for confirmed results, including bids you added in
+Gixen. Sleeper checks the mirror when available before reporting a loss. A live outbid,
+a missing snipe or an unrecognized status never counts as a loss. Results stay visible
+for a week from the first confirmation even if Gixen removes them sooner.
+
+The first successful check for an account is silent. After that, Sleeper sends a notification
+for each new result. Tap it to open the listing if Sleeper has it. Failed alerts are retried
+on later checks. Reading My Snipes never changes a reservation or places a bid.
 
 Approvals are off by default. When enabled, open **Snipes** on the site or tap **Review bid**
 under **Watchlist → Needs approval**. A notification still opens the deal with the same button.
@@ -196,7 +202,7 @@ While a bid is reserved, Sleeper blocks other bids for that want or printing. If
 lacks a collector number, Sleeper compares the name, set and language. The budget covers
 Sleeper submissions only.
 
-Check the result in Gixen and record wins in Owned before using **Release reservation**.
+Check the result in Watchlist or Gixen and record wins in Owned before using **Release reservation**.
 Sleeper also checks Owned for duplicate wants of the same printing. Confirmed bids stay
 locked through the auction's final minute, even if you cancel in Gixen. For an uncertain
 result, wait at least five minutes and confirm the bid has ended or is absent before

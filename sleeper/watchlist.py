@@ -6,7 +6,7 @@ import datetime as dt
 import time
 
 from fastapi import FastAPI, HTTPException
-from fieldkit import scheduler
+from fieldkit import delivery, scheduler
 from fieldkit.db import fingerprint
 
 from . import gixen, pictures, snipes
@@ -14,6 +14,8 @@ from .config import Settings
 from .db import DB
 
 MY_SNIPES = "https://www.gixen.com/main/"
+RESULTS = {"won", "lost"}
+WEEK = 7 * 86400
 LABELS = {
     "review": "Needs approval",
     "checking": "Checking Gixen",
@@ -47,13 +49,69 @@ def poll(db: DB, s: Settings) -> None:
         return
     if db.one("SELECT 1 FROM snipes WHERE state IN ('checking','sending')"):
         return
+    account = fingerprint(s.snipes.username)
     rows = gixen.poll(s.snipes)
     if rows is None:
         delay = min(last.get("delay", 1800) * 2, 86400)
         last.update(failed=True, retry=now + delay, delay=delay)
     else:
+        # Record before replacing the snapshot. First sync is a silent baseline, including
+        # results already visible before the upgrade. An explicit result can follow "check".
+        previous = last.get("items", {})
+        with db.tx() as c:
+            for item, result in rows.items():
+                if result in RESULTS:
+                    due = last.get("checked") and previous.get(item) not in RESULTS
+                    c.execute(
+                        """INSERT INTO snipe_results (account,item_id,result,observed,alert)
+                           VALUES (?,?,?,?,?) ON CONFLICT(account,item_id)
+                           DO UPDATE SET result=excluded.result, observed=excluded.observed,
+                                         alert='pending' WHERE result!=excluded.result""",
+                        (account, item, result, now, "pending" if due else "baseline"),
+                    )
         last = {"items": rows, "checked": now, "retry": now + 600}
-    db.put("my_snipes", last | {"account": fingerprint(s.snipes.username)})
+    db.put("my_snipes", last | {"account": account})
+    _tell_results(db, s, account)
+
+
+def _tell_results(db: DB, s: Settings, account: str) -> None:
+    """A failed alert stays due even after Gixen removes the row from My Snipes."""
+    if not snipes.has_recipient(db, s):
+        return
+    for row in db.all(
+        "SELECT item_id,result FROM snipe_results WHERE account=? AND alert='pending'", account
+    ):
+        item, result = row["item_id"], row["result"]
+        listing = db.one(
+            """SELECT title,kind FROM listings JOIN wants ON wants.id=listings.want_id
+               WHERE item_id=? ORDER BY kind='psa' DESC LIMIT 1""",
+            item,
+        )
+        path = f"{item}/{listing['kind']}" if listing else ""
+        title = listing["title"] if listing else f"eBay item {item}"
+        # FieldKit keeps separate receipts. Retry a refusal without repeating a
+        # successful push, even if the process stopped before the database update.
+        receipt = delivery.deliver(
+            db,
+            s.common,
+            f"snipe-result/{account}/{item}/{result}",
+            f"You {result} the auction",
+            title,
+            s.common.link(f"/deal/{path}") if path else "",
+            "Open listing",
+            open=f"deals/{path}" if path else None,
+            collapse=f"snipe/{item}",
+        )
+        paths = {*receipt.channels, receipt.phone} - {"off"}
+        if paths and "failed" not in paths:
+            db.run(
+                """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?
+                   AND result=? AND alert='pending'""",
+                "unknown" if "unknown" in paths else "sent",
+                account,
+                item,
+                result,
+            )
 
 
 def start(db: DB, s: Settings) -> None:
@@ -83,6 +141,14 @@ class Index:
         self.stale = bool(last.get("failed") or (checked and time.time() - checked > 1200))
         self.checked = _stamp(checked)
         remote = last.get("items", {})
+        if last:
+            # Keep a recent result on the phone when it drops off My Snipes.
+            for result in db.all(
+                "SELECT item_id,result FROM snipe_results WHERE account=? AND observed>=?",
+                last["account"],
+                int(time.time()) - WEEK,
+            ):
+                remote.setdefault(result["item_id"], result["result"])
         self.bids: dict[str, dict] = {}
         with db.tx() as c:
             c.execute("BEGIN")
@@ -104,9 +170,13 @@ class Index:
                     or end <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     continue
-                if state == "scheduled" and checked > q["updated"]:
-                    # A cancellation, a missing row or a different result never unlocks a bid.
-                    state = remote.get(item, "check")
+                if checked > q["updated"]:
+                    # Show the outcome independently of the reservation. Even an uncertain
+                    # submission stays locked until the owner releases it.
+                    if state == "scheduled" or (
+                        state == "uncertain" and remote.get(item) in RESULTS
+                    ):
+                        state = remote.get(item, "check")
                 self.bids[item] = {
                     "title": q["title"],
                     "state": state,

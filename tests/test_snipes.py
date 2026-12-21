@@ -752,7 +752,13 @@ def test_watchlist_favourites_are_independent_of_approval(env):
 def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
     from sleeper import watchlist
 
-    results = iter([{ITEM: "scheduled", "123456789013": "scheduled"}, None, {}])
+    results = iter(
+        [
+            gixen.Snapshot({ITEM: "scheduled", "123456789013": "scheduled"}, False),
+            None,
+            gixen.Snapshot({}, False),
+        ]
+    )
     monkeypatch.setattr(gixen, "poll", lambda _: next(results))
     now = env.q()["updated"] + 10
     monkeypatch.setattr(watchlist, "time", SimpleNamespace(time=lambda: now))

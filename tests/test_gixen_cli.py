@@ -56,6 +56,8 @@ SITE = r"""
           if (scenario.endsWith("unknown-won")) {
             html = html.replace("BID UNDER ASKING PRICE", "PENDING").replace("Gixen Mirror - Miami", "Backup");
           }
+          if (scenario.endsWith("absolute-won")) html = html.replace('href="/main/', 'href="https://www.gixen.com/main/');
+          if (scenario.endsWith("foreign")) html = html.replace('href="/main/', 'href="https://other.example/main/');
           if (scenario.endsWith("unsafe")) html = html.replace("mirror=2", "mirror=2&action=delete");
           if (scenario.endsWith("paged") || scenario.endsWith("offline")) {
             html += '<tr><th>Item #</th><th>Bid</th><th>Status</th></tr>' +
@@ -248,11 +250,13 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch, ca
         ("existing", {"123456789012": "scheduled"}),
         ("empty", {}),
         ("paired-existing", {"123456789012": "scheduled"}),
-        ("inputs", {"123456789013": "outbid"}),
+        ("inputs", {"123456789013": "outbid", "123456789014": "check"}),
         ("paired-result-lost", {"123456789012": "lost"}),
         ("paired-result-won", {"123456789012": "won"}),
         ("paired-result-pending", {"123456789012": "check"}),
         ("paired-result-unknown-won", {"123456789012": "won"}),
+        ("paired-result-absolute-won", {"123456789012": "won"}),
+        ("paired-result-foreign", {"123456789012": "check"}),
         ("paired-result-unsafe", {"123456789012": "check"}),
         ("paired-result-missing", {"123456789012": "check"}),
         ("paired-result-paged", {"123456789012": "check", "123456789013": "scheduled"}),
@@ -275,7 +279,8 @@ def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
     site = SITE.replace(
         'if (scenario === "missing")',
         """if (scenario === "inputs") html = '<table><tr><td>Title SCHEDULED</td>' +
-             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr></table>';
+             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr>' +
+             '<tr><td><input name="editmaxbid_123456789014"></td><td>WON</td></tr></table>';
            if (scenario === "missing")""",
     )
     script = tmp_path / "poll.js"
@@ -286,4 +291,8 @@ def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
     source = source.replace("www.gixen.com", "gixen.example")
     script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
     monkeypatch.setattr(gixen, "SCRIPT", script)
-    assert gixen.poll(Snipes(username="tester", password="fake")) == expected
+    result = gixen.poll(Snipes(username="tester", password="fake"))
+    if expected is None:
+        assert result is None
+    else:
+        assert result == gixen.Snapshot(expected, scenario.startswith("paired-result"))

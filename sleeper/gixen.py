@@ -15,7 +15,7 @@ import urllib.parse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from .config import Snipes
 
@@ -104,17 +104,25 @@ def _session(opts: Snipes, item: str = "", bid: int = 0) -> Iterator[Callable[[s
                 pass  # The isolated session also has an idle timeout.
 
 
-def poll(opts: Snipes) -> dict[str, str] | None:
-    """Read only item numbers and known statuses. An unreadable account is never empty."""
+class Snapshot(NamedTuple):
+    items: dict[str, str]
+    mirror: bool
+
+
+def poll(opts: Snipes) -> Snapshot | None:
+    """Read only item numbers, known statuses and whether a mirror was advertised."""
     try:
         with _ACCOUNT, _session(opts) as action:
-            rows = action("poll")
+            result = action("poll")
+            if not isinstance(result, dict) or not isinstance(result.get("mirror"), bool):
+                return None
+            rows = result.get("items")
             if isinstance(rows, dict) and all(
                 re.fullmatch(r"[0-9]{9,15}", item)
                 and status in ("scheduled", "won", "lost", "outbid", "check")
                 for item, status in rows.items()
             ):
-                return rows
+                return Snapshot(rows, result["mirror"])
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     return None

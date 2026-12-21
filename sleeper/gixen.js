@@ -299,8 +299,13 @@ async (page) => {
               ).filter(
                 (status) => status === "scheduled" || status === "outbid",
               );
-              if (statuses.length === 1 && row.cells[0]?.rowSpan !== 2)
-                record(id, statuses[0]);
+              if (!row) return "unknown";
+              record(
+                id,
+                statuses.length === 1 && row.cells[0]?.rowSpan !== 2
+                  ? statuses[0]
+                  : "check",
+              );
             }
             if (!entries[id]) return "unknown";
           }
@@ -355,7 +360,6 @@ async (page) => {
   const pending = Object.keys(main).filter((id) =>
     ["lost", "check"].includes(main[id]),
   );
-  if (!pending.length) return main;
   const mirror = snipes + "?mirror=2";
   const links = await page
     .locator("a[href]")
@@ -368,7 +372,8 @@ async (page) => {
         )
         .map((a) => a.href),
     );
-  if (!links.length) return main;
+  const result = { items: main, mirror: links.length > 0 };
+  if (!pending.length || !result.mirror) return result;
 
   // Only visit the fixed read-only URL. If the mirror is unavailable,
   // leave those outcomes unconfirmed without losing other main results.
@@ -388,5 +393,5 @@ async (page) => {
     if (other[id] === "won") main[id] = "won";
     else if (other[id] !== "lost") main[id] = "check";
   }
-  return main;
+  return result;
 };

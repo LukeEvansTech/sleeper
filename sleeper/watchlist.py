@@ -50,11 +50,18 @@ def poll(db: DB, s: Settings) -> None:
     if db.one("SELECT 1 FROM snipes WHERE state IN ('checking','sending')"):
         return
     account = fingerprint(s.snipes.username)
-    rows = gixen.poll(s.snipes)
-    if rows is None:
+    current = gixen.poll(s.snipes)
+    if current is None:
         delay = min(last.get("delay", 1800) * 2, 86400)
         last.update(failed=True, retry=now + delay, delay=delay)
     else:
+        rows = current.items.copy()
+        # A missing link is not evidence that a previously seen mirror stopped bidding.
+        mirror = f"gixen_mirror:{account}"
+        if current.mirror:
+            db.put(mirror, True)
+        elif db.get(mirror, False):
+            rows = {item: "check" if state == "lost" else state for item, state in rows.items()}
         # Pre-upgrade snapshots called some ended auctions "check" or "outbid".
         # On upgrade only a previously scheduled bid is known to have been live.
         previous = last.get("items", {})
@@ -63,13 +70,13 @@ def poll(db: DB, s: Settings) -> None:
                 if result in RESULTS:
                     due = last.get("results") or previous.get(item) == "scheduled"
                     c.execute(
-                        """INSERT INTO snipe_results (account,item_id,result,observed,alert)
-                           VALUES (?,?,?,?,?) ON CONFLICT(account,item_id)
-                           DO UPDATE SET result=excluded.result,
+                        """INSERT INTO snipe_results (account,item_id,result,observed,changed,alert)
+                           VALUES (?,?,?,?,?,?) ON CONFLICT(account,item_id)
+                           DO UPDATE SET result=excluded.result,changed=excluded.changed,
                                alert=CASE WHEN excluded.alert='baseline' THEN 'baseline'
                                           ELSE 'correction' END
                            WHERE result!=excluded.result""",
-                        (account, item, result, now, "pending" if due else "baseline"),
+                        (account, item, result, now, now, "pending" if due else "baseline"),
                     )
         last = {"items": rows, "checked": now, "retry": now + 600, "results": True}
     db.put("my_snipes", last | {"account": account})
@@ -80,14 +87,14 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
     """Retry refusals for a week. Keep the ledger so a returning item cannot alert again."""
     db.run(
         """UPDATE snipe_results SET alert='expired'
-           WHERE account=? AND alert IN ('pending','correction') AND observed<?""",
+           WHERE account=? AND alert IN ('pending','correction') AND changed<?""",
         account,
         int(time.time()) - WEEK,
     )
     if not snipes.has_recipient(db, s):
         return
     for row in db.all(
-        """SELECT item_id,result,alert FROM snipe_results
+        """SELECT item_id,result,changed,alert FROM snipe_results
            WHERE account=? AND alert IN ('pending','correction')""",
         account,
     ):
@@ -105,7 +112,7 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
         receipt = delivery.deliver(
             db,
             s.common,
-            f"snipe-result/{account}/{item}/{result}",
+            f"snipe-result/{account}/{item}/{result}/{row['changed']}",
             f"{prefix}You {result} the auction",
             title,
             s.common.link(f"/deal/{path}") if path else "",
@@ -114,16 +121,19 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
             collapse=f"snipe/{item}",
         )
         paths = {*receipt.channels, receipt.phone} - {"off"}
-        if "failed" in paths:
+        # An aggregate unknown can also mean the delivery lock was busy.
+        # Receipts prevent replaying any path with an ambiguous send.
+        if paths & {"failed", "unknown"}:
             continue
-        status = "unknown" if "unknown" in paths else "sent" if paths else "off"
+        status = "sent" if paths else "off"
         db.run(
             """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?
-               AND result=? AND alert=?""",
+               AND result=? AND changed=? AND alert=?""",
             status,
             account,
             item,
             result,
+            row["changed"],
             row["alert"],
         )
 
@@ -162,7 +172,9 @@ class Index:
                 last["account"],
                 int(time.time()) - WEEK,
             ):
-                remote.setdefault(result["item_id"], result["result"])
+                item = result["item_id"]
+                if remote.get(item) in (None, "check", "outbid"):
+                    remote[item] = result["result"]
         self.bids: dict[str, dict] = {}
         with db.tx() as c:
             c.execute("BEGIN")

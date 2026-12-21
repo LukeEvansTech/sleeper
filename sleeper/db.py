@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS snipe_results (
     item_id TEXT NOT NULL,
     result TEXT NOT NULL,
     observed INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
     alert TEXT NOT NULL,
     PRIMARY KEY (account, item_id)
 );

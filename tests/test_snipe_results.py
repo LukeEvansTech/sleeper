@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 import test_snipes
-from fieldkit import notify, push
+from fieldkit import delivery, notify, push
 from sleeper import gixen, watchlist
 
 ITEM = test_snipes.ITEM
@@ -41,10 +41,11 @@ def poll(env, monkeypatch):
     monkeypatch.setattr(notify, "channel_result", channel)
     monkeypatch.setattr(push, "send", phone)
 
-    def read(rows, settings=None, seconds=601):
+    def read(rows, settings=None, seconds=601, mirror=False):
         nonlocal now
         now += seconds
-        monkeypatch.setattr(gixen, "poll", lambda _: rows)
+        current = None if rows is None else gixen.Snapshot(rows, mirror)
+        monkeypatch.setattr(gixen, "poll", lambda _: current)
         watchlist.poll(env.db, settings or env.s)
         return env.client.get("/api/v1/watchlist").json()
 
@@ -120,9 +121,12 @@ def test_corrected_result_is_labelled_and_keeps_first_confirmation_time(env, pol
     first = env.db.one("SELECT observed FROM snipe_results")["observed"]
     poll({ITEM: "won"})
     poll({ITEM: "won"})
+    poll({ITEM: "lost"}, seconds=watchlist.WEEK + 1)
+    poll({ITEM: "lost"})
     assert [args[2] for args, _ in env.notices] == [
         "You lost the auction",
         "Updated result · You won the auction",
+        "Updated result · You lost the auction",
     ]
     assert env.db.one("SELECT observed FROM snipe_results")["observed"] == first
 
@@ -167,7 +171,8 @@ def test_ambiguous_or_disabled_delivery_is_not_replayed(env, poll, monkeypatch, 
     poll({ITEM: "lost"})
     poll({})
     assert len(env.notices) == 1
-    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == state
+    expected = "pending" if state == "unknown" else "off"
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == expected
 
 
 def test_failed_result_alert_retries_without_listing_or_another_bid(env, poll, monkeypatch):
@@ -189,3 +194,27 @@ def test_failed_result_alert_retries_without_listing_or_another_bid(env, poll, m
     args, info = env.notices[1]
     assert len(env.channels) == 1
     assert args[3] == f"eBay item {item}" and info["open"] is None
+
+
+def test_mirror_outage_never_reverses_a_win_or_settles_another_bid(env, poll):
+    live = "123456789013"
+    poll({ITEM: "scheduled", live: "scheduled"}, mirror=True)
+    poll({ITEM: "won", live: "scheduled"}, mirror=True)
+    for rows in ({ITEM: "lost", live: "lost"}, {ITEM: "check", live: "check"}):
+        page = poll(rows)
+        assert {bid["status"]["state"] for bid in page["snipes"]} == {"won", "check"}
+    assert len(env.notices) == 1
+    page = poll({ITEM: "won", live: "lost"}, mirror=True)
+    assert {bid["status"]["state"] for bid in page["snipes"]} == {"won", "lost"}
+    assert len(env.notices) == 2
+
+
+def test_delivery_unavailable_before_any_attempt_retries(env, poll, monkeypatch):
+    poll({ITEM: "scheduled"})
+    with monkeypatch.context() as patch:
+        patch.setattr(delivery, "deliver", lambda *_a, **_k: delivery.Result((), "unknown"))
+        poll({ITEM: "lost"})
+    assert not env.notices
+    poll({ITEM: "lost"})
+    poll({ITEM: "lost"})
+    assert len(env.notices) == 1 and len(env.channels) == 1

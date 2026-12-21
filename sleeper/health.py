@@ -16,9 +16,10 @@ from typing import Any, Protocol
 
 from fieldkit import notify, runs, scheduler
 
-from . import match, photos, tcgplayer
+from . import match, photos, printings, tcgplayer
 from .config import Settings
 from .db import DB
+from .ebay_api import BrowseAPI
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
 KEEP_RUNS = 30  # tallies older than this many runs are deleted
@@ -275,6 +276,17 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
 def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The want checks the ops page shows."""
     return {"never": never_matches(db), "dupes": duplicates(db, refs_dir)}
+
+
+def check_searches(db: DB, s: Settings, w: dict) -> dict:
+    """Check the current searches without changing listings or sending alerts."""
+    stored = {
+        (r["item_id"], r["kind"]): r["want_id"]
+        for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
+    }
+    with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
+        off = printings.wrong(db, s).get(w["_id"], set())
+        return explain(w, b, db.blocked() | off, stored)
 
 
 def explain(

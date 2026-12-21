@@ -22,6 +22,13 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   delivery). The Wants page shows each want as a card with its official art; on the page for one want you
   can untick arts you don't want, and listings whose photo matches only those stop counting as
   deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wants page.
+- **Managing a want.** On Wants, filter by **To find**, **To submit** or **In grading**.
+  In Table, choose **Group by → My copies** to see all three in that order. Listings has the
+  same **My copies** filter. Search for a sub-set name in Cards to see the whole sub-set.
+  **Mark as owned** opens the grade and purchase form. Open a card's name to switch between
+  **Graded only** and **Raw copies too** or to review what **Remove this want** would delete.
+  **Check this card’s searches** runs the eBay queries and shows which listings match and why
+  others were dropped. This uses the Browse API and leaves listings and alerts untouched.
 - **Catalogue** (`/catalogue` on the web) searches TCGdex for Pokémon, Scryfall for Magic
   and the North American Union Arena list. Search by name or set and collector number. Open a
   printing to check the art, finish and available marketplace IDs. Add it to Wants for PSA 10

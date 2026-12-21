@@ -27,14 +27,12 @@ from . import (
     owned,
     photos,
     pictures,
-    printings,
     tcgplayer,
     trend,
     watchlist,
 )
 from .config import Settings
 from .db import DB
-from .ebay_api import BrowseAPI
 from .groups import SECTIONS, ordered_sets, section
 
 # The same two things web.py names: a deal whose photo shows another card stays off the lists,
@@ -163,6 +161,17 @@ def listing_json(
             else None
         ),
         "outcome": outcome_json(r),
+    }
+
+
+def want_counts(db: DB) -> dict[int, tuple[int, int]]:
+    """Live listings and deals on Wants, in quick search and on the phone."""
+    return {
+        r["want_id"]: (r["n"], r["d"] or 0)
+        for r in db.all(
+            f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
+            "GROUP BY want_id"
+        )
     }
 
 
@@ -305,13 +314,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     @app.get("/api/search")
     def search() -> dict:
         """What the Cmd-K search filters in the browser: every want and every live deal."""
-        counts = {
-            r["want_id"]: (r["n"], r["d"] or 0)
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
-                "GROUP BY want_id"
-            )
-        }
+        counts = want_counts(db)
         wants_out = []
         for w in db.wants():
             refs = photos.refs_for(w, s.refs_dir)
@@ -477,13 +480,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     @app.get("/api/v1/wants")
     def wants(q: str = "") -> dict:
         """Every want with its live listing and deal counts, by set; q keeps those it matches."""
-        counts = {
-            r["want_id"]: (r["n"], r["d"] or 0)
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings "
-                "WHERE active = 1 GROUP BY want_id"
-            )
-        }
+        counts = want_counts(db)
         by_set: dict[str, list[dict]] = {}
         owned_now = db.owned()
         have = grading_web.held(db, [])[0]
@@ -687,12 +684,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         w = db.want(want_id)
         if w is None:
             raise HTTPException(404, "no such want")
+        if w["_owned"]:
+            raise api.Problem(409, "This card is now in Owned. No searches ran.")
         if not s.ebay_api:
             raise HTTPException(503, "explain needs the eBay Browse API keys")
-        stored = {
-            (r["item_id"], r["kind"]): r["want_id"]
-            for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
-        }
-        with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
-            off = printings.wrong(db, s).get(want_id, set())
-            return health.explain(w, b, db.blocked() | off, stored)
+        return health.check_searches(db, s, w)

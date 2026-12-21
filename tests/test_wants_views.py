@@ -1,5 +1,9 @@
 """The Wants page: a picture that opens larger, a card grid by franchise, and the way back to a row."""
 
+import html
+import json
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import checklists, config, grading
@@ -254,3 +258,129 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     groups = client.get("/api/v1/wants").json()["subsets"]
     # the Pokémon want sits in FIN's sub-set: no empty heading
     assert all(f["sets"] for f in groups)
+
+
+def test_cards_offer_ownership_only_for_open_wants_and_find_whole_subsets(client, monkeypatch):
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE])
+    db = DB(config.load().common.db_path)
+    db.save_want({"set": "FIN", "who": "Dion FIN #521", "q": "d"})
+    db.save_want({"set": "FIN", "who": "Aerith FIN #519", "q": "a"})
+    db.mark_owned(5, "PSA 10")
+    db.run("UPDATE wants SET enabled = 0 WHERE id = 2")
+    db.run(
+        "INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal, first_seen, last_seen, active) "
+        "VALUES ('123', 'psa', 4, 'Dion', 1, '-', 1, 'now', 'now', 1)"
+    )
+    page = client.get("/wants").text
+    assert "1 live" in page and "1 deal" in page and ">Paused<" in page
+    assert 'href="/wants/4/owned"' in page and 'href="/wants/5/owned"' not in page
+    assert 'href="/wants/4/owned"' in client.get("/wants?view=table").text
+    gap = page.split('id="card-fin-520">')[1].split("</li>")[0]
+    assert "scryfall.com" in gap and "Mark as owned" not in gap
+    index = json.loads(re.search(r'id="find-tiles">(.*?)</script>', page).group(1))
+    for key in ("want-4", "want-5", "card-fin-520"):
+        assert "FIN Surge foils" in index[key] and "of 3 held" not in index[key]
+
+
+def test_group_by_copy_keeps_the_phone_order_and_the_listings_filter(client):
+    db = DB(config.load().common.db_path)
+    for n, state in [(1, grading.GRADED), (2, grading.TO_SUBMIT)]:
+        db.run(
+            "INSERT INTO grading_cards (owner, want_id, state, line) VALUES (?, ?, ?, 'x')",
+            grading.ME,
+            n,
+            state,
+        )
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, active) "
+            "VALUES (?, 'psa', ?, 'x', 1, '-', 'now', 'now', 1)",
+            str(n),
+            n,
+        )
+    page = client.get("/wants?view=table&group=held").text
+    headings = [
+        "<h2>To find",
+        'id="want-3"',
+        "<h2>To submit",
+        'id="want-2"',
+        "<h2>In grading",
+        'id="want-1"',
+    ]
+    positions = [page.index(part) for part in headings]
+    assert positions == sorted(positions)
+    page = client.get("/wants?view=table&group=held&held=grading").text
+    assert 'id="want-1"' in page and 'id="want-2"' not in page and "<h2>To find" not in page
+    assert 'name="held" value="grading"' in page and 'aria-current="true">In grading' in page
+    listings = client.get("/?show=all&held=grading").text
+    assert '<option value="grading" selected>' in listings
+    assert "/deal/1/psa" in listings and "/deal/2/psa" not in listings
+
+
+def version_of(page):
+    return re.search(r'name="version" value="([^"]+)"', page).group(1)
+
+
+def test_quick_raw_switch_preserves_the_want_and_refuses_stale_forms(client):
+    db = DB(config.load().common.db_path)
+    before = {"who": "Dion", "set": "FIN", "q": "d psa", "rawq": "d -psa", "raw_max": 42}
+    db.save_want(before)
+    for item, kind in [("1", "raw"), ("tcg2", "raw"), ("ct3", "raw"), ("ct4", "psa"), ("5", "psa")]:
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, active) "
+            "VALUES (?, ?, 4, 'x', 1, '-', 'now', 'now', 1)",
+            item,
+            kind,
+        )
+    db.run("UPDATE listings SET deal = 1 WHERE item_id = '1'")
+    page = client.get("/?want=4&show=all&kind=raw&from=table").text
+    assert "Graded only" in page and 'name="raw" value="off"' in page
+    action = "/wants/4/raw?want=4&show=all&kind=raw&from=table"
+    assert html.escape(action) in page
+    off = {"raw": "off", "version": version_of(page)}
+    cross = client.post(action, data=off, headers={"origin": "https://other.example"})
+    assert cross.status_code == 403 and "raw" not in db.want(4)
+    changed = client.post(action, data=off)
+    assert changed.url.path == "/" and changed.url.params["from"] == "table"
+    assert "kind" not in changed.url.params and "Raw copies too" in changed.text
+    assert sorted(x["item_id"] for x in db.all("SELECT * FROM listings WHERE active")) == [
+        "5",
+        "ct4",
+    ]
+    assert db.want(4)["raw"] is False
+    assert client.get("/api/v1/ended").json()["total"] == 0
+    stale = client.post(action, data=off | {"raw": "on"})
+    assert stale.status_code == 409 and "Nothing was saved" in stale.text
+    assert db.want(4)["raw"] is False
+    on = {"raw": "on", "version": version_of(changed.text)}
+    assert client.post(action, data=on).status_code == 200
+    assert {k: v for k, v in db.want(4).items() if not k.startswith("_")} == before
+    assert client.post(action, data=off | {"raw": "x"}).status_code == 400
+    assert client.post("/wants/999/raw", data=off).status_code == 404
+
+
+def test_marking_owned_stops_the_card_actions_and_stale_removal(client):
+    db = DB(config.load().common.db_path)
+    page = client.get("/?want=1&show=all").text
+    version = version_of(page)
+    delete = f"/wants/1/delete?version={version}"
+    assert delete in page and "Remove this want" in page
+    assert "Delete this want?" in client.get(delete).text and db.want(1)
+    assert "/wants/1/owned" in page and "/wants/1/explain" in page
+    form = client.get("/wants/1/owned").text
+    assert "Vegito" in form and 'name="grade"' in form and 'name="paid"' in form
+    fields = dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', form))
+    fields.update(grade="PSA 9", currency="GBP", bought_on="2026-01-10", paid="12.345")
+    invalid = client.post("/wants/1/owned", data=fields)
+    assert invalid.status_code == 422 and "Enter an amount" in invalid.text
+    assert 'value="12.345"' in invalid.text and 'value="claim"' in invalid.text and not db.owned()
+    response = client.post("/wants/1/owned", data=fields | {"paid": "12.34"})
+    assert response.url.path == "/owned" and db.owned()[1]["paid_minor"] == 1234
+    page = client.get("/?want=1&show=all").text
+    assert "Owned · PSA 9" in page and "Want actions" not in page and "Remove this want" not in page
+    assert client.get("/wants/1/owned").url.path == "/owned"
+    assert client.get(delete).status_code == 409
+    assert client.post("/wants/1/raw", data={"version": version, "raw": "off"}).status_code == 409
+    assert client.post("/api/v1/wants/1/raw", json={"raw": False}).status_code == 409
+    assert client.post("/wants/1/explain").status_code == 409
+    assert client.get("/api/v1/wants/1/explain").status_code == 409
+    assert db.owned()[1]["grade"] == "PSA 9" and "raw" not in db.want(1)

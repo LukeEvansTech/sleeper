@@ -13,12 +13,13 @@ import re
 import sqlite3
 from collections.abc import Callable
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fieldkit import api, pages
 from fieldkit.db import fingerprint, matches_fingerprint
 
-from . import cardtrader, catalogue, match, sweep
+from . import cardtrader, catalogue, health, match, sweep
+from .config import Settings
 from .db import DB
 
 BUCKETS = ("1", "2", "3", "any")
@@ -201,6 +202,30 @@ def revision(want: dict) -> str:
     return fingerprint(json.dumps(state, sort_keys=True))
 
 
+def set_raw(db: DB, want_id: int, on: bool, version: str | None = None) -> str:
+    """Change only the raw switch. Keep searches and ceilings for when it is turned back on."""
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        w = db.read_want(c, want_id)
+        if not w:
+            return "missing"
+        if w["_owned"] or (
+            version is not None and not matches_fingerprint(c, version, revision(w))
+        ):
+            return "changed"
+        change = "json_remove(spec, '$.raw')" if on else "json_set(spec, '$.raw', json('false'))"
+        c.execute(
+            f"UPDATE wants SET spec = {change}, updated = datetime('now') WHERE id = ?",  # nosec B608
+            (want_id,),
+        )
+        if not on:
+            # All sources, including already collected CardTrader offers. Keep graded rows live.
+            c.execute(
+                "UPDATE listings SET active = 0 WHERE want_id = ? AND kind = 'raw'", (want_id,)
+            )
+    return "saved"
+
+
 def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
     """Show exactly what deletion takes. A sibling print keeps the family's sale prices."""
     if not 0 < want_id < 2**63:
@@ -299,7 +324,43 @@ def refused(text: str, field: str | None = None) -> JSONResponse:
     return JSONResponse({"error": text, "field": field}, status_code=400)
 
 
-def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
+def add_routes(
+    app: FastAPI,
+    db: DB,
+    s: Settings,
+    page: Callable[..., HTMLResponse],
+    editor: Callable[..., HTMLResponse],
+) -> None:
+    @app.post("/wants/{want_id}/raw")
+    def want_raw(request: Request, want_id: int, raw: str = Form(), version: str = Form()):
+        if raw not in ("on", "off"):
+            raise HTTPException(400, "Choose graded only or raw copies too")
+        result = set_raw(db, want_id, raw == "on", version)
+        if result == "missing":
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
+        if result == "changed":
+            w = db.want(want_id)
+            if not w:
+                raise pages.not_found("Want not found", "Open Wants", "/wants")
+            response = editor(request, w, stale=True)
+            response.status_code = 409
+            return response
+        query = request.query_params
+        # A raw-only filter would leave a newly graded-only card looking empty.
+        kind = "" if raw == "off" and query.get("kind") == "raw" else query.get("kind")
+        return RedirectResponse(pages.href("/", query, want=want_id, kind=kind), status_code=303)
+
+    @app.post("/wants/{want_id}/explain", response_class=HTMLResponse)
+    def want_explain(request: Request, want_id: int):
+        w = db.want(want_id)
+        if not w:
+            raise pages.not_found("Want not found", "Open Wants", "/wants")
+        result = health.check_searches(db, s, w) if s.ebay_api and not w["_owned"] else None
+        response = page(request, "explain.html", w=w, result=result)
+        if result is None:
+            response.status_code = 409 if w["_owned"] else 503
+        return response
+
     def confirmation(request: Request, want_id: int, seen: str | None):
         with db.tx() as c:
             c.execute("BEGIN")
@@ -343,9 +404,6 @@ def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
     @app.post("/api/v1/wants/{want_id}/raw")
     async def raw_copies(want_id: int, request: Request) -> dict:
         """Graded only, or raw copies too. Body: {"raw": false} for graded only."""
-        w = db.want(want_id)
-        if w is None:
-            raise api.Problem(404, "no such want")
         try:
             body = await request.json()
         except ValueError:
@@ -353,11 +411,11 @@ def add_routes(app: FastAPI, db: DB, page: Callable[..., HTMLResponse]) -> None:
         on = body.get("raw") if isinstance(body, dict) else None
         if not isinstance(on, bool):
             raise api.Problem(400, 'send {"raw": true} or {"raw": false} as JSON')
-        change = "json_remove(spec, '$.raw')" if on else "json_set(spec, '$.raw', json('false'))"
-        db.run(
-            f"UPDATE wants SET spec = {change}, updated = datetime('now') WHERE id = ?", want_id
-        )  # nosec B608
-        sweep.retire_unsearched(db, db.want(want_id) or w)  # its raw listings go at once
+        result = set_raw(db, want_id, on)
+        if result == "missing":
+            raise api.Problem(404, "no such want")
+        if result == "changed":
+            raise api.Problem(409, "The card is now in Owned. Nothing was changed.")
         return {
             "raw": on,
             "message": "Raw copies too." if on else "Graded only: raw copies are off.",

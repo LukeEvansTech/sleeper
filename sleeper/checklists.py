@@ -156,7 +156,15 @@ def cut(subs: list, wants: list[dict], only: bool) -> tuple[list, list]:
         drawn = [
             (
                 title,
-                [t | {"caption": pills(t["caption"])} for t in ts if not only or t["id"] in by_id],
+                [
+                    t
+                    | {
+                        "caption": pills(t["caption"]),
+                        "q": t["q"] + " " + title.partition(" · ")[0],
+                    }
+                    for t in ts
+                    if not only or t["id"] in by_id
+                ],
             )
             for title, ts in parts
         ]

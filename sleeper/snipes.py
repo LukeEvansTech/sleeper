@@ -72,14 +72,13 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         or r["usd"] <= 0
     ):
         return None
-    if (
-        cap is None
-        or not math.isfinite(cap)
-        or left is None
-        or left * 3600 <= BUFFER.total_seconds()
-    ):
+    if left is None or left * 3600 <= BUFFER.total_seconds():
         return None
-    limit = min(cap, s.snipes.maximum, comp.median * s.snipes.percent / 100)
+    limit = min(s.snipes.maximum, comp.median * s.snipes.percent / 100)
+    if cap is not None:
+        if not math.isfinite(cap) or cap <= 0:
+            return None
+        limit = min(limit, cap)
     bid = value.snipe_bid(limit - ship, r["usd"], int(r["bids"].split()[0]))
     if bid is None:
         return None

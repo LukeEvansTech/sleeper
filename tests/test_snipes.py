@@ -150,6 +150,57 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert "$39.98" in e.client.get("/snipes").text
 
 
+@pytest.mark.parametrize("multiplier,bid", [(1, 34.98), (4, 44.98)])
+def test_auction_without_ceiling_enters_review_outside_deals(env, multiplier, bid):
+    want = env.w.copy()
+    del want["max"]
+    env.db.save_want(want, 1)
+    env.db.run("UPDATE sold SET usd=usd*?", multiplier)
+    item = "123456789013"
+    env.item["legacyItemId"] = item
+    env.notices.clear()
+    env.run()
+    env.run()
+
+    listing = env.db.one("SELECT cap, deal FROM listings WHERE item_id=?", item)
+    assert listing["cap"] is None and not listing["deal"]
+    page = env.client.get("/api/v1/watchlist").json()
+    (proposal,) = page["snipes"]
+    assert proposal["item_id"] == item and proposal["status"]["state"] == "review"
+    assert proposal["bid"] == bid and proposal["delivered"] == bid + 5
+    assert not page["favourites"] and not page["reserved"] and not env.calls
+    assert len(env.notices) == 1 and env.notices[0][0][3] == URL + "/snipes/" + item
+    assert "Approve bid" in env.client.get("/snipes/" + item).text
+
+    path = "/api/v1/snipes/" + item
+    ticket = env.client.get(path).json()["ticket"]
+    decision = {"key": KEY, "decision": "approve", "ticket": ticket}
+    assert env.client.post(path, headers={"origin": URL}, json=decision).status_code == 200
+    assert env.client.post(path, headers={"origin": URL}, json=decision).status_code == 409
+    assert env.calls == [(item, round(bid * 100))]
+
+
+@pytest.mark.parametrize("cap", [-1, float("nan"), float("inf")])
+def test_invalid_ceiling_never_falls_back_to_global_limit(env, cap):
+    row = dict(env.db.one("SELECT * FROM listings"))
+    want = env.db.wants()[0] | {"max": {"any": cap}}
+    comps = snipes.value.comps([dict(x) for x in env.db.all("SELECT * FROM sold")], dt.date.today())
+    assert snipes.quote(env.s, row, want, comps, env.db.defaults()) is None
+
+
+def test_zero_ceiling_rules_out_bid_review(env):
+    env.item["shippingOptions"][0]["shippingCost"]["value"] = "0.00"
+    env.run()
+    assert env.q()["state"] == "review" and env.q()["delivery"] == 0
+    env.notices.clear()
+    env.db.save_want(env.w | {"max": {"any": 0}}, 1)
+    assert env.post().status_code == 409 and not env.calls
+    env.run()
+    assert env.q()["state"] == "expired"
+    assert not env.client.get("/api/v1/watchlist").json()["snipes"]
+    assert not env.notices and not env.calls
+
+
 def test_closed_by_default(env):
     e = env
     for opts in (

@@ -162,11 +162,13 @@ the device Keychain. Opening a link or running a sweep never submits a bid. Befo
 check My Snipes for any bid you already placed manually. Sleeper stops if it sees the item
 or recognizes pagination or filters that could hide an existing bid.
 
-A proposal needs an active, unowned want with a ceiling, a matching photo, a confident PSA 10
-label read, known delivery, a USD auction and at least three comparable sales in 90 days. An
-auction can qualify even if its expected finish keeps it out of Deals. Sleeper uses the lowest
-of the ceiling for that card, half the sale median and $50, subtracts delivery, then rounds down and
-checks the next bid. Sleeper needs a Browse API search to verify the currency and photo gallery.
+A proposal needs an active, unowned want, a matching photo, a confident PSA 10 label read,
+known delivery, a USD auction and at least three comparable sales in 90 days. Eligible auctions
+appear in **Needs approval** even if the card has no ceiling or the auction is outside Deals.
+By default, Sleeper limits the delivered price to the lower of half the sale median and $50.
+A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
+Sleeper subtracts delivery, rounds down and checks the next bid.
+It needs a Browse API search to verify the currency and photo gallery.
 It skips auctions with five minutes or less left. A different main photo or a changed set
 of gallery photos rules out the auction, even if the old pictures later return. Sleeper
 recognizes common eBay thumbnail sizes but treats unfamiliar photo URLs as changes.

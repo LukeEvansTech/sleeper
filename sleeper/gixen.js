@@ -1,5 +1,6 @@
 // Executed by Playwright CLI in an ephemeral session with page scripts disabled.
 async (page) => {
+  const started = Date.now();
   const input = /* input */ null;
   if (!["inspect", "verify", "poll", "add"].includes(input.step))
     return "unknown";
@@ -165,154 +166,234 @@ async (page) => {
     );
   }
   if (new URL(page.url()).origin !== origin) return "unknown";
-  return page.evaluate(
-    ({ item, bid, step }) => {
-      // Read the Bid column, never Current bid, a title or a confirmation banner.
-      const clean = (cell) => cell?.innerText.trim().replace(/\s+/g, " ") || "";
-      const polling = step === "poll";
-      const entries = {};
-      const record = (id, status) => {
-        entries[id] = entries[id] && entries[id] !== status ? "check" : status;
-      };
-      const statusOf = (value) => {
-        const status = value?.toLowerCase();
-        return ["scheduled", "won", "lost", "outbid"].includes(status)
-          ? status
-          : "check";
-      };
-      // Some layouts put the item number in the row's edit controls.
-      for (const field of document.querySelectorAll(
-        'input[name^="editmaxbid_"]',
-      )) {
-        const id = field.name.slice("editmaxbid_".length);
-        if (!/^[0-9]{9,15}$/.test(id)) continue;
-        if (!polling && id === item && step === "inspect") return "exists";
-        const row = field.closest("tr");
-        const statuses = Array.from(row?.cells || [], (cell) =>
-          statusOf(clean(cell)),
-        ).filter((status) => status !== "check");
-        if (statuses.length === 1) record(id, statuses[0]);
-      }
-      let recognized = false;
-      for (const table of document.querySelectorAll("table")) {
-        let columns;
-        let continuation;
-        for (const row of table.rows) {
-          if (row === continuation) continue;
-          const cells = Array.from(row.cells, clean);
-          const index = (pattern) => cells.findIndex((v) => pattern.test(v));
-          const id = index(/^(ebay )?item (number|#)$/i);
-          const amount = index(/^(your |max )?bid$/i);
-          const state = index(/^status$/i);
-          if (id >= 0 && amount >= 0 && state >= 0) {
-            columns = { id, amount, state };
-            recognized = true;
-            continue;
-          }
-          // In the two-row layout the first row has the number and edit controls.
-          // A spanning thumbnail shifts Bid and Status left one cell on the next row.
-          if (columns && row.cells[0]?.rowSpan === 2) {
-            const number = cells[columns.id];
-            const next = row.nextElementSibling;
-            if (
-              !/^\d{9,15}$/.test(number) ||
-              next?.tagName !== "TR" ||
-              columns.id !== 1 ||
-              columns.amount !== 3 ||
-              columns.state !== 5 ||
-              row.querySelector('input[name="edititemid_' + number + '"]')
-                ?.value !== number
+  const read = () =>
+    page.evaluate(
+      ({ item, bid, step }) => {
+        // Read the Bid column, never Current bid, a title or a confirmation banner.
+        const clean = (cell) =>
+          cell?.innerText.trim().replace(/\s+/g, " ") || "";
+        const polling = step === "poll";
+        const entries = {};
+        const record = (id, status) => {
+          entries[id] =
+            entries[id] && entries[id] !== status ? "check" : status;
+        };
+        const statusOf = (value, remaining) => {
+          const status = value?.toLowerCase();
+          if (status === "scheduled") return status;
+          // OUTBID can appear while there is still time left. Only a final
+          // Status cell can settle the auction, never a price or a missing row.
+          const ended = remaining?.toLowerCase() === "ended";
+          if (
+            ended &&
+            /^(?:bid under asking price|outbid|outsniped|lost)(?: why did i lose this auction\?)?$/.test(
+              status,
             )
-              return "unknown";
-            continuation = next;
-            const status = statusOf(clean(next.cells[4]));
-            if (polling) record(number, status);
-            else if (number === item) {
-              const maximum = row.querySelector(
-                'input[name="editmaxbid_' + number + '"]',
-              )?.value;
-              return step === "verify" &&
-                status === "scheduled" &&
-                maximum === bid &&
-                clean(next.cells[2]) === bid &&
-                /\bUSD\b/i.test(clean(next.cells[3]))
-                ? "scheduled"
-                : "exists";
-            }
-            continue;
-          }
-          if (columns && polling) {
-            const ids = cells[columns.id]?.match(/\b[0-9]{9,15}\b/g);
-            if (ids?.length === 1 && cells[columns.state]) {
-              record(ids[0], statusOf(cells[columns.state]));
-            } else if (cells.length >= 3 && cells.some(Boolean)) {
-              return "unknown";
-            }
-            continue;
-          }
-          if (!columns || !cells[columns.id]?.split(/\D+/).includes(item))
-            continue;
-          const price = cells[columns.amount]
-            ?.replace(/^(?:USD|US)?\s*\$?\s*/i, "")
-            .replace(/\s*USD$/i, "");
-          // Compare both exact USD displays without accepting arbitrary separators.
-          const grouped = bid.replace(/\B(?=(?:\d{3})+\.)/g, ",");
-          return cells[columns.state]?.toUpperCase() === "SCHEDULED" &&
-            (price === bid || price === grouped)
-            ? "scheduled"
-            : "exists";
-        }
-      }
-      const text = document.body.innerText;
-      if (!polling && text.split(/\D+/).includes(item)) return "exists";
-      if (polling) {
-        for (const field of document.querySelectorAll(
-          'input[name^="editmaxbid_"]',
-        )) {
-          const id = field.name.slice("editmaxbid_".length);
-          if (!/^\d{9,15}$/.test(id) || !entries[id]) return "unknown";
-        }
-        if (Object.keys(entries).length) recognized = true;
-      }
-      if (!recognized) return "unknown";
-
-      // An absent item on one page or in one group says nothing about other bids.
-      // Do not follow account links or submit filters to try to find out.
-      if (
-        document.querySelector(
-          '[rel~="next" i], [rel~="prev" i], .pagination, .pager, [aria-label*="pagination" i]',
-        ) ||
-        /\bpage\s*\d+\s*(?:of|\/)\s*(?:[2-9]|\d{2,})\b/i.test(text)
-      )
-        return "unknown";
-      for (const el of document.querySelectorAll(
-        "a[href], button, input, select",
-      )) {
-        const label =
-          el.getAttribute("aria-label") ||
-          el.title ||
-          el.innerText ||
-          el.value ||
-          "";
-        if (
-          /^(?:next|prev(?:ious)?)(?: page)?\b|^(?:»|«|›|‹|>>|<<)$/i.test(
-            label.trim(),
           )
-        )
-          return "unknown";
+            return "lost";
+          if (
+            (remaining === undefined || ended) &&
+            (status === "won" || status === "lost")
+          )
+            return status;
+          return status === "outbid" ? status : "check";
+        };
+        const edits = document.querySelectorAll('input[name^="editmaxbid_"]');
+        if (step === "inspect") {
+          for (const field of edits) {
+            if (field.name === "editmaxbid_" + item) return "exists";
+          }
+        }
+        const labelled = new Set();
+        let recognized = false;
+        for (const table of document.querySelectorAll("table")) {
+          let columns;
+          let continuation;
+          for (const row of table.rows) {
+            if (row === continuation) continue;
+            const cells = Array.from(row.cells, clean);
+            const index = (pattern) => cells.findIndex((v) => pattern.test(v));
+            const id = index(/^(ebay )?item (number|#)$/i);
+            const amount = index(/^(your |max )?bid$/i);
+            const state = index(/^status$/i);
+            if (id >= 0 && amount >= 0 && state >= 0) {
+              labelled.add(table);
+              columns = { id, amount, state, time: index(/^time to end$/i) };
+              recognized = true;
+              continue;
+            }
+            // In the two-row layout the first row has the number and edit controls.
+            // A spanning thumbnail shifts Bid and Status left one cell on the next row.
+            if (columns && row.cells[0]?.rowSpan === 2) {
+              const number = cells[columns.id];
+              const next = row.nextElementSibling;
+              if (
+                !/^\d{9,15}$/.test(number) ||
+                next?.tagName !== "TR" ||
+                columns.id !== 1 ||
+                columns.amount !== 3 ||
+                columns.state !== 5 ||
+                row.querySelector('input[name="edititemid_' + number + '"]')
+                  ?.value !== number
+              )
+                return "unknown";
+              continuation = next;
+              const status = statusOf(
+                clean(next.cells[4]),
+                clean(next.cells[1]),
+              );
+              if (polling) record(number, status);
+              else if (number === item) {
+                const maximum = row.querySelector(
+                  'input[name="editmaxbid_' + number + '"]',
+                )?.value;
+                return step === "verify" &&
+                  status === "scheduled" &&
+                  maximum === bid &&
+                  clean(next.cells[2]) === bid &&
+                  /\bUSD\b/i.test(clean(next.cells[3]))
+                  ? "scheduled"
+                  : "exists";
+              }
+              continue;
+            }
+            if (columns && polling) {
+              const ids = cells[columns.id]?.match(/\b[0-9]{9,15}\b/g);
+              if (ids?.length === 1 && cells[columns.state]) {
+                record(
+                  ids[0],
+                  statusOf(
+                    cells[columns.state],
+                    columns.time < 0 ? undefined : (cells[columns.time] ?? ""),
+                  ),
+                );
+              } else if (cells.length >= 3 && cells.some(Boolean)) {
+                return "unknown";
+              }
+              continue;
+            }
+            if (!columns || !cells[columns.id]?.split(/\D+/).includes(item))
+              continue;
+            const price = cells[columns.amount]
+              ?.replace(/^(?:USD|US)?\s*\$?\s*/i, "")
+              .replace(/\s*USD$/i, "");
+            // Compare both exact USD displays without accepting arbitrary separators.
+            const grouped = bid.replace(/\B(?=(?:\d{3})+\.)/g, ",");
+            return cells[columns.state]?.toUpperCase() === "SCHEDULED" &&
+              (price === bid || price === grouped)
+              ? "scheduled"
+              : "exists";
+          }
+        }
+        const text = document.body.innerText;
+        if (!polling && text.split(/\D+/).includes(item)) return "exists";
+        if (polling) {
+          for (const field of edits) {
+            const id = field.name.slice("editmaxbid_".length);
+            if (!/^\d{9,15}$/.test(id)) return "unknown";
+            // Only unlabelled tables need this fallback. Re-reading OUTBID
+            // without the end time would contradict an ended row's loss.
+            if (!labelled.has(field.closest("table"))) {
+              const row = field.closest("tr");
+              const statuses = Array.from(row?.cells || [], (cell) =>
+                statusOf(clean(cell)),
+              ).filter(
+                (status) => status === "scheduled" || status === "outbid",
+              );
+              if (!row) return "unknown";
+              record(
+                id,
+                statuses.length === 1 && row.cells[0]?.rowSpan !== 2
+                  ? statuses[0]
+                  : "check",
+              );
+            }
+            if (!entries[id]) return "unknown";
+          }
+          if (Object.keys(entries).length) recognized = true;
+        }
+        if (!recognized) return "unknown";
+
+        // An absent item on one page or in one group says nothing about other bids.
+        // Do not follow account links or submit filters to try to find out.
         if (
-          el.tagName === "A" &&
-          /[?&](?:page|p|offset|start|group|filter)=/i.test(el.search)
+          document.querySelector(
+            '[rel~="next" i], [rel~="prev" i], .pagination, .pager, [aria-label*="pagination" i]',
+          ) ||
+          /\bpage\s*\d+\s*(?:of|\/)\s*(?:[2-9]|\d{2,})\b/i.test(text)
         )
           return "unknown";
-        if (
-          /^(?:page|offset|group|groupid|filter)$/i.test(el.name) &&
-          !el.form?.querySelector('[name="itemid"]')
-        )
-          return "unknown";
-      }
-      return polling ? entries : "clear";
-    },
-    { item: input.item, bid: input.bid, step: input.step },
+        for (const el of document.querySelectorAll(
+          "a[href], button, input, select",
+        )) {
+          const label =
+            el.getAttribute("aria-label") ||
+            el.title ||
+            el.innerText ||
+            el.value ||
+            "";
+          if (
+            /^(?:next|prev(?:ious)?)(?: page)?\b|^(?:»|«|›|‹|>>|<<)$/i.test(
+              label.trim(),
+            )
+          )
+            return "unknown";
+          if (
+            el.tagName === "A" &&
+            /[?&](?:page|p|offset|start|group|filter)=/i.test(el.search)
+          )
+            return "unknown";
+          if (
+            /^(?:page|offset|group|groupid|filter)$/i.test(el.name) &&
+            !el.form?.querySelector('[name="itemid"]')
+          )
+            return "unknown";
+        }
+        return polling ? entries : "clear";
+      },
+      { item: input.item, bid: input.bid, step: input.step },
+    );
+
+  const main = await read();
+  if (input.step !== "poll" || main === "unknown") return main;
+  // Either server can win. A single-server account only has the main
+  // result. Recognize the mirror by its address even if its label changes.
+  const pending = Object.keys(main).filter((id) =>
+    ["lost", "check"].includes(main[id]),
   );
+  const mirror = snipes + "?mirror=2";
+  const links = await page
+    .locator("a[href]")
+    .evaluateAll(
+      (els, path) =>
+        els
+          .filter(
+            (a) => a.pathname === path && /[?&]mirror=2(?:&|$)/i.test(a.search),
+          )
+          .map((a) => a.href),
+      new URL(snipes).pathname,
+    );
+  const result = { items: main, mirror: links.includes(mirror) };
+  if (!pending.length || !links.length) return result;
+
+  // Only visit the fixed read-only URL. If the mirror is unavailable,
+  // leave those outcomes unconfirmed without losing other main results.
+  let other = {};
+  // Leave time for the 8-second navigation within the 40-second CLI call.
+  if (result.mirror && Date.now() - started < 28000) {
+    try {
+      await page.goto(mirror, { waitUntil: "domcontentloaded", timeout: 8000 });
+      if (page.url() === mirror) {
+        const rows = await read();
+        if (rows !== "unknown") other = rows;
+      }
+    } catch {
+      // A timeout or navigation error says nothing about the auction.
+    }
+  }
+  for (const id of pending) {
+    if (other[id] === "won") main[id] = "won";
+    else if (other[id] !== "lost") main[id] = "check";
+  }
+  return result;
 };

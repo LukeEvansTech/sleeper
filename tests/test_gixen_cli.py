@@ -36,6 +36,37 @@ SITE = r"""
     } else if (path === "/main/home_2.php") {
       html = '<table><tr><th></th><th>eBay Item Number</th><th>Time to End</th><th>Bid</th>' +
              '<th>Current bid</th><th>Status</th><th>Edit</th><th>Delete</th></tr>';
+      if (scenario.startsWith("paired-result")) {
+        if (req.url().endsWith("?mirror=2")) {
+          const status = scenario.endsWith("won") ? "WON" :
+            scenario.endsWith("pending") ? "PENDING" : "BID UNDER ASKING PRICE";
+          html = '<table><tr><th>eBay Item Number</th><th>Time To End</th><th>Bid</th><th>Status</th></tr>' +
+                 '<tr><td>123456789012</td><td>ENDED</td><td>12</td><td>' + status + '</td></tr>' +
+                 '<tr><td>Title</td><td colspan="4">WON</td></tr>';
+          if (scenario.endsWith("missing")) html = html.replace("123456789012", "123456789099");
+          if (scenario.endsWith("paged")) html += '<a href="?page=2">2</a>';
+          if (scenario.endsWith("offline")) return route.abort();
+          if (scenario.endsWith("timeout")) return;
+        } else {
+          html += '<tr><td rowspan="2"></td><td>123456789012</td><td colspan="4">WON</td>' +
+                  '<td><input name=editmaxbid_123456789012 value="12">' +
+                  '<input name=edititemid_123456789012 value="123456789012"></td><td></td></tr>' +
+                  '<tr><td></td><td>ENDED</td><td>12</td><td>USD 22.00</td>' +
+                  '<td>BID UNDER ASKING PRICE<br><a href="#">Why did I lose this auction?</a></td></tr>' +
+                  '</table><a href="/main/home_2.php?mirror=2">Gixen Mirror - Miami</a><table>';
+          if (scenario.endsWith("unknown-won")) {
+            html = html.replace("BID UNDER ASKING PRICE", "PENDING").replace("Gixen Mirror - Miami", "Backup");
+          }
+          if (scenario.endsWith("absolute-won")) html = html.replace('href="/main/', 'href="https://www.gixen.com/main/');
+          if (scenario.endsWith("foreign")) html = html.replace('href="/main/', 'href="https://other.example/main/');
+          if (scenario.endsWith("upsell")) html = html.replace("/main/home_2.php?mirror=2", "/help/mirror.php");
+          if (scenario.endsWith("unsafe")) html = html.replace("mirror=2", "mirror=2&action=delete");
+          if (/-(paged|offline|timeout)$/.test(scenario)) {
+            html += '<tr><th>Item #</th><th>Bid</th><th>Status</th></tr>' +
+                    '<tr><td>123456789013</td><td>10</td><td>SCHEDULED</td></tr>';
+          }
+        }
+      }
       if (added || scenario === "paired-existing") {
         html += '<tr><td rowspan="2"></td><td>123456789012</td><td colspan="4">Title</td>' +
           '<td><input name=editmaxbid_123456789012 value="RECEIPT">' +
@@ -48,6 +79,22 @@ SITE = r"""
       const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
+      if (scenario === "blank-time") {
+        html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th></tr>' +
+               '<tr><td>123456789012</td><td> </td><td>10</td><td>WON</td></tr>' +
+               '<tr><td>123456789013</td><td></td><td>10</td><td>LOST</td></tr></table>';
+      }
+      if (scenario === "results") {
+        html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th><th>Edit</th></tr>';
+        for (const [n, status] of ["WON", "LOST", "OUTBID", "OUTSNIPED", "CANCELLED",
+            "NOT WON", "OUTBID", "BID UNDER ASKING PRICE", "WON"].entries()) {
+          html += '<tr><td>12345678901' + n + '</td><td>' + (n >= 6 ? "1d" : "ENDED") +
+                  '</td><td>10</td><td>' + status + '</td><td>' +
+                  (status === "OUTBID" ? '<input name="editmaxbid_12345678901' + n + '">' : '') +
+                  '</td></tr>';
+        }
+        html += '</table>';
+      }
       if (scenario === "missing") html = "<p>My Snipes</p>";
       if (scenario === "paged") html += '<a href="?page=2">2</a>';
       if (scenario === "next") html += '<a href="/more" rel="next">More</a>';
@@ -205,7 +252,29 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch, ca
         ("existing", {"123456789012": "scheduled"}),
         ("empty", {}),
         ("paired-existing", {"123456789012": "scheduled"}),
-        ("inputs", {"123456789013": "outbid"}),
+        ("inputs", {"123456789013": "outbid", "123456789014": "check"}),
+        ("paired-result-lost", {"123456789012": "lost"}),
+        ("paired-result-won", {"123456789012": "won"}),
+        ("paired-result-pending", {"123456789012": "check"}),
+        ("paired-result-unknown-won", {"123456789012": "won"}),
+        ("paired-result-absolute-won", {"123456789012": "won"}),
+        ("paired-result-foreign", {"123456789012": "check"}),
+        ("paired-result-unsafe", {"123456789012": "check"}),
+        ("paired-result-missing", {"123456789012": "check"}),
+        ("paired-result-paged", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("paired-result-upsell", {"123456789012": "lost"}),
+        ("paired-result-timeout", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("paired-result-offline", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("blank-time", {"123456789012": "check", "123456789013": "check"}),
+        (
+            "results",
+            {
+                f"12345678901{n}": state
+                for n, state in enumerate(
+                    ["won", "lost", "lost", "lost", "check", "check", "outbid", "check", "check"]
+                )
+            },
+        ),
         ("paged", None),
         ("missing", None),
     ],
@@ -214,7 +283,8 @@ def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
     site = SITE.replace(
         'if (scenario === "missing")',
         """if (scenario === "inputs") html = '<table><tr><td>Title SCHEDULED</td>' +
-             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr></table>';
+             '<td><input name="editmaxbid_123456789013" value="99"></td><td>OUTBID</td></tr>' +
+             '<tr><td><input name="editmaxbid_123456789014"></td><td>WON</td></tr></table>';
            if (scenario === "missing")""",
     )
     script = tmp_path / "poll.js"
@@ -225,4 +295,11 @@ def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
     source = source.replace("www.gixen.com", "gixen.example")
     script.write_text(source.replace("SCENARIO", scenario), encoding="utf-8")
     monkeypatch.setattr(gixen, "SCRIPT", script)
-    assert gixen.poll(Snipes(username="tester", password="fake")) == expected
+    result = gixen.poll(Snipes(username="tester", password="fake"))
+    if expected is None:
+        assert result is None
+    else:
+        mirror = scenario.startswith("paired-result") and not scenario.endswith(
+            ("upsell", "unsafe", "foreign")
+        )
+        assert result == gixen.Snapshot(expected, mirror)

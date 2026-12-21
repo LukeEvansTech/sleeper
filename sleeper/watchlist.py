@@ -6,7 +6,7 @@ import datetime as dt
 import time
 
 from fastapi import FastAPI, HTTPException
-from fieldkit import scheduler
+from fieldkit import delivery, scheduler
 from fieldkit.db import fingerprint
 
 from . import gixen, pictures, snipes
@@ -14,6 +14,8 @@ from .config import Settings
 from .db import DB
 
 MY_SNIPES = "https://www.gixen.com/main/"
+RESULTS = {"won", "lost"}
+WEEK = 7 * 86400
 LABELS = {
     "review": "Needs approval",
     "checking": "Checking Gixen",
@@ -47,13 +49,97 @@ def poll(db: DB, s: Settings) -> None:
         return
     if db.one("SELECT 1 FROM snipes WHERE state IN ('checking','sending')"):
         return
-    rows = gixen.poll(s.snipes)
-    if rows is None:
+    account = fingerprint(s.snipes.username)
+    current = gixen.poll(s.snipes)
+    if current is None:
         delay = min(last.get("delay", 1800) * 2, 86400)
         last.update(failed=True, retry=now + delay, delay=delay)
     else:
-        last = {"items": rows, "checked": now, "retry": now + 600}
-    db.put("my_snipes", last | {"account": fingerprint(s.snipes.username)})
+        rows = current.items.copy()
+        # A missing link cannot settle a mirrored auction. Keep this guard per item
+        # so later single-server bids still get results after a subscription change.
+        key = f"gixen_mirror:{account}"
+        mirrored = db.get(key, {})
+        for item, state in rows.items():
+            if current.mirror or item in mirrored:
+                mirrored[item] = now
+                if not current.mirror and state == "lost":
+                    rows[item] = "check"
+        db.put(key, {item: seen for item, seen in mirrored.items() if seen >= now - WEEK})
+        # Pre-upgrade snapshots called some ended auctions "check" or "outbid".
+        # On upgrade only a previously scheduled bid is known to have been live.
+        previous = last.get("items", {})
+        with db.tx() as c:
+            for item, result in rows.items():
+                if result in RESULTS:
+                    due = last.get("results") or previous.get(item) == "scheduled"
+                    c.execute(
+                        """INSERT INTO snipe_results (account,item_id,result,observed,changed,alert)
+                           VALUES (?,?,?,?,?,?) ON CONFLICT(account,item_id)
+                           DO UPDATE SET result=excluded.result,changed=excluded.changed,
+                               alert=CASE WHEN excluded.alert='baseline' THEN 'baseline'
+                                          ELSE 'correction' END
+                           WHERE result!=excluded.result""",
+                        (account, item, result, now, now, "pending" if due else "baseline"),
+                    )
+        last = {"items": rows, "checked": now, "retry": now + 600, "results": True}
+    db.put("my_snipes", last | {"account": account})
+    _tell_results(db, s, account)
+
+
+def _tell_results(db: DB, s: Settings, account: str) -> None:
+    """Retry refusals for a week. Keep the ledger so a returning item cannot alert again."""
+    db.run(
+        """UPDATE snipe_results SET alert='expired'
+           WHERE account=? AND alert IN ('pending','correction') AND changed<?""",
+        account,
+        int(time.time()) - WEEK,
+    )
+    if not snipes.has_recipient(db, s):
+        return
+    for row in db.all(
+        """SELECT item_id,result,changed,alert FROM snipe_results
+           WHERE account=? AND alert IN ('pending','correction')""",
+        account,
+    ):
+        item, result = row["item_id"], row["result"]
+        listing = db.one(
+            """SELECT title,kind FROM listings JOIN wants ON wants.id=listings.want_id
+               WHERE item_id=? ORDER BY kind='psa' DESC LIMIT 1""",
+            item,
+        )
+        path = f"{item}/{listing['kind']}" if listing else ""
+        title = listing["title"] if listing else f"eBay item {item}"
+        # FieldKit keeps separate receipts. Retry a refusal without repeating a
+        # successful push, even if the process stopped before the database update.
+        prefix = "Updated result · " if row["alert"] == "correction" else ""
+        receipt = delivery.deliver(
+            db,
+            s.common,
+            f"snipe-result/{account}/{item}/{result}/{row['changed']}",
+            f"{prefix}You {result} the auction",
+            title,
+            s.common.link(f"/deal/{path}") if path else "",
+            "Open listing",
+            open=f"deals/{path}" if path else None,
+            collapse=f"snipe/{item}",
+        )
+        paths = {*receipt.channels, receipt.phone} - {"off"}
+        # An aggregate unknown can also mean the delivery lock was busy.
+        # Receipts prevent replaying any path with an ambiguous send.
+        if paths & {"failed", "unknown"}:
+            continue
+        status = "sent" if paths else "off"
+        db.run(
+            """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?
+               AND result=? AND changed=? AND alert=?""",
+            status,
+            account,
+            item,
+            result,
+            row["changed"],
+            row["alert"],
+        )
 
 
 def start(db: DB, s: Settings) -> None:
@@ -83,6 +169,16 @@ class Index:
         self.stale = bool(last.get("failed") or (checked and time.time() - checked > 1200))
         self.checked = _stamp(checked)
         remote = last.get("items", {})
+        if last:
+            # Keep a recent result on the phone when it drops off My Snipes.
+            for result in db.all(
+                "SELECT item_id,result FROM snipe_results WHERE account=? AND observed>=?",
+                last["account"],
+                int(time.time()) - WEEK,
+            ):
+                item = result["item_id"]
+                if remote.get(item) in (None, "check", "outbid"):
+                    remote[item] = result["result"]
         self.bids: dict[str, dict] = {}
         with db.tx() as c:
             c.execute("BEGIN")
@@ -104,9 +200,13 @@ class Index:
                     or end <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     continue
-                if state == "scheduled" and checked > q["updated"]:
-                    # A cancellation, a missing row or a different result never unlocks a bid.
-                    state = remote.get(item, "check")
+                if checked > q["updated"]:
+                    # Show the outcome independently of the reservation. Even an uncertain
+                    # submission stays locked until the owner releases it.
+                    if state == "scheduled" or (
+                        state == "uncertain" and remote.get(item) in RESULTS
+                    ):
+                        state = remote.get(item, "check")
                 self.bids[item] = {
                     "title": q["title"],
                     "state": state,

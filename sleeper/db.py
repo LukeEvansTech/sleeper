@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS snipes (
     notified INTEGER NOT NULL DEFAULT 0,
     updated INTEGER NOT NULL
 );
+-- A result belongs to a Gixen account, even for snipes placed outside Sleeper.
+CREATE TABLE IF NOT EXISTS snipe_results (
+    account TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    result TEXT NOT NULL,
+    observed INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    alert TEXT NOT NULL,
+    PRIMARY KEY (account, item_id)
+);
 CREATE TABLE IF NOT EXISTS catalogue_cache (
     key TEXT PRIMARY KEY,
     body TEXT NOT NULL,

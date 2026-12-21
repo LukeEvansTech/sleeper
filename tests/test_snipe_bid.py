@@ -10,7 +10,6 @@ from sleeper import config, snipes
 from sleeper.web import create_app
 
 ITEM = test_snipes.ITEM
-KEY = test_snipes.KEY
 PATH = test_snipes.PATH
 URL = test_snipes.URL
 env = test_snipes.env
@@ -66,8 +65,8 @@ def test_custom_bid_refusals_leave_the_suggestion_and_ticket_alone(env):
         "1" * 200,
     ):
         assert env.post(bid=amount).status_code == 409
-    wrong = env.post(bid="21.50", key="wrong")
-    assert wrong.status_code == 403 and re.search(r'name="bid"\s+value="21.50"', wrong.text)
+    wrong = env.post(bid="35.50")
+    assert wrong.status_code == 409 and re.search(r'name="bid"\s+value="35.50"', wrong.text)
     assert env.q() == q and not env.calls
     assert env.post("skip", bid="").status_code == 303 and not env.calls
 
@@ -83,11 +82,14 @@ def reserve_other(env):
 def test_lower_bid_can_fit_the_remaining_budget(env):
     reserve_other(env)
     assert "Enter $12.50 to $25.00" in env.client.get(PATH).text
-    assert "budget" in env.client.get("/api/v1" + PATH).json()["reason"]
-    body = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"], "bid": "25"}
+    terms = env.client.get("/api/v1" + PATH).json()
+    assert not terms["reason"] and terms["minimum_bid"] == 12.50 and terms["maximum_bid"] == 25
+    body = {"decision": "approve", "ticket": env.q()["ticket"]}
     assert env.client.post("/api/v1" + PATH, headers={"Origin": URL}, json=body).status_code == 409
+    body["bid"] = " 25.00 "
     assert env.post(bid="25.01").status_code == 409
-    assert env.post(bid="25").status_code == 303 and env.calls == [(ITEM, 2500)]
+    assert env.client.post("/api/v1" + PATH, headers={"Origin": URL}, json=body).status_code == 200
+    assert env.calls == [(ITEM, 2500)]
     with env.db.tx() as c:
         assert snipes.reserved(c)[0] == 10000
 
@@ -132,14 +134,13 @@ def test_edit_bid_in_chromium(env):
         amount = page.get_by_label("Gixen max bid (USD)")
         assert amount.input_value() == "34.98"
         assert page.locator("#total").inner_text() == "$39.98 with delivery"
-        page.get_by_label("Approval key").fill(KEY)
+        assert not page.get_by_label("Approval key").count()
         amount.fill("30")
         page.evaluate("""document.addEventListener("submit", event => {
             event.preventDefault();
             document.body.dataset.submitted = "yes";
         })""")
         amount.press("Enter")
-        page.get_by_label("Approval key").press("Enter")
         assert not page.locator("body").get_attribute("data-submitted")
         assert page.locator("#total").inner_text() == "$35.00 with delivery"
         assert page.get_by_role("button", name="Approve bid of $30.00").is_visible()

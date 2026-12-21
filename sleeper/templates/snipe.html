@@ -38,55 +38,11 @@
             {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
           {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
           {% if enabled and (q.state == 'review' or release) %}
-          <form method="post" action="/snipes/{{ q.item_id }}" class="stack">
-            <input type="hidden" name="ticket" value="{{ q.ticket }}">
-            {# Enter in either field must neither skip nor approve an auction. #}
-            <button type="submit" disabled hidden></button>
-            {% if editable %}
-              {% set amount = draft if draft is not none else ("%.2f" | format(q.bid / 100) if limits.allows(q.bid) else "") %}
-              {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " to " ~ ((limits.maximum / 100) | bid) ~ " before delivery.") }}
-              <p><b><output for="fk-bid" id="total" data-delivery="{{ q.delivery }}"></output></b></p>
-              <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid. The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.</noscript>
-              <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
-            {% elif release %}
-              <p>Check in Gixen that this snipe has ended or is absent. Record any win in Owned before releasing the money. Releasing does not cancel a bid.</p>
-            {% endif %}
-            {{ fkp.text("key", "Approval key", type="password", required=true, autocomplete="current-password") }}
-            <div class="row">
-              {% if release %}
-                {{ fkp.button("Release reservation", name="decision", value="release") }}
-              {% else %}
-                {% if editable %}{{ fkp.button("Approve bid", "primary", name="decision", value="approve") }}{% endif %}
-                {{ fkp.button("Skip auction", name="decision", value="skip", novalidate=true) }}
-              {% endif %}
-            </div>
-          </form>
+            {% include "_snipe_form.html" %}
           {% endif %}
         </div>
       </div>
     </div>
   </div>
 </section>
-{% if editable %}
-<script>
-(() => {
-  const bid = document.getElementById("fk-bid");
-  const total = document.getElementById("total");
-  const approve = bid.form.querySelector('button[value="approve"]');
-  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-  function update() {
-    const amount = bid.value.trim();
-    const cents = Math.round(Number(amount) * 100);
-    const valid = /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(amount) &&
-      cents >= {{ limits.minimum }} && cents <= {{ limits.maximum }};
-    bid.setCustomValidity(valid || !amount ? "" : "Enter a bid in the range shown, with up to two decimal places.");
-    approve.textContent = valid ? "Approve bid of " + usd.format(cents / 100) : "Approve bid";
-    total.value = valid ? usd.format((cents + Number(total.dataset.delivery)) / 100) + " with delivery" : "";
-  }
-  bid.addEventListener("input", update);
-  window.addEventListener("pageshow", update);
-  update();
-})();
-</script>
-{% endif %}
 {% endblock %}

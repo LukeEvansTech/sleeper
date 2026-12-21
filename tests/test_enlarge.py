@@ -150,6 +150,54 @@ def test_arrows_cycle_only_the_open_listings_photos(env):
         browser.close()
 
 
+@pytest.mark.usefixtures("require_chromium")
+def test_a_click_on_an_enlarged_photo_zooms_in_on_that_corner(env):
+    from playwright.sync_api import sync_playwright
+
+    db, client, _ = env
+    db.run("UPDATE listings SET gallery_pics = ? WHERE item_id = '111'", '["a.jpg", "b.jpg"]')
+    card = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"/>'
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1000, "height": 800})
+        page.set_default_timeout(5000)
+
+        def serve(route):
+            if route.request.resource_type == "image":
+                route.fulfill(body=card, content_type="image/svg+xml")
+                return
+            got = client.get(route.request.url)
+            route.fulfill(body=got.content, content_type=got.headers["content-type"])
+
+        page.route("**/*", serve)
+        page.goto("https://sleeper.example/deal/111/psa")
+        page.get_by_role("button", name="Enlarge Photo 1 of 2").click()
+        photo = page.locator(":popover-open .zoom-out")
+        whole = photo.bounding_box()
+        corner = {"x": whole["width"] - 5, "y": whole["height"] - 5}
+        photo.click(position=corner)
+        assert photo.get_attribute("aria-pressed") == "true"  # still open, and larger
+        zoomed = photo.bounding_box()
+        assert zoomed["width"] == pytest.approx(3 * whole["width"], abs=3)
+        frame = page.locator(":popover-open").bounding_box()
+        for start, size in (("x", "width"), ("y", "height")):  # the corner clicked is in view
+            assert zoomed[start] + zoomed[size] == pytest.approx(frame[start] + frame[size], abs=3)
+
+        page.mouse.move(500, 400)
+        page.mouse.down()
+        page.mouse.move(560, 500, steps=4)
+        page.mouse.up()
+        assert photo.get_attribute("aria-pressed") == "true"  # a drag moves it, no more
+        assert photo.bounding_box()["y"] == pytest.approx(zoomed["y"] + 100, abs=3)
+
+        page.keyboard.press("ArrowRight")
+        assert photo.get_attribute("aria-label") == "Zoom in on Photo 2 of 2"
+        assert photo.get_attribute("aria-pressed") == "false"  # the next photo opens whole
+        page.keyboard.press("Escape")
+        assert photo.count() == 0
+        browser.close()
+
+
 def test_the_edit_pages_art_is_medium_and_opens_larger(env):
     _, client, _ = env
     page = client.get("/wants/1").text

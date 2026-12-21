@@ -5,7 +5,7 @@
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-{% set crumbs = [("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
+{% set crumbs = [("Wanted", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}
 {% if stale %}{{ fkp.notices([("bad", "Nothing was saved. Check the current card details before trying again.")]) }}{% endif %}
 {% if w._id and not error %}

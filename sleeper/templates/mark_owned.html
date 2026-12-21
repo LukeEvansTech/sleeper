@@ -3,7 +3,7 @@
 {% import "_purchase.html" as purchase %}
 {% block title %}{{ own.title }} · {{ w.who }}{% endblock %}
 {% block main %}
-{{ fkp.page_head(w.who, level=1, sub=w.cards, crumbs=[("Wants", "/wants#want-" ~ w._id), (w.set or "No set", "/?want=" ~ w._id ~ "&show=all"), (own.title, "")]) }}
+{{ fkp.page_head(w.who, level=1, sub=w.cards, crumbs=[("Wanted", "/wants#want-" ~ w._id), (w.set or "No set", "/?want=" ~ w._id ~ "&show=all"), (own.title, "")]) }}
 <section class="panel pad">
   {{ fkp.panel_head(own.title, lead="This moves the card to Owned and stops its searches.") }}
   {{ purchase.form(w, today, draft or {}, errors or {}, quick=true) }}

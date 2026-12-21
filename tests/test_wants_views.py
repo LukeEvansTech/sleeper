@@ -185,10 +185,10 @@ def test_a_want_names_its_card_by_print_set_and_number():
 def test_a_wants_own_page_links_back_to_its_row_in_the_view_it_came_from(client):
     assert 'href="/?want=1&amp;show=all&amp;from=table"' in client.get("/wants?view=table").text
     page = client.get("/?want=1&show=all&from=table").text
-    assert '<a href="/wants?view=table#want-1">Wants</a>' in page
+    assert '<a href="/wants?view=table#want-1">Wanted</a>' in page
     assert '<a href="/wants?set=DBS&amp;view=table#want-1">DBS</a>' in page
     cards = client.get("/?want=1&show=all").text  # a tile opens the table
-    assert '<a href="/wants#want-1">Wants</a>' in cards
+    assert '<a href="/wants#want-1">Wanted</a>' in cards
     assert '<a href="/wants?set=DBS#want-1">DBS</a>' in cards
 
 

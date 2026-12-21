@@ -2,9 +2,9 @@
 {% import "fieldkit_page.html" as fkp %}
 {% import "_find.html" as filter_box %}
 {% set cards = request.query_params.get("view") != "table" %}
-{% block title %}Wants{% endblock %}
+{% block title %}Wanted{% endblock %}
 {% block main %}
-{% call fkp.page_head("Wants", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
+{% call fkp.page_head("Wanted", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {% set q = request.query_params %}
 <form class="panel filters" method="get" action="/wants" aria-label="Filter wants">
   {{ fkp.text("q", "Filter", q.get("q", ""), type="search", grow=true, placeholder="Card, set or number", autocomplete="off", spellcheck=false) }}

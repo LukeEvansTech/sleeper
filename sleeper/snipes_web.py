@@ -34,7 +34,7 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
-    def proposal(item: str) -> tuple[dict, str, int]:
+    def proposal(item: str) -> tuple[dict, str, int, snipes.BidRange | None]:
         with db.tx() as c:
             c.execute("BEGIN")
             total, held, prints = snipes.reserved(c)
@@ -50,6 +50,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             if q["state"] == "scheduled":
                 q["ends"] = snipes.auction_end(q)
             why = ""
+            limits = None
             if q["state"] == "review":
                 end = api.stamp(q["ends"])
                 if not end:
@@ -64,15 +65,19 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     why = "Register a phone or configure notifications before approving a bid."
                 elif q["want_id"] in held or snipes.overlaps(q["printing"], prints):
                     why = "Another snipe for this want is reserved."
-                elif q["bid"] + q["delivery"] + total > s.snipes.budget * 100:
-                    why = "This snipe would exceed the budget."
-                elif not snipes.current(c, db, s, q):
-                    why = "The listing or want changed. Wait for a new sweep."
-        return q, why, total
+                else:
+                    limits = snipes.current(c, db, s, q, total)
+                    if not limits:
+                        why = "The listing or want changed. Wait for a new sweep."
+                    elif limits.maximum < limits.minimum:
+                        why = "This snipe would exceed the budget."
+        return q, why, total, limits
 
     @app.get("/api/v1/snipes/{item}")
     def phone_review(item: str):
-        q, why, total = proposal(item)
+        q, why, total, limits = proposal(item)
+        if not why and limits and not limits.allows(q["bid"]):
+            why = "This snipe would exceed the budget."
         return JSONResponse(
             {
                 "item_id": item,
@@ -96,20 +101,30 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
-    def render(request: Request, item: str = "", error: str = "", status: int = 200, *, p: int = 1):
+    def render(
+        request: Request,
+        item: str = "",
+        error: str = "",
+        status: int = 200,
+        *,
+        p: int = 1,
+        draft: str | None = None,
+    ):
         common = {
             "budget": s.snipes.budget,
             "labels": snipes.LABELS,
             "enabled": s.sniping,
         }
         if item:
-            q, why, total = proposal(item)
+            q, why, total, limits = proposal(item)
             response = page(
                 request,
                 "snipe.html",
                 reserved=total,
                 q=q,
                 why=why,
+                limits=limits,
+                draft=draft,
                 error=error,
                 release=snipes.releasable(q),
                 **common,
@@ -164,14 +179,20 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         return
 
     def decide(
-        request: Request, item: str, tasks: BackgroundTasks, ticket: str, decision: str, key: str
+        request: Request,
+        item: str,
+        tasks: BackgroundTasks,
+        ticket: str,
+        decision: str,
+        key: str,
+        bid: str | None = None,
     ):
         if request.headers.get("origin") != s.snipe_origin or not hmac.compare_digest(
             key.strip().encode(), s.snipes.key.strip().encode()
         ):
             raise HTTPException(403, "Approval refused. Check the site address and approval key.")
         try:
-            approved = snipes.decide(db, s, item, ticket, decision)
+            approved = snipes.decide(db, s, item, ticket, decision, bid)
         except snipes.Refused as exc:
             raise HTTPException(409, str(exc)) from exc
         if approved:
@@ -193,9 +214,12 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         ticket: str = Form(""),
         decision: str = Form(""),
         key: str = Form(""),
+        bid: str = Form(""),
     ):
         try:
-            decide(request, item, tasks, ticket, decision, key)
+            decide(request, item, tasks, ticket, decision, key, bid)
         except HTTPException as exc:
-            return render(request, item, exc.detail, exc.status_code)
+            return render(
+                request, item, exc.detail, exc.status_code, draft=bid if len(bid) <= 10 else ""
+            )
         return RedirectResponse(f"/snipes/{item}", status_code=303)

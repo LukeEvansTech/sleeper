@@ -233,7 +233,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
     def want_to_submit(want_id: int):
         want = db.want(want_id)
         if not want:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         card_id = grading.to_submit(db, want)
         return RedirectResponse(f"/grading/cards/{card_id}?done=tosubmit", status_code=303)
 

@@ -94,7 +94,13 @@ def env(tmp_path, monkeypatch):
         return dict(db.one("SELECT * FROM snipes WHERE item_id=?", ITEM))
 
     def post(decision="approve", key=KEY, origin=URL, **args):
-        data = {"key": key, "decision": decision, "ticket": get()["ticket"]}
+        q = get()
+        data = {
+            "key": key,
+            "decision": decision,
+            "ticket": q["ticket"],
+            "bid": f"{q['bid']/100:.2f}",
+        }
         return client.post(
             PATH, headers={"origin": origin}, data=data | args, follow_redirects=False
         )
@@ -129,7 +135,8 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     photo, approval = page.text.split('<form method="post" action="/snipes/', 1)
     assert 'popovertarget="fk-zoom-listing"' in photo and "s-l1600.jpg" in photo
     assert "popover" not in approval
-    assert "Approve bid of $34.98" in page.text and "$39.98" in page.text
+    assert re.search(r'name="bid"\s+value="34.98"', page.text) and "$39.98" in page.text
+    assert "s-l500.jpg" in photo or "/img/" in photo
     assert "Taxes, import charges and onward shipping are extra" in page.text
     assert KEY not in page.text and KEY not in repr(e.s)
     assert "no-store" in page.headers["cache-control"]
@@ -140,7 +147,8 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert e.post(origin="null").status_code == 403
     assert e.post(ticket="forged").status_code == 409
     assert not e.calls
-    assert e.post(bid="99999").status_code == 303
+    assert e.post(bid="99999").status_code == 409
+    assert e.post().status_code == 303
     assert e.q()["state"] == "scheduled" and e.q()["notified"]
     assert "Scheduled on Gixen" in e.notices[-1][0][1]
     assert e.post().status_code == 409
@@ -262,7 +270,7 @@ def test_approval_uses_browser_origin(env):
     def configured(url):
         return replace(env.s, common=replace(env.s.common, public_url=url))
 
-    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"], "bid": "34.98"}
     for invalid in ("http://sleeper.example", URL + ":bad", URL + "/other", URL + "?test"):
         assert not configured(invalid).sniping
     port = configured(URL + ":8443")
@@ -452,7 +460,7 @@ def test_approval_from_chromium(env):
         page.route("**/*", serve)
         page.goto(URL + PATH)
         page.locator("[name=key]").fill(KEY)
-        page.get_by_role("button", name="Approve bid of $34.98").click()
+        page.get_by_role("button", name="Approve bid").click()
         browser.close()
 
     assert len(submitted) == 1
@@ -468,7 +476,7 @@ def test_approval_key_from_a_secret_file(env, monkeypatch):
     s = replace(env.s, snipes=opts)
     assert not replace(s, snipes=replace(opts, password=KEY)).sniping
     client = TestClient(create_app(s, env.db), base_url=URL)
-    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"], "bid": "34.98"}
     assert (
         client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False).status_code
         == 303
@@ -597,7 +605,7 @@ def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(snipes, "live", lambda *_args: False)
         patch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
-        assert env.post().status_code == 303
+        assert env.post(bid="25").status_code == 303
         env.run()
         assert env.q()["state"] == "stopped" and not env.q()["notified"]
     env.run()
@@ -695,7 +703,7 @@ def test_phone_only_needs_a_registered_device(env):
     assert settings.sniping
     client = TestClient(create_app(settings, env.db), base_url=URL)
     run = env.db.one("SELECT last_run FROM listings")["last_run"]
-    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"]}
+    data = {"key": KEY, "decision": "approve", "ticket": env.q()["ticket"], "bid": "34.98"}
     assert not snipes.candidates(env.db, settings, run, checked=True)
     assert "Approve bid" not in client.get(PATH).text
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
@@ -909,7 +917,9 @@ def test_phone_review_and_approval(env):
         invalid = env.client.post(path, headers=headers, json=malformed)
         assert invalid.status_code == 422 and KEY not in invalid.text
     assert not env.calls and env.q()["state"] == "review"
-    assert env.client.post(path, headers=headers, json=body).json() == {"state": "checking"}
+    # An extra field cannot change the bid displayed by the phone.
+    response = env.client.post(path, headers=headers, json=body | {"bid": "20"})
+    assert response.json() == {"state": "checking"}
     result = env.client.get(path).json()
     assert result["ticket"] is None and result["state"] == "scheduled"
     assert result["reserved"] == 39.98

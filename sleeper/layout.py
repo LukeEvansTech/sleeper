@@ -4,9 +4,10 @@ from typing import Any
 
 TABS = [
     ("deals", "Deals", "/"),
-    ("ended", "Ended", "/ended"),
-    ("wants", "Wants", "/wants"),
+    ("wants", "Wanted", "/wants"),
+    ("snipes", "Snipes", "/snipes"),
     ("owned", "Owned", "/owned"),
+    ("ended", "Ended", "/ended"),
     ("grading", "Grading", "/grading"),
     ("export", "Export", "/export"),
     ("reports", "Reports", "/reports"),

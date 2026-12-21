@@ -259,7 +259,7 @@ class Index:
             "checked": self.checked,
             "stale": self.stale,
             "reserved": self.reserved,
-            "budget": s.snipes.budget if s.sniping else None,
+            "budget": None,
             "snipes": sorted(self.bids.values(), key=lambda b: b.get("ends") or "z"),
             "favourites": favourites,
         }

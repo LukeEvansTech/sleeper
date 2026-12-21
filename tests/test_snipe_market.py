@@ -165,14 +165,71 @@ def test_scheduled_bid_is_distinct_from_current_prices(env):
     assert env.client.get(API).json()["market"] is None
 
 
-@pytest.mark.parametrize("ceiling,label", [(45, "card"), (50, "card and snipe"), (60, "snipe")])
-def test_explain_binding_delivered_cap(env, ceiling, label):
+@pytest.mark.parametrize("ceiling", [45, 50, 60, 65.27, 70, 80])
+def test_card_ceiling_includes_delivery_even_above_old_cap(env, ceiling):
     env.db.save_want(env.w | {"max": {"any": ceiling}}, 1)
     env.db.run("UPDATE sold SET usd=140")
     refresh(env)
     q = env.client.get(API).json()
-    assert q["maximum_bid"] == min(ceiling, 50) - 5
-    assert f"The {label} limit" in q["market"]["explanation"]
+    assert q["maximum_bid"] == round(min(ceiling, 70) - 5, 2)
+    assert ("card ceiling" in q["market"]["explanation"]) == (ceiling < 70)
+
+
+def test_market_pricing_and_exact_approval_above_both_former_limits(env, monkeypatch):
+    monkeypatch.setenv("SLEEPER_SNIPE_MAX_USD", "50")
+    monkeypatch.setenv("SLEEPER_SNIPE_BUDGET_USD", "100")
+    opts = config.Snipes(enabled=True, username="test", password="fictional")
+    env.s = replace(env.s, snipes=opts)
+    env.client = TestClient(create_app(env.s, env.db), base_url=test_snipes.URL)
+    env.db.save_want(env.w | {"max": {}}, 1)
+    env.db.run("UPDATE sold SET usd=300")
+    offer(env, "400000000001", 257, 3)
+    refresh(env)
+    q = env.client.get(API).json()
+    assert not q["reason"] and q["market"]["cheapest"] == 260
+    assert "85% of the lowest Buy It Now" in q["market"]["explanation"]
+    assert (q["bid"], q["maximum_bid"], q["delivered"]) == (209.69, 216, 214.69)
+    assert "Enter $12.50 to $216.00" in env.client.get(PATH).text
+    headers = {"Origin": test_snipes.URL}
+    body = {"decision": "approve", "ticket": q["ticket"], "bid": "216.01"}
+    assert env.client.post(API, headers=headers, json=body).status_code == 409 and not env.calls
+    body["bid"] = "215.47"
+    assert env.client.post(API, headers=headers, json=body).status_code == 200
+    assert env.calls == [(ITEM, 21547)]
+    assert env.client.get(API).json()["reserved"] == 220.47
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_removing_the_cap_only_reprices_pending_bids(env, monkeypatch, approved):
+    env.db.run("UPDATE sold SET usd=160")
+    read = snipes.snipe_market.read
+    with monkeypatch.context() as old:
+        # Recreate a proposal whose delivered amount was capped at $50.
+        old.setattr(snipes.snipe_market, "read", lambda *args: read(*args) | {"limit": 5000})
+        refresh(env)
+        ticket = env.q()["ticket"]
+        assert env.q()["bid"] == 4368
+        if approved:
+            assert env.post().status_code == 303
+
+    if not approved:
+        assert env.post(ticket=ticket).status_code == 409
+    refresh(env)
+    if approved:
+        assert env.q()["state"] == "scheduled" and env.q()["bid"] == 4368
+        assert env.q()["ticket"] == ticket and env.calls == [(ITEM, 4368)]
+    else:
+        assert env.q()["state"] == "review" and env.q()["bid"] == 5339
+        assert env.q()["ticket"] != ticket
+        assert env.post(ticket=ticket).status_code == 409 and not env.calls
+
+
+def test_auction_minimum_above_market_has_no_approval_range(env):
+    env.db.run("UPDATE listings SET usd=40 WHERE item_id=?", ITEM)
+    q = env.client.get(API).json()
+    assert q["reason"] and q["minimum_bid"] is None and q["maximum_bid"] is None
+    assert "Approve bid" not in env.client.get(PATH).text
+    assert env.post().status_code == 409 and not env.calls
 
 
 def test_sibling_prints_share_sold_prices_but_not_offers(env):

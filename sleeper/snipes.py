@@ -1,4 +1,4 @@
-"""Every low bid is a separate decision. Only the approval POST can spend a ticket."""
+"""Every bid is a separate decision. Only the approval POST can spend a ticket."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ BUFFER = dt.timedelta(minutes=5)
 
 
 def quote(r: dict, w: dict, market: dict) -> dict | None:
-    """A candidate before the photo check. The maximum and the budget include delivery."""
+    """A candidate before the photo check. The market limit includes delivery."""
     if (
         not r["active"]
         or not r["auction"]
@@ -323,9 +323,7 @@ class BidRange(NamedTuple):
         return self.minimum <= bid <= self.maximum
 
 
-def current(
-    c: sqlite3.Connection, db: DB, s: Settings, q: dict, other_reserved: int
-) -> BidRange | None:
+def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> BidRange | None:
     """Recompute from current data. The approval and submission checks hold a write lock."""
     w = DB.read_want(c, q["want_id"])
     r = c.execute(
@@ -344,9 +342,8 @@ def current(
     if not check or check["revision"] != q["revision"]:
         return None
     limit = market["limit"] - check["delivery"]
-    available = s.snipes.budget * 100 - other_reserved - check["delivery"]
     minimum = value.minimum_bid(r["usd"], int(r["bids"].split()[0]))
-    return BidRange(minimum, min(limit, available), market)
+    return BidRange(minimum, limit, market)
 
 
 def live(s: Settings, q: dict, r: dict) -> bool:
@@ -439,10 +436,10 @@ def decide(
         if action == "skip":
             c.execute("UPDATE snipes SET state='skipped',updated=? WHERE ticket=?", (now, ticket))
             return None
-        total, held, prints = reserved(c)
+        _, held, prints = reserved(c)
         if q["want_id"] in held or overlaps(q["printing"], prints):
             raise Refused("Another snipe for this want is still reserved.")
-        limits = current(c, db, s, q, total)
+        limits = current(c, db, s, q)
         if not limits:
             raise Refused("The listing, market or want changed. Wait for a new sweep.")
         if bid is not None:
@@ -450,7 +447,7 @@ def decide(
                 raise Refused("Enter a USD bid like 25 or 25.50.")
             q["bid"] = int(Decimal(bid.strip()) * 100)
         if not limits.allows(q["bid"]):
-            raise Refused("The bid is outside the current auction or budget limits.")
+            raise Refused("The bid is outside the current range for this auction.")
         c.execute(
             "UPDATE snipes SET state='checking',bid=?,updated=? WHERE ticket=?",
             (q["bid"], now, ticket),
@@ -473,8 +470,7 @@ def submit(db: DB, s: Settings, q: dict) -> None:
                 return False
             with db.tx() as c:
                 c.execute("BEGIN IMMEDIATE")
-                other = reserved(c)[0] - q["bid"] - q["delivery"]
-                limits = current(c, db, s, q, other)
+                limits = current(c, db, s, q)
                 if time.time() - now > 120 or not limits or not limits.allows(q["bid"]):
                     return False
                 return (

@@ -73,6 +73,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   `python -m sleeper.checklists DEFS.json` (Scryfall's names and pictures); a want joins its card
   by the print set and number in its name ("Kefka FIN #543"), a copy in Grading with no want by
   the set and number on its PSA line.
+  Run `python -m sleeper.checklists --cache` with the server's `SLEEPER_DATA` after updating
+  the checklist. It saves Scryfall pictures in `refs/` and skips copies already there. The web
+  and phone grids prefer the art selected for each want, then the saved checklist picture,
+  and use Scryfall directly for any picture still missing.
 - **One print per want**: a want whose `cards` is a single print (`UE09BT/FMA-1-012_p1 SR★★`) only
   keeps listings whose title agrees with that print's number and star count. Prints split from one
   card carry `family` (the card's want ID) and `match` (its name): they share one eBay search and

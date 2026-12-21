@@ -583,7 +583,14 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             }
 
         view = checklists.view(
-            mine, grading_web.held(db, mine)[0], db.owned(), tile, {}, checklists.loose(db)
+            mine,
+            grading_web.held(db, mine)[0],
+            db.owned(),
+            tile,
+            {},
+            checklists.loose(db),
+            s.refs_dir,
+            small=True,
         )
         out = []
         for fr, subs in view:

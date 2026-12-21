@@ -738,7 +738,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
         have, wants = grading_web.held(db, [w for w in mine if w["_id"] not in holdings], held)
         query = request.query_params
-        subs = checklists.view(mine, have, holdings, tile, query, checklists.loose(db))
+        subs = checklists.view(mine, have, holdings, tile, query, checklists.loose(db), s.refs_dir)
         tiles, groups = checklists.cut(subs, wants, bool(held))
         if query.get("view") == "table" and query.get("group") == "held":
             groups = grading_web.by_copy(wants, have)

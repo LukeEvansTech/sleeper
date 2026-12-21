@@ -168,7 +168,7 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
                 )
             elif not ws and full:
                 tiles.append(missing(c))
-        # Only the checklist fallback is remote. Keep each want's chosen picture first.
+        # Only the checklist fallback is remote. Keep the picture selected for each want.
         for t in tiles:
             if t["pic"].startswith(ART):
                 name = art_name(t["pic"])

@@ -157,7 +157,7 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert "$38.98" in e.client.get("/snipes").text
 
 
-@pytest.mark.parametrize("multiplier,bid", [(1, 33.98), (4, 43.68)])
+@pytest.mark.parametrize("multiplier,bid", [(1, 33.98), (4, 150.48)])
 def test_auction_without_ceiling_enters_review_outside_deals(env, multiplier, bid):
     want = env.w.copy()
     del want["max"]
@@ -188,7 +188,7 @@ def test_auction_without_ceiling_enters_review_outside_deals(env, multiplier, bi
 
 
 @pytest.mark.parametrize("cap", [-1, float("nan"), float("inf")])
-def test_invalid_ceiling_never_falls_back_to_global_limit(env, cap):
+def test_invalid_ceiling_never_falls_back_to_market_limit(env, cap):
     row = dict(env.db.one("SELECT * FROM listings"))
     want = env.db.wants()[0] | {"max": {"any": cap}}
     with env.db.tx() as c:
@@ -353,7 +353,7 @@ def test_browse_reread_before_add(env, change):
     assert env.post().status_code == 303 and env.q()["state"] == "stopped" and not env.calls
 
 
-def test_only_one_reservation_and_budget(env):
+def test_only_one_reservation_for_the_same_want_or_printing(env):
     q = env.q()
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',want_id,title,printing,bid,delivery,median,
@@ -362,11 +362,7 @@ def test_only_one_reservation_and_budget(env):
     assert env.post().status_code == 409
     env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
     assert env.post().status_code == 409
-    env.db.run(
-        "UPDATE snipes SET printing=?,bid=6500 WHERE ticket='other'",
-        snipes.printing(env.w | {"who": "Different"}),
-    )
-    assert env.post().status_code == 409 and not env.calls
+    assert not env.calls
     env.db.run("UPDATE snipes SET state='closed' WHERE ticket='other'")
     assert env.post().status_code == 303 and env.calls == [(ITEM, q["bid"])]
 
@@ -570,10 +566,9 @@ def test_approval_time_limits(env, monkeypatch, before, after):
     assert "refresh" not in env.client.get(PATH).headers
 
 
-@pytest.mark.parametrize("limit", ["PERCENT", "MAX_USD", "BUDGET_USD"])
-@pytest.mark.parametrize("bad", ["", "50.0"])
-def test_invalid_snipe_limit_disables_only_bidding(env, monkeypatch, limit, bad):
-    monkeypatch.setenv("SLEEPER_SNIPE_" + limit, bad)
+@pytest.mark.parametrize("bad", ["", "50.0", "0", "101"])
+def test_invalid_snipe_percentage_disables_only_bidding(env, monkeypatch, bad):
+    monkeypatch.setenv("SLEEPER_SNIPE_PERCENT", bad)
     opts = config.Snipes(enabled=True, username="test", password="fictional")
     assert not replace(env.s, snipes=opts).sniping
     assert not config.load().sniping
@@ -779,7 +774,7 @@ def test_watchlist_favourites_are_independent_of_approval(env):
     response = client.get(watch)
     assert before["ticket"] not in response.text
     page = response.json()
-    assert page["reserved"] == 0 and page["budget"] == 100
+    assert page["reserved"] == 0 and page["budget"] is None
     (bid,) = page["snipes"]
     (listing,) = page["favourites"]
     assert bid["bid"] == 33.98 and bid["delivered"] == 38.98
@@ -889,7 +884,7 @@ def test_phone_review_and_approval(env):
     assert q["item_id"] == ITEM and q["ticket"] == env.q()["ticket"]
     assert q["bid"] == 33.98 and q["delivery"] == 5 and q["delivered"] == 38.98
     assert q["last_bid"] == 12 and q["sales"] == 3 and q["median"] == 80
-    assert q["budget"] == 100 and q["reserved"] == 0 and not q["reason"]
+    assert q["budget"] is None and q["reserved"] == 0 and not q["reason"]
     assert q["image_full"].endswith("/s-l1600.jpg")
     assert dt.datetime.fromisoformat(q["ends"]).tzinfo
     assert KEY not in response.text and "revision" not in q and not env.calls

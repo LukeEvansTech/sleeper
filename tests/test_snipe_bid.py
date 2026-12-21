@@ -79,34 +79,30 @@ def reserve_other(env):
     )
 
 
-def test_lower_bid_can_fit_the_remaining_budget(env):
+def test_other_reservations_do_not_reduce_the_bid_range(env):
     reserve_other(env)
-    assert "Enter $12.50 to $25.00" in env.client.get(PATH).text
+    env.db.run("UPDATE snipes SET bid=12000 WHERE ticket='other'")
+    detail = env.client.get(PATH).text
+    assert "Enter $12.50 to $35.00" in detail and "$125.00</dd>" in detail
+    assert "$125.00</strong> reserved including delivery" in env.client.get("/snipes").text
     terms = env.client.get("/api/v1" + PATH).json()
-    assert not terms["reason"] and terms["minimum_bid"] == 12.50 and terms["maximum_bid"] == 25
-    body = {"decision": "approve", "ticket": env.q()["ticket"]}
-    assert env.client.post("/api/v1" + PATH, headers={"Origin": URL}, json=body).status_code == 409
-    body["bid"] = " 25.00 "
-    assert env.post(bid="25.01").status_code == 409
+    assert not terms["reason"] and terms["minimum_bid"] == 12.50 and terms["maximum_bid"] == 35
+    assert terms["budget"] is None and terms["reserved"] == 125
+    assert env.post(bid="35.01").status_code == 409 and not env.calls
+    body = {"decision": "approve", "ticket": terms["ticket"], "bid": "35.00"}
     assert env.client.post("/api/v1" + PATH, headers={"Origin": URL}, json=body).status_code == 200
-    assert env.calls == [(ITEM, 2500)]
-    with env.db.tx() as c:
-        assert snipes.reserved(c)[0] == 10000
+    assert env.calls == [(ITEM, 3500)]
+    page = env.client.get("/api/v1/watchlist").json()
+    assert page["budget"] is None and page["reserved"] == 165
 
 
-def test_recheck_budget_before_submission(env):
+def test_other_reservation_between_approval_and_submission_does_not_stop_bid(env):
     approved = snipes.decide(env.db, env.s, ITEM, env.q()["ticket"], "approve", "30")
     reserve_other(env)
     snipes.submit(env.db, env.s, approved)
-    assert env.q()["state"] == "stopped" and not env.calls
-
-
-def test_no_room_for_the_next_bid(env):
-    reserve_other(env)
-    env.db.run("UPDATE snipes SET bid=8000 WHERE ticket='other'")
-    page = env.client.get(PATH).text
-    assert "exceed the budget" in page and "Approve bid" not in page
-    assert env.post(bid="12.50").status_code == 409 and not env.calls
+    assert env.q()["state"] == "scheduled" and env.calls == [(ITEM, 3000)]
+    with env.db.tx() as c:
+        assert snipes.reserved(c)[0] == 10500
 
 
 def test_old_suggestion_needs_a_new_ticket_even_if_the_amount_is_still_valid(env, monkeypatch):

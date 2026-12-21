@@ -145,7 +145,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   listing whose photo does not match the official art is held back. A listing is marked alerted
   only after the send succeeds.
 
-## Approving low bids on PSA 10 auctions
+## Approving bids on PSA 10 auctions
 
 On iPhone, tap the heart on a listing to save it to **Watchlist**. The phone groups
 favourites into auctions, buy-it-now listings and listings no longer live. Removing a
@@ -184,7 +184,7 @@ price. Sale prices may exclude delivery. Split prints share their family's sales
 fixed-price alternatives must match the specific printing. Only active USD listings seen
 in the last day with known delivery count towards the limit.
 Listings with unknown delivery are shown separately. The default delivered limit is 85% of
-that reference price, up to $50. If prices age out or the comparison changes,
+that reference price. If prices age out or the comparison changes,
 the old ticket cannot approve a bid. The next sweep checks the auction again.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
 Sleeper subtracts delivery and leaves about 3% room to raise the suggested bid when
@@ -193,8 +193,12 @@ delivery. Each tap skips common endings and stops at the allowed range. Reverse 
 to restore the previous amount. You can also type an exact **Gixen max bid (USD)**. Sleeper
 shows the total with delivery and reserves it on approval. The amount you enter goes to
 Gixen to the cent, including round amounts. It must meet the next minimum bid and fit
-the card limit and remaining budget. If the suggestion exceeds the remaining budget,
-enter a lower amount within the range shown.
+the market limit and any lower card ceiling, including delivery. Each approval stands
+on its own. Reservations for other cards do not reduce the amount you can bid.
+
+Imported sales count towards the median. Restrict access to `/api/sold` and `/api/import`
+to trusted sources. Check the comparable sales and the exact delivered total before
+approving each auction, especially when there is no matching Buy It Now.
 
 After an upgrade changes a suggestion, the next sweep refreshes the proposal and can
 send a new alert. Previously approved amounts stay unchanged.
@@ -223,10 +227,11 @@ Set the following in the service environment and restart Sleeper.
   `SLEEPER_AUCTION_USERNAME` and `SLEEPER_AUCTION_PASSWORD` for these two fields. Sleeper blocks a form submission
   if the encoded credentials differ from what you configured. This can affect non-ASCII
   characters on older pages.
-- After securing the routes, set `SLEEPER_SNIPES=gateway`. Optional whole-number settings
-  are `SLEEPER_SNIPE_PERCENT` (85),
-  `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
-  An invalid or blank limit disables sniping. Both dollar limits include delivery to the
+- After securing the routes, set `SLEEPER_SNIPES=gateway`. The optional
+  `SLEEPER_SNIPE_PERCENT` defaults to 85. Set it to a whole number from 1 to 100.
+  An invalid or blank percentage disables sniping. Sleeper ignores the former
+  `SLEEPER_SNIPE_MAX_USD` and `SLEEPER_SNIPE_BUDGET_USD` settings. There is no fixed
+  dollar cap per auction or across reservations. Totals include delivery to the
   forwarding address. Taxes, import charges and onward shipping are extra.
 
 Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing Gixen snipes stay live.
@@ -242,14 +247,14 @@ or missing confirmation can stop the process. Check Gixen if the result is uncer
 Sleeper retries failed notifications. If it stops before submitting anything, a later sweep
 can offer a fresh bid that needs its own approval. It never repeats a possible submission.
 While a bid is reserved, Sleeper blocks other bids for that want or printing. If either want
-lacks a collector number, Sleeper compares the name, set and language. The budget covers
-Sleeper submissions only.
+lacks a collector number, Sleeper compares the name, set and language. The reserved total
+includes only bids approved in Sleeper.
 
 Check the result in Watchlist or Gixen and record wins in Owned before using **Release reservation**.
 Sleeper also checks Owned for duplicate wants of the same printing. Confirmed bids stay
 locked through the auction's final minute, even if you cancel in Gixen. For an uncertain
 result, wait at least five minutes and confirm the bid has ended or is absent before
-releasing. Release only frees the budget and the want in Sleeper. Cancel or change an
+releasing. Release clears the reservation in Sleeper. Cancel or change an
 active snipe directly in Gixen.
 
 ## Market reports

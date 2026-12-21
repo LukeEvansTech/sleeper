@@ -30,11 +30,11 @@
             <dt>{{ "Suggested bid" if q.state == "review" else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
             <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
             {% if not editable %}<dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>{% endif %}
-            <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}{% if enabled %} of {{ budget | bid }}{% endif %}</dd>
+            <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}</dd>
           </dl>
           {% if m and m.explanation %}<p>{{ m.explanation }}</p>{% endif %}
           <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a></p>
-          <p class="muted">The budget includes delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
+          <p class="muted">Reservations include delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
         </div>
         <div class="stack">
           {% if why %}<p>{{ why }}</p>

@@ -39,7 +39,7 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
     def terms(c: sqlite3.Connection, q: dict, reserved: tuple[int, set[int], set[str]]):
-        total, held, prints = reserved
+        _, held, prints = reserved
         why = ""
         limits = None
         if q["state"] == "review":
@@ -56,11 +56,9 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             elif q["want_id"] in held or snipes.overlaps(q["printing"], prints):
                 why = "Another snipe for this want is reserved."
             else:
-                limits = snipes.current(c, db, s, q, total)
+                limits = snipes.current(c, db, s, q)
                 if not limits:
                     why = "The listing, market or want changed. Wait for a new sweep."
-                elif limits.maximum < limits.minimum:
-                    why = "This snipe would exceed the budget."
         return why, limits
 
     def proposal(item: str) -> tuple[dict, str, int, snipes.BidRange | None]:
@@ -115,7 +113,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "delivery": q["delivery"] / 100,
                 "delivered": (q["bid"] + q["delivery"]) / 100,
                 "reserved": total / 100,
-                "budget": s.snipes.budget if s.sniping else None,
+                "budget": None,
                 "state": q["state"],
                 "label": snipes.LABELS[q["state"]],
                 "reason": why,
@@ -137,7 +135,6 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         nonce = secrets.token_urlsafe(18)
         common = {
             "nonce": nonce,
-            "budget": s.snipes.budget,
             "labels": snipes.LABELS,
             "enabled": s.sniping,
             "error": error,
@@ -172,7 +169,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                         (s.sniping, PER_PAGE + 1, (p - 1) * PER_PAGE),
                     )
                 ]
-                # Only the expanded row needs the full eligibility and spending checks.
+                # Only the expanded row needs the full eligibility checks.
                 why, limits = "", None
                 visible = rows[:PER_PAGE]
                 for row in visible:

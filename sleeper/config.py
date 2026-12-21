@@ -15,10 +15,10 @@ def _float(name: str, default: float) -> float:
     return float(raw) if raw.strip() else default
 
 
-def _snipe_limit(name: str, default: int) -> int:
-    """A malformed limit disables bidding without taking down the rest of Sleeper."""
+def _snipe_percent() -> int:
+    """A malformed percentage disables bidding without taking down the rest of Sleeper."""
     try:
-        return int(os.environ.get(name, str(default)))
+        return int(os.environ.get("SLEEPER_SNIPE_PERCENT", "85"))
     except ValueError:
         return 0
 
@@ -37,9 +37,7 @@ class Snipes:
     polling: bool = field(default_factory=lambda: os.getenv("SLEEPER_AUCTION_POLL") == "1")
     username: str = field(default_factory=lambda: _account("USERNAME"), repr=False)
     password: str = field(default_factory=lambda: _account("PASSWORD"), repr=False)
-    percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 85))
-    maximum: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_MAX_USD", 50))
-    budget: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_BUDGET_USD", 100))
+    percent: int = field(default_factory=_snipe_percent)
 
 
 @dataclass(frozen=True)
@@ -124,7 +122,6 @@ class Settings:
             and opts.username
             and opts.password
             and 0 < opts.percent <= 100
-            and 0 < opts.maximum <= opts.budget <= 1_000_000
         )
 
     @property

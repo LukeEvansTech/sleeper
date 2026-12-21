@@ -3,7 +3,7 @@
 {% block title %}Snipes{% endblock %}
 {% block main %}
 {{ fkp.page_head("Snipes", level=1) }}
-{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved of {{ budget | bid }} including delivery, before taxes and fees.</p>
+{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved including delivery, before taxes and fees.</p>
 {% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Check Gixen for active bids and results.</p>{% endif %}
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if rows %}

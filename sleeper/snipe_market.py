@@ -93,17 +93,16 @@ def read(c: sqlite3.Connection, s: Settings, w: dict, star: str, defaults: dict)
         if cheapest is not None and cheapest < midpoint:
             basis, source = cheapest, "lowest Buy It Now with delivery"
         target = value.bid_cents(basis * s.snipes.percent / 100)
-        limit = min(target, s.snipes.maximum * 100)
+        limit = target
         card = match.ceiling(w, "psa", star, defaults)
-        cap = "snipe"
-        if card is not None and (not math.isfinite(card) or card <= 0):
-            limit, cap = 0, "card"
-        elif card is not None and card <= s.snipes.maximum:
-            limit = min(limit, value.bid_cents(card))
-            cap = "card" if card < s.snipes.maximum else "card and snipe"
+        if card is not None:
+            if not math.isfinite(card) or card <= 0:
+                limit = 0
+            elif card < target / 100:
+                limit = value.bid_cents(card)
         explanation = f"{s.snipes.percent}% of the {source} (${basis:.2f}) gives ${target/100:.2f}."
         if limit < target:
-            explanation += f" The {cap} limit caps that at ${limit/100:.2f}."
+            explanation += f" The card ceiling lowers that to ${limit/100:.2f}."
         explanation += (
             " We subtract delivery, leave about 3% room to raise the bid when possible"
             " and skip common bid endings."

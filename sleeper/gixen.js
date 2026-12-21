@@ -194,21 +194,13 @@ async (page) => {
             return status;
           return status === "outbid" ? status : "check";
         };
-        // Some layouts put the item number in the row's edit controls.
-        for (const field of document.querySelectorAll(
-          'input[name^="editmaxbid_"]',
-        )) {
-          const id = field.name.slice("editmaxbid_".length);
-          if (!/^[0-9]{9,15}$/.test(id)) continue;
-          if (!polling && id === item && step === "inspect") return "exists";
-          const row = field.closest("tr");
-          const statuses = Array.from(row?.cells || [], (cell) =>
-            statusOf(clean(cell)),
-          ).filter((status) => status === "scheduled" || status === "outbid");
-          // An unlabelled edit row can contain arbitrary title text.
-          if (statuses.length === 1 && row.cells[0]?.rowSpan !== 2)
-            record(id, statuses[0]);
+        const edits = document.querySelectorAll('input[name^="editmaxbid_"]');
+        if (step === "inspect") {
+          for (const field of edits) {
+            if (field.name === "editmaxbid_" + item) return "exists";
+          }
         }
+        const labelled = new Set();
         let recognized = false;
         for (const table of document.querySelectorAll("table")) {
           let columns;
@@ -221,6 +213,7 @@ async (page) => {
             const amount = index(/^(your |max )?bid$/i);
             const state = index(/^status$/i);
             if (id >= 0 && amount >= 0 && state >= 0) {
+              labelled.add(table);
               columns = { id, amount, state, time: index(/^time to end$/i) };
               recognized = true;
               continue;
@@ -288,11 +281,22 @@ async (page) => {
         const text = document.body.innerText;
         if (!polling && text.split(/\D+/).includes(item)) return "exists";
         if (polling) {
-          for (const field of document.querySelectorAll(
-            'input[name^="editmaxbid_"]',
-          )) {
+          for (const field of edits) {
             const id = field.name.slice("editmaxbid_".length);
-            if (!/^\d{9,15}$/.test(id) || !entries[id]) return "unknown";
+            if (!/^\d{9,15}$/.test(id)) return "unknown";
+            // Only unlabelled tables need this fallback. Re-reading OUTBID
+            // without the end time would contradict an ended row's loss.
+            if (!labelled.has(field.closest("table"))) {
+              const row = field.closest("tr");
+              const statuses = Array.from(row?.cells || [], (cell) =>
+                statusOf(clean(cell)),
+              ).filter(
+                (status) => status === "scheduled" || status === "outbid",
+              );
+              if (statuses.length === 1 && row.cells[0]?.rowSpan !== 2)
+                record(id, statuses[0]);
+            }
+            if (!entries[id]) return "unknown";
           }
           if (Object.keys(entries).length) recognized = true;
         }

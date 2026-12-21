@@ -66,11 +66,13 @@ SITE = r"""
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
       if (scenario === "results") {
-        html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th></tr>';
+        html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th><th>Edit</th></tr>';
         for (const [n, status] of ["WON", "LOST", "OUTBID", "OUTSNIPED", "CANCELLED",
             "NOT WON", "OUTBID", "BID UNDER ASKING PRICE", "WON"].entries()) {
           html += '<tr><td>12345678901' + n + '</td><td>' + (n >= 6 ? "1d" : "ENDED") +
-                  '</td><td>10</td><td>' + status + '</td></tr>';
+                  '</td><td>10</td><td>' + status + '</td><td>' +
+                  (status === "OUTBID" ? '<input name="editmaxbid_12345678901' + n + '">' : '') +
+                  '</td></tr>';
         }
         html += '</table>';
       }

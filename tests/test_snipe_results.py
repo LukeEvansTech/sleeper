@@ -41,7 +41,7 @@ def poll(env, monkeypatch):
     monkeypatch.setattr(notify, "channel_result", channel)
     monkeypatch.setattr(push, "send", phone)
 
-    def read(rows, settings=None, seconds=601, mirror=False):
+    def read(rows, settings=None, seconds=watchlist.POLL_INTERVAL, mirror=False):
         nonlocal now
         now += seconds
         current = None if rows is None else gixen.Snapshot(rows, mirror)
@@ -50,6 +50,37 @@ def poll(env, monkeypatch):
         return env.client.get("/api/v1/watchlist").json()
 
     return read
+
+
+def test_hourly_poll_ignores_old_ten_minute_deadline(env, poll):
+    page = poll({ITEM: "scheduled"})
+    last = watchlist.snapshot(env.db, env.s)
+    assert last["retry"] == last["checked"] + 3600
+    env.db.put("my_snipes", last | {"retry": last["checked"] + 600})
+    assert poll({ITEM: "lost"}, seconds=3599) == page
+    assert not env.notices
+    assert poll({ITEM: "lost"}, seconds=1)["snipes"][0]["status"]["label"] == "Lost"
+    assert len(env.notices) == 1
+
+
+def test_missed_hourly_checks_mark_scheduled_bids_stale(env, poll, monkeypatch):
+    poll({ITEM: "scheduled"})
+    checked = watchlist.snapshot(env.db, env.s)["checked"]
+    monkeypatch.setattr(watchlist.time, "time", lambda: checked + 7200)
+    assert not env.client.get("/api/v1/watchlist").json()["stale"]
+    monkeypatch.setattr(watchlist.time, "time", lambda: checked + 7201)
+    page = env.client.get("/api/v1/watchlist").json()
+    assert page["stale"] and page["snipes"][0]["status"]["state"] == "check"
+
+
+def test_repeated_failures_still_back_off_beyond_an_hour(env, poll):
+    poll({ITEM: "scheduled"})
+    assert poll(None)["stale"]
+    assert poll(None)["stale"]
+    assert poll({ITEM: "won"})["stale"]
+    assert not env.notices
+    assert not poll({ITEM: "won"})["stale"]
+    assert len(env.notices) == 1
 
 
 @pytest.mark.parametrize("result", ["won", "lost"])

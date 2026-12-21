@@ -828,7 +828,9 @@ def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
     assert not watchlist.snapshot(
         env.db, replace(env.s, snipes=replace(env.s.snipes, username="different"))
     )
-    now += 601
+    now += 3599
+    assert page() == p
+    now += 1
     stale = page()
     assert stale["stale"] and stale["checked"] == p["checked"] and len(stale["snipes"]) == 2
     now += 1800

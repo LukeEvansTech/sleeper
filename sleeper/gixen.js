@@ -5,10 +5,12 @@ async (page) => {
     return "unknown";
   const origin = "https://www.gixen.com";
   const login = origin + "/main/home_1.php";
+  const snipes = origin + "/main/home_2.php";
   const add = origin + "/autosnipe.php";
   page.setDefaultTimeout(8000);
   await page.unrouteAll();
   let posted = false;
+  let sessionAdd = false;
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -16,7 +18,8 @@ async (page) => {
     if (
       request.resourceType() !== "document" ||
       url.origin !== origin ||
-      (request.method() !== "GET" && request.url() !== destination)
+      (request.method() !== "GET" &&
+        (request.method() !== "POST" || request.url() !== destination))
     ) {
       await route.abort();
       return;
@@ -25,10 +28,16 @@ async (page) => {
       const fields = new URL(origin + "/?" + request.postData()).searchParams;
       const matches = (name, expected) =>
         fields.getAll(name).length === 1 && fields.get(name) === expected;
+      const accountOK = sessionAdd
+        ? !fields.has("username") &&
+          !fields.has("password") &&
+          matches("submitted", "1") &&
+          matches("snipegroup", "0")
+        : matches("username", input.username) &&
+          matches("password", input.password);
       if (
         posted ||
-        !matches("username", input.username) ||
-        !matches("password", input.password) ||
+        !accountOK ||
         (destination === add &&
           (!matches("itemid", input.item) || !matches("maxbid", input.bid)))
       ) {
@@ -45,13 +54,34 @@ async (page) => {
     const user = page.locator('input[name="username"]').first();
     const password = page.locator('input[name="password"]').first();
     // Gixen places some controls in adjacent table rows outside the form element.
-    const controls = [user, password, button];
+    const controls = [button];
     if (target === add) {
+      // Inspect signs in first. Only accept the passwordless Add form in
+      // that session, with Gixen's logout control and the default group.
+      if (
+        !(await page.locator('[name="username"], [name="password"]').count())
+      ) {
+        sessionAdd = await button.evaluate((el) => {
+          const form = el.form;
+          return (
+            form?.id === "addsnipe" &&
+            form.elements.namedItem("submitted")?.value === "1" &&
+            form.elements.namedItem("snipegroup")?.value === "0" &&
+            Array.from(document.querySelectorAll('input[type="submit"]')).some(
+              (control) => /^log\s*out$/i.test(control.value.trim()),
+            )
+          );
+        });
+        if (!sessionAdd) throw new Error("Unrecognized session form");
+      } else if (!(await user.count()) || !(await password.count())) {
+        throw new Error("Incomplete credentials");
+      }
       controls.push(
         page.locator('[name="itemid"]'),
         page.locator('[name="maxbid"]'),
       );
     }
+    if (!sessionAdd) controls.push(user, password);
     for (const field of controls) {
       const safe = await field.evaluate(
         (el, url) =>
@@ -63,8 +93,10 @@ async (page) => {
       );
       if (!safe) throw new Error("Form changed");
     }
-    await user.fill(input.username);
-    await password.fill(input.password);
+    if (!sessionAdd) {
+      await user.fill(input.username);
+      await password.fill(input.password);
+    }
     clickStarted = true;
     await button.click();
     await page.waitForLoadState("domcontentloaded");
@@ -106,6 +138,21 @@ async (page) => {
   } else if (input.step !== "verify") {
     // Only the read-back in this same session may already be signed in.
     return "unknown";
+  } else if (
+    await page
+      .locator("a[href]")
+      .evaluateAll(
+        (links, url) =>
+          links.some(
+            (link) =>
+              link.href === url && /^my snipes$/i.test(link.innerText.trim()),
+          ),
+        snipes,
+      )
+  ) {
+    // The signed-in landing page can link to the table instead of showing it.
+    await page.goto(snipes, { waitUntil: "domcontentloaded" });
+    if (page.url() !== snipes) return "unknown";
   }
   // Wait for Gixen’s timed redirect. Never follow arbitrary account links.
   if (

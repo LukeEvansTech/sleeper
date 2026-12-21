@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Snipes
+
+log = logging.getLogger(__name__)
 
 # A poll cannot sign in between checking an auction and verifying its submission.
 _ACCOUNT = threading.Lock()
@@ -120,21 +123,32 @@ def poll(opts: Snipes) -> dict[str, str] | None:
 def schedule(opts: Snipes, item: str, bid: int, ready: Callable[[], bool]) -> str:
     """Check My Snipes first, then make at most one submission and read it back."""
     result = "stopped"
+    stage = "account check"
     try:
         with _ACCOUNT, _session(opts, item, bid) as action:
             before = action("inspect")
             if before in ("exists", "scheduled"):
                 result = "uncertain"  # never edit or take credit for a manual bid
                 return result
-            if before != "clear" or not ready():
+            if before != "clear":
+                log.warning("Snipe stopped: could not check My Snipes")
                 return "stopped"
+            if not ready():
+                log.warning("Snipe stopped: final auction or reservation check failed")
+                return "stopped"
+            stage = "Add form"
             result = "uncertain"
             added = action("add")
             if added == "unsent":
+                log.warning("Snipe stopped: Gixen Add form failed before submission")
                 return "stopped"
-            if added == "submitted" and action("verify") == "scheduled":
-                result = "scheduled"
+            if added == "submitted":
+                stage = "confirmation"
+                if action("verify") == "scheduled":
+                    result = "scheduled"
+            if result == "uncertain":
+                log.warning("Snipe unconfirmed during Gixen %s", stage)
     except (OSError, subprocess.SubprocessError, ValueError):
-        # Setup failures are safe stops. Once Add may have run, keep the reservation.
-        pass
+        # Browser errors can contain credentials. Log only the stage, never the exception.
+        log.warning("Gixen %s failed, snipe %s", stage, result)
     return result

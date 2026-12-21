@@ -12,6 +12,7 @@ SITE = r"""
   await page.context().setOffline(true);
   const scenario = "SCENARIO";
   const added = (await page.context().cookies()).some(c => c.name === "done");
+  const session = scenario.startsWith("session");
   const respond = async route => {
     const headers = {};
     const req = route.request();
@@ -20,13 +21,16 @@ SITE = r"""
     let html = "";
     const credentials = '<input name=username><input type=password name=password>';
     const index = path === "/main/index.php";
-    const signedIn = added && scenario === "signed-in";
+    const signedIn = added && (scenario === "signed-in" || session);
     if (index && !signedIn) {
       html = '<form method=post action="https://www.gixen.com/main/home_1.php">' +
              credentials + '<input type=submit value="Log in Now"></form>';
       if (scenario === "relative") html = html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
       if (scenario === "wrong-site") html = '<base href="https://other.example/">' +
           html.replace("https://www.gixen.com/main/home_1.php", "home_1.php");
+    } else if (session && index && signedIn) {
+      html = '<a href="/main/home_2.php">My Snipes</a>';
+      if (scenario === "session-link") html = html.replace("home_2.php", "home_2.php?action=delete");
     } else if (scenario.startsWith("paired") && path === "/main/home_1.php") {
       html = '<meta http-equiv="refresh" content="1;url=/main/home_2.php">';
     } else if (path === "/main/home_2.php") {
@@ -40,6 +44,7 @@ SITE = r"""
       }
       html += '</table>';
     } else if ((index && signedIn) || (path === "/main/home_1.php" && posted)) {
+      if (session && posted) headers["Set-Cookie"] = "checked=yes; Path=/";
       const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
@@ -53,10 +58,22 @@ SITE = r"""
              credentials + '</td></tr><tr><td><input name=itemid><input name=maxbid>' +
              '<input type=submit value=Add></td></tr></form></table>';
       if (scenario === "changed") html = html.replace("value=Add", "value=Add formaction=/new");
+      if (session && (await page.context().cookies()).some(c => c.name === "checked")) {
+        html = '<form method=post action="/logout"><input type=submit value="Log out"></form>' +
+               '<form method=post id=addsnipe action="/autosnipe.php">' +
+               '<input name=itemid><input name=maxbid><select name=snipegroup><option value="0">None</option></select>' +
+               '<input type=hidden name=submitted value=1><input type=submit value=" Add "></form>';
+        if (scenario === "session-unknown") html = html.replace("Log out", "Sign in");
+        if (scenario === "session-partial") html = html.replace("name=itemid", "name=username><input name=itemid");
+        if (scenario === "session-changed") html = html.replace("action=\"/autosnipe.php\"", "action=\"/other\"");
+        if (scenario === "session-group") html = html.replace('value="0"', 'value="2"');
+      }
     } else if (path === "/autosnipe.php" && posted) {
-      const data = req.postData();
-      if (data.includes("itemid=123456789012&maxbid=MAX_BID") &&
-          data.includes("username=tester&password=fake")) {
+      const data = new URLSearchParams(req.postData());
+      const account = session
+        ? !data.has("username") && !data.has("password") && data.get("submitted") === "1" && data.get("snipegroup") === "0"
+        : data.get("username") === "tester" && data.get("password") === "fake";
+      if (account && data.get("itemid") === "123456789012" && data.get("maxbid") === "MAX_BID") {
         headers["Set-Cookie"] = "done=yes; Path=/";
       }
       html = "<p>Check My Snipes</p>";
@@ -84,6 +101,13 @@ SITE = r"""
         ("grouped", "US $10,34.98", "uncertain"),
         ("signed-in", "34.98", "scheduled"),
         ("signed-in", "19.99", "uncertain"),
+        ("session", "34.98", "scheduled"),
+        ("session", "19.99", "uncertain"),
+        ("session-unknown", "", "stopped"),
+        ("session-partial", "", "stopped"),
+        ("session-changed", "", "stopped"),
+        ("session-group", "", "stopped"),
+        ("session-link", "34.98", "uncertain"),
         ("login", "19.99", "uncertain"),
         ("existing", "34.98", "uncertain"),
         ("unconfirmed", "", "uncertain"),
@@ -148,7 +172,7 @@ def test_setup_failure_stops_before_submission(monkeypatch):
         (['"clear"', '"submitted"', None], "uncertain"),
     ],
 )
-def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
+def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch, caplog):
     runs = []
     key = "fixture-only-password"
 
@@ -159,7 +183,7 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
             runs.append(args)
             response = steps[len(runs) - 1]
             if response is None:
-                raise subprocess.TimeoutExpired("playwright", 40)
+                raise subprocess.TimeoutExpired("playwright", 40, output=key)
             return response
         if args[0] == "close":
             assert not (root / "action.js").exists()
@@ -169,6 +193,9 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch):
     settings = Snipes(username="example", password=key)
     assert gixen.schedule(settings, "123456789012", 3498, lambda: True) == expected
     assert len(runs) == len(steps)
+    assert key not in caplog.text and "123456789012" not in caplog.text
+    if steps[-1] == '"unsent"':
+        assert "Add form failed before submission" in caplog.text
 
 
 @pytest.mark.usefixtures("require_chromium")

@@ -1,11 +1,14 @@
 """The Wants page: a picture that opens larger, a card grid by franchise, and the way back to a row."""
 
 import html
+import io
 import json
 import re
+import urllib.error
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sleeper import checklists, config, grading
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -258,6 +261,81 @@ def test_the_phone_gets_the_sub_sets_whole_with_the_owned_card_marked(client, mo
     groups = client.get("/api/v1/wants").json()["subsets"]
     # the Pokémon want sits in FIN's sub-set: no empty heading
     assert all(f["sets"] for f in groups)
+
+
+def test_cached_checklist_art_fills_gaps_on_the_phone_and_web(client, monkeypatch):
+    cards = [dict(c, img=f"https://cards.scryfall.io/{c['n']}.jpg?1") for c in SURGE["cards"]]
+    monkeypatch.setattr(checklists, "load", lambda: [dict(SURGE, cards=cards)])
+    monkeypatch.setattr(checklists.time, "sleep", lambda _: None)
+    ref = {"set": "FIN", "who": "Aerith FIN #519", "q": "a", "refs": ["a.jpg"]}
+    bare = {"set": "FIN", "who": "Dion FIN #521", "q": "d"}
+    client.post("/api/import", json={"wants": [ref, bare]})
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 28)).save(buf, "JPEG")
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return buf.getvalue()
+
+    def grid():
+        subsets = client.get("/api/v1/wants").json()["subsets"]
+        return next(f for f in subsets if f["franchise"] == "Final Fantasy")["sets"][0]["cards"]
+
+    monkeypatch.setattr(checklists.images, "fetch", fetch)
+    assert grid()[1]["image"] == cards[1]["img"] and not asked
+    checklists.cache_art(config.load().refs_dir)
+    checklists.cache_art(config.load().refs_dir)
+    chosen, gap, wanted = grid()
+    assert asked == [c["img"] for c in cards]
+    assert chosen["image"] == "/small/a.jpg"
+    assert gap["faded"] and gap["href"] == "https://scryfall.com/card/fin/520"
+    for card in (gap, wanted):
+        assert card["image"].startswith("/small/checklist-")
+        assert card["image_full"] == card["image"].replace("/small/", "/refs/")
+        assert client.get(card["image"]).headers["content-type"] == "image/jpeg"
+        assert client.get(card["image_full"]).content == buf.getvalue()
+        assert card["image_full"] in client.get("/wants").text
+    # A damaged file is repaired on the next cache run without re-fetching its neighbours.
+    saved = config.load().refs_dir / gap["image_full"].split("/")[-1]
+    saved.write_bytes(b"broken")
+    checklists.cache_art(config.load().refs_dir)
+    assert saved.read_bytes() == buf.getvalue() and asked[3:] == [cards[1]["img"]]
+    cards[1]["img"] += "2"
+    assert grid()[1]["image"] == cards[1]["img"]
+
+
+def test_bad_checklist_picture_is_never_published(tmp_path, monkeypatch):
+    card = {"set": "FIN", "n": "520", "img": "https://cards.scryfall.io/520.jpg"}
+    other = dict(card, img="https://cards.scryfall.io.example/520.jpg")
+    insecure = dict(card, img="http://cards.scryfall.io/520.jpg")
+    monkeypatch.setattr(checklists, "load", lambda: [{"cards": [other, insecure, card]}])
+    monkeypatch.setattr(checklists.time, "sleep", lambda _: None)
+    asked = []
+    monkeypatch.setattr(
+        checklists.images, "fetch", lambda u: asked.append(u) or b"\xff\xd8\xfftruncated"
+    )
+    with pytest.raises(ValueError, match="FIN #520"):
+        checklists.cache_art(tmp_path / "refs")
+    assert asked == [card["img"]]
+    assert not list((tmp_path / "refs").iterdir())
+
+
+def test_cache_skips_missing_art_but_stops_on_rate_limits(tmp_path, monkeypatch):
+    cards = [dict(c, img=f"https://cards.scryfall.io/{c['n']}.jpg") for c in SURGE["cards"]]
+    monkeypatch.setattr(checklists, "load", lambda: [{"cards": cards}])
+    monkeypatch.setattr(checklists.time, "sleep", lambda _: None)
+    asked = []
+
+    def refused(url):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, 404 if len(asked) == 1 else 429, "error", {}, None)
+
+    monkeypatch.setattr(checklists.images, "fetch", refused)
+    with pytest.raises(urllib.error.HTTPError, match="429"):
+        checklists.cache_art(tmp_path)
+    assert asked == [c["img"] for c in cards[:2]]
+    assert not list(tmp_path.iterdir())
 
 
 def test_cards_offer_ownership_only_for_open_wants_and_find_whole_subsets(client, monkeypatch):

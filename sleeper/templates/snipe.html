@@ -6,6 +6,7 @@
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if not enabled %}<p>Sniping is off. This page is read-only. Check Gixen for active bids and results.</p>{% endif %}
 {% set editable = enabled and q.state == 'review' and not why %}
+{% set m = q.market %}
 <section class="panel">
   {% call fkp.panel_head(labels[q.state]) %}
     <a class="btn" href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a>
@@ -20,12 +21,18 @@
             <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
             <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>
             <dt>Last seen bid</dt><dd>{{ q.usd | bid or "Unknown" }}</dd>
-            <dt>90-day median</dt><dd>{{ q.median | bid }} from {{ q.sales }} PSA 10 sales</dd>
-            <dt>{{ "Suggested bid" if editable else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
+            {% if m and not limits %}<dt>Market prices</dt><dd>Current comparison</dd>{% endif %}
+            {% if m and m.recent %}
+            <dt>Last sold</dt><dd><b class="num">{{ m.recent[0].price | bid }}</b> on {{ fkp.day(m.recent[0].date) }}</dd>
+            <dt>{{ m.days }}-day median</dt><dd><b class="num">{{ m.median | bid }}</b> from {{ m.sales }} PSA 10 {{ "sale" if m.sales == 1 else "sales" }}</dd>
+            {% endif %}
+            {% if m and m.cheapest is not none %}<dt>Buy It Now</dt><dd>From <b class="num">{{ m.cheapest | bid }}</b> with delivery</dd>{% endif %}
+            <dt>{{ "Suggested bid" if q.state == "review" else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
             <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
             {% if not editable %}<dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>{% endif %}
             <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}{% if enabled %} of {{ budget | bid }}{% endif %}</dd>
           </dl>
+          {% if m and m.explanation %}<p>{{ m.explanation }}</p>{% endif %}
           <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a></p>
           <p class="muted">The budget includes delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
         </div>
@@ -45,4 +52,39 @@
     </div>
   </div>
 </section>
+{% if m %}
+<div class="cols">
+  <section class="panel">
+    {{ fkp.panel_head("Recent PSA 10 sales") }}
+    <div class="pad stack">
+      <p class="muted">Recorded sale prices may exclude delivery.</p>
+      {% if m.days == 90 %}<p class="muted">Fewer than three sales in 30 days. Showing the last 90 days.</p>{% endif %}
+      {% if m.recent %}
+      <dl class="facts">
+        {% for sale in m.recent %}
+        <dt>{{ fkp.day(sale.date) }}</dt>
+        <dd><strong class="num">{{ sale.price | bid }}</strong>
+          {% if sale.item_id %}<a href="https://www.ebay.com/itm/{{ sale.item_id }}" target="_blank" rel="noopener">View sale</a>{% endif %}</dd>
+        {% endfor %}
+      </dl>
+      {% else %}<p>No matching sales in the last 90 days.</p>{% endif %}
+    </div>
+  </section>
+  <section class="panel">
+    {{ fkp.panel_head("Buy It Now · PSA 10") }}
+    <div class="pad stack">
+      {% if m.offers %}
+      <p class="muted">Showing {{ m.offers | length }} of {{ m.offer_count }} from the last day. Only known totals count towards the bid.</p>
+      {% for offer in m.offers %}
+      <div>
+        <p>{% if offer.delivered is not none %}<strong class="num">{{ offer.delivered | bid }}</strong> with delivery <small class="muted">({{ offer.price | bid }} + {{ offer.delivery | bid }})</small>
+        {% else %}<strong class="num">{{ offer.price | bid }}</strong> · Delivery unknown{% endif %}</p>
+        <a href="https://www.ebay.com/itm/{{ offer.item_id }}" target="_blank" rel="noopener">{{ offer.title }}</a>
+      </div>
+      {% endfor %}
+      {% else %}<p>No matching Buy It Now listings seen in the last day.</p>{% endif %}
+    </div>
+  </section>
+</div>
+{% endif %}
 {% endblock %}

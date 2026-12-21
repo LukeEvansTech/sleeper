@@ -173,7 +173,15 @@ sees the item or recognizes pagination or filters that could hide an existing bi
 A proposal needs an active, unowned want, a matching photo, a confident PSA 10 label read,
 known delivery, a USD auction and at least three comparable sales in 90 days. Eligible auctions
 appear in **Needs approval** even if the card has no ceiling or the auction is outside Deals.
-By default, Sleeper limits the delivered price to the lower of half the sale median and $50.
+Open **Details** for the latest five matching PSA 10 sales, their dates and current Buy It Now
+alternatives. The suggestion uses the median of the last 30 days, falling back to 90 days
+when there are fewer than three sales. A cheaper matching Buy It Now lowers the reference
+price. Sale prices may exclude delivery. Split prints share their family's sales, but
+fixed-price alternatives must match the specific printing. Only active USD listings seen
+in the last day with known delivery count towards the limit.
+Listings with unknown delivery are shown separately. The default delivered limit is 85% of
+that reference price, up to $50. If prices age out or the comparison changes,
+the old ticket cannot approve a bid. The next sweep checks the auction again.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
 Sleeper subtracts delivery and suggests a bid just below the limit. You can
 edit **Gixen max bid (USD)** before approving. Enter the bid without delivery. Sleeper
@@ -207,7 +215,7 @@ Set the following in the service environment and restart Sleeper.
   if the encoded credentials differ from what you configured. This can affect non-ASCII
   characters on older pages.
 - After securing the routes, set `SLEEPER_SNIPES=gateway`. Optional whole-number settings
-  are `SLEEPER_SNIPE_PERCENT` (50),
+  are `SLEEPER_SNIPE_PERCENT` (85),
   `SLEEPER_SNIPE_MAX_USD` (50) and `SLEEPER_SNIPE_BUDGET_USD` (100 for all open reservations).
   An invalid or blank limit disables sniping. Both dollar limits include delivery to the
   forwarding address. Taxes, import charges and onward shipping are extra.
@@ -353,7 +361,9 @@ The `/api/v1` routes give a phone app the same figures the pages show. Prices ar
 `total` includes known delivery. CardTrader listings have IDs starting with `ct`, a null
 `delivery` and an asking price before delivery and fees in `total`.
 
-For a bid review, `GET /api/v1/snipes/{item}` returns the terms and, only while a decision
+For a bid review, `GET /api/v1/snipes/{item}` includes a nullable `market` with the window,
+median, sale count, recent sales, fixed-price listings and the suggestion explanation.
+The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision
 is pending, the current ticket. For an eligible auction, `minimum_bid` and `maximum_bid`
 are inclusive USD bounds before delivery. Send the ticket and `decision` as JSON in a
 same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as a USD decimal

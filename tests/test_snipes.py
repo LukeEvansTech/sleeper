@@ -32,7 +32,9 @@ def env(tmp_path, monkeypatch):
         config.load(),
         ebay_client_id="test",
         ebay_client_secret="test",
-        snipes=config.Snipes(enabled=True, polling=True, username="test", password="fictional"),
+        snipes=config.Snipes(
+            enabled=True, polling=True, username="test", password="fictional", percent=50
+        ),
     )
     assert s.sniping
     db = DB(s.common.db_path)
@@ -188,8 +190,9 @@ def test_auction_without_ceiling_enters_review_outside_deals(env, multiplier, bi
 def test_invalid_ceiling_never_falls_back_to_global_limit(env, cap):
     row = dict(env.db.one("SELECT * FROM listings"))
     want = env.db.wants()[0] | {"max": {"any": cap}}
-    comps = snipes.value.comps([dict(x) for x in env.db.all("SELECT * FROM sold")], dt.date.today())
-    assert snipes.quote(env.s, row, want, comps, env.db.defaults()) is None
+    with env.db.tx() as c:
+        market = snipes.snipe_market.read(c, env.s, want, row["star"], env.db.defaults())
+    assert snipes.quote(row, want, market) is None
 
 
 def test_zero_ceiling_rules_out_bid_review(env):
@@ -604,11 +607,12 @@ def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
 def test_duplicate_wants_with_different_reference_photos(env):
     row = dict(env.db.one("SELECT * FROM listings"))
     want = env.db.wants()[0]
-    comps = snipes.value.comps([dict(x) for x in env.db.all("SELECT * FROM sold")], dt.date.today())
+    with env.db.tx() as c:
+        market = snipes.snipe_market.read(c, env.s, want, row["star"], env.db.defaults())
 
     def quoted(w, photo):
         art = {"verdict": "match", "ref": photo}
-        return snipes.proposal(env.s, row | {"art": json.dumps(art)}, w, comps, env.db.defaults())
+        return snipes.proposal(env.s, row | {"art": json.dumps(art)}, w, market)
 
     first = quoted(want, "front.jpg")
     second = quoted(want | {"_id": 2, "family": want["_id"]}, "alternative.jpg")

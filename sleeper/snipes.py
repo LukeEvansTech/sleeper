@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from fieldkit import notify, push
 from fieldkit.db import fingerprint
 
-from . import checklists, ebay_api, gixen, match, photos, slab, value
+from . import checklists, ebay_api, gixen, match, photos, slab, snipe_market, value
 from .config import Settings
 from .db import DB
 
@@ -35,18 +35,7 @@ LABELS = {
 BUFFER = dt.timedelta(minutes=5)
 
 
-def bid_limit(s: Settings, w: dict, star: str, defaults: dict, median: float, ship: float) -> float:
-    """Maximum in dollars before the suggestion avoids common bid endings."""
-    limit = min(s.snipes.maximum, median * s.snipes.percent / 100)
-    cap = match.ceiling(w, "psa", star, defaults)
-    if cap is not None:
-        if not math.isfinite(cap) or cap <= 0:
-            return 0
-        limit = min(limit, cap)
-    return limit - ship
-
-
-def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
+def quote(r: dict, w: dict, market: dict) -> dict | None:
     """A candidate before the photo check. The maximum and the budget include delivery."""
     if (
         not r["active"]
@@ -71,10 +60,9 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         or match.bucket(w, "psa", r["title"]) != r["star"]
     ):
         return None
-    comp = comps.get((match.comp_id(w), "psa", r["star"]))
     ship = r["ship"]
     left = value.hours_left(r)
-    if not comp or comp.count < 3 or not math.isfinite(comp.median):
+    if not market["limit"]:
         return None
     if (
         ship is None
@@ -86,7 +74,7 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         return None
     if left is None or left * 3600 <= BUFFER.total_seconds():
         return None
-    limit = bid_limit(s, w, r["star"], defaults, comp.median, ship)
+    limit = market["limit"] / 100 - ship
     bid = value.snipe_bid(limit, r["usd"], int(r["bids"].split()[0]))
     if bid is None:
         return None
@@ -96,8 +84,8 @@ def quote(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | 
         "title": r["title"],
         "bid": round(bid * 100),
         "delivery": round(ship * 100),
-        "median": comp.median,
-        "sales": comp.count,
+        "median": market["median_90"],
+        "sales": market["sales_90"],
         "ends": r["ends"],
     }
 
@@ -136,17 +124,23 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
     with db.tx() as c:
         owned = owned_prints(c)
     wants = {w["_id"]: w for w in db.wants(enabled_only=True)}
-    comps = value.comps([dict(x) for x in db.all("SELECT * FROM sold")], dt.date.today())
     defaults = db.defaults()
     result = {}
-    for row in rows:
-        r = dict(row)
-        w = wants.get(r["want_id"])
-        if not w or overlaps(printing(w), owned):
-            continue
-        q = proposal(s, r, w, comps, defaults) if checked else quote(s, r, w, comps, defaults)
-        if q:
-            result[r["item_id"]] = q
+    markets: dict = {}
+    with db.tx() as c:
+        c.execute("BEGIN")
+        for row in rows:
+            r = dict(row)
+            w = wants.get(r["want_id"])
+            if not w or overlaps(printing(w), owned) or r["star"].startswith("g"):
+                continue
+            key = (r["want_id"], r["star"])
+            if key not in markets:
+                markets[key] = snipe_market.read(c, s, w, r["star"], defaults)
+            market = markets[key]
+            q = proposal(s, r, w, market) if checked else quote(r, w, market)
+            if q:
+                result[r["item_id"]] = q
     return result
 
 
@@ -172,7 +166,7 @@ def overlaps(candidate: str, held: set[str]) -> bool:
     return False
 
 
-def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict | None:
+def proposal(s: Settings, r: dict, w: dict, market: dict) -> dict | None:
     """A failed or inconclusive label read may allow a deal alert, never a bid."""
     art, read = json.loads(r["art"] or "{}"), json.loads(r["slab"] or "{}")
     if (
@@ -192,11 +186,12 @@ def proposal(s: Settings, r: dict, w: dict, comps: dict, defaults: dict) -> dict
         return None
     if w.get("lang") not in (None, "", "english") and not read.get("lang"):
         return None
-    q = quote(s, r, w, comps, defaults)
+    q = quote(r, w, market)
     if q:
         q["printing"] = printing(w)
         basis = [
             q,
+            [market[k] for k in ("days", "median", "sales", "cheapest", "limit")],
             ebay_api.full_size(r["img"]),
             sorted(json.loads(r["gallery"])),
             r["star"],
@@ -322,6 +317,7 @@ def reserved(c: sqlite3.Connection) -> tuple[int, set[int], set[str]]:
 class BidRange(NamedTuple):
     minimum: int
     maximum: int
+    market: dict
 
     def allows(self, bid: int) -> bool:
         return self.minimum <= bid <= self.maximum
@@ -340,22 +336,17 @@ def current(
     ).fetchone()
     if not w or not r or overlaps(q["printing"], owned_prints(c)):
         return None
-    sales = c.execute(
-        "SELECT * FROM sold WHERE want_id=? AND kind='psa' AND star=?",
-        (match.comp_id(w), r["star"]),
-    )
-    comps = value.comps([dict(x) for x in sales], dt.date.today())
     wants = {x["_id"]: x for x in db.wants(enabled_only=True)}
     if json.loads(r["art"] or "{}").get("refs") != photos.cache_key(s, w, wants):
         return None
-    defaults = db.defaults()
-    check = proposal(s, dict(r), w, comps, defaults)
+    market = snipe_market.read(c, s, w, r["star"], db.defaults())
+    check = proposal(s, dict(r), w, market)
     if not check or check["revision"] != q["revision"]:
         return None
-    limit = bid_limit(s, w, r["star"], defaults, check["median"], r["ship"])
+    limit = market["limit"] - check["delivery"]
     available = s.snipes.budget * 100 - other_reserved - check["delivery"]
     minimum = value.minimum_bid(r["usd"], int(r["bids"].split()[0]))
-    return BidRange(minimum, min(value.bid_cents(limit), available))
+    return BidRange(minimum, min(limit, available), market)
 
 
 def live(s: Settings, q: dict, r: dict) -> bool:
@@ -453,7 +444,7 @@ def decide(
             raise Refused("Another snipe for this want is still reserved.")
         limits = current(c, db, s, q, total)
         if not limits:
-            raise Refused("The listing or want changed. Wait for a new sweep.")
+            raise Refused("The listing, market or want changed. Wait for a new sweep.")
         if bid is not None:
             if not re.fullmatch(r"[0-9]{1,7}(?:[.][0-9]{1,2})?", bid.strip()):
                 raise Refused("Enter a USD bid like 25 or 25.50.")

@@ -15,6 +15,7 @@ from .db import DB
 
 MY_SNIPES = "https://www.gixen.com/main/"
 RESULTS = {"won", "lost"}
+POLL_INTERVAL = 60 * 60
 WEEK = 7 * 86400
 LABELS = {
     "review": "Needs approval",
@@ -46,6 +47,9 @@ def poll(db: DB, s: Settings) -> None:
     last = snapshot(db, s)
     now = int(time.time())
     if not connected(s) or now < last.get("retry", 0):
+        return
+    # Older snapshots scheduled a retry just ten minutes after a successful read.
+    if "checked" in last and now - last["checked"] < POLL_INTERVAL:
         return
     if db.one("SELECT 1 FROM snipes WHERE state IN ('checking','sending')"):
         return
@@ -82,7 +86,7 @@ def poll(db: DB, s: Settings) -> None:
                            WHERE result!=excluded.result""",
                         (account, item, result, now, now, "pending" if due else "baseline"),
                     )
-        last = {"items": rows, "checked": now, "retry": now + 600, "results": True}
+        last = {"items": rows, "checked": now, "retry": now + POLL_INTERVAL, "results": True}
     db.put("my_snipes", last | {"account": account})
     _tell_results(db, s, account)
 
@@ -166,7 +170,9 @@ class Index:
         self.saved = {(r["item_id"], r["kind"]) for r in db.all("SELECT * FROM favourites")}
         last = snapshot(db, s)
         checked = last.get("checked", 0)
-        self.stale = bool(last.get("failed") or (checked and time.time() - checked > 1200))
+        self.stale = bool(
+            last.get("failed") or (checked and time.time() - checked > 2 * POLL_INTERVAL)
+        )
         self.checked = _stamp(checked)
         remote = last.get("items", {})
         if last:

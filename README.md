@@ -147,9 +147,10 @@ On iPhone, tap the heart on a listing to save it to **Watchlist**. The phone gro
 favourites into auctions, buy-it-now listings and listings no longer live. Removing a
 favourite leaves any bid and its reservation alone. Ended is under **More**.
 
-Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes every ten minutes,
-even with approvals off. A failed read keeps the last result, shows a warning and waits
-an hour. Each further failure doubles the wait up to one day.
+Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes once an hour,
+even with approvals off. Results and notifications can take about an hour to appear.
+A failed read keeps the last result, shows a warning and waits an hour. Each further
+failure doubles the wait up to one day.
 Watchlist shows **Won** or **Lost** for confirmed results, including bids you added in
 Gixen. Sleeper checks the mirror when available before reporting a loss. A live outbid,
 a missing snipe or an unrecognized status never counts as a loss. Results stay visible

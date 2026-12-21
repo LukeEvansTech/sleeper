@@ -37,7 +37,7 @@ class Snipes:
     polling: bool = field(default_factory=lambda: os.getenv("SLEEPER_AUCTION_POLL") == "1")
     username: str = field(default_factory=lambda: _account("USERNAME"), repr=False)
     password: str = field(default_factory=lambda: _account("PASSWORD"), repr=False)
-    percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 50))
+    percent: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_PERCENT", 85))
     maximum: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_MAX_USD", 50))
     budget: int = field(default_factory=lambda: _snipe_limit("SLEEPER_SNIPE_BUDGET_USD", 100))
 

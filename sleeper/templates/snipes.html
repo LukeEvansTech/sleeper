@@ -28,6 +28,7 @@
                   {% elif q.state == "uncertain" %}<strong>{{ labels[q.state] }}</strong>
                   {% else %}<small>{{ labels[q.state] }}</small>{% endif %}
                   <small>{{ q.ends | when if q.ends else "End unknown" }}</small>
+                  {% if pending %}<a href="/snipes/{{ q.item_id }}">Details</a>{% endif %}
                 </div>
               </div>
             </div>
@@ -59,8 +60,9 @@
               {% set editable = true %}
               <div class="stack">
                 <div class="row">
-                  <a href="/deal/{{ q.item_id }}/psa" target="_blank" rel="noopener">Check the slab and sale history</a>
-                  <span class="muted">Last seen bid {{ q.usd | bid }} · Delivery {{ (q.delivery / 100) | bid }} · 90-day median {{ q.median | bid }} from {{ q.sales }} sales</span>
+                  <a href="/deal/{{ q.item_id }}/psa" target="_blank" rel="noopener">Check the slab</a>
+                  <a href="/snipes/{{ q.item_id }}" target="_blank" rel="noopener">Compare sales and Buy It Now</a>
+                  <span class="muted">Last seen bid {{ q.usd | bid }} · Delivery {{ (q.delivery / 100) | bid }} · {{ limits.market.days }}-day median {{ limits.market.median | bid }} from {{ limits.market.sales }} sales</span>
                 </div>
                 {% include "_snipe_form.html" %}
               </div>

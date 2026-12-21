@@ -11,12 +11,13 @@ from typing import Callable
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from . import api, pictures, snipes
+from . import api, pictures, snipe_market, snipes
 from .config import Settings
 from .db import DB
 
 PER_PAGE = 50
-LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.active, l.ends AS listing_end FROM snipes s
+LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.active, l.star, l.want_id AS listing_want,
+                     l.ends AS listing_end FROM snipes s
               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'"""
 
 
@@ -57,7 +58,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             else:
                 limits = snipes.current(c, db, s, q, total)
                 if not limits:
-                    why = "The listing or want changed. Wait for a new sweep."
+                    why = "The listing, market or want changed. Wait for a new sweep."
                 elif limits.maximum < limits.minimum:
                     why = "This snipe would exceed the budget."
         return why, limits
@@ -73,6 +74,24 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 q["ends"] = snipes.auction_end(q)
             reserved = snipes.reserved(c)
             why, limits = terms(c, q, reserved)
+            q["market"] = None
+            w = DB.read_want(c, q["want_id"])
+            if (
+                w
+                and q["listing_want"] == w["_id"]
+                and not q["star"].startswith("g")
+                and snipes.printing(w) == q["printing"]
+            ):
+                evidence = (
+                    limits.market
+                    if limits
+                    else snipe_market.read(c, s, w, q["star"], db.defaults())
+                )
+                q["market"] = {
+                    k: v for k, v in evidence.items() if k not in ("median_90", "sales_90", "limit")
+                }
+                if not limits:
+                    q["market"]["explanation"] = ""
         return q, why, reserved[0], limits
 
     @app.get("/api/v1/snipes/{item}")
@@ -86,6 +105,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "image_full": pictures.preview(q),
                 "ends": api.stamp(q["ends"]),
                 "last_bid": q["usd"],
+                "market": q["market"],
                 "median": q["median"],
                 "sales": q["sales"],
                 "bid": q["bid"] / 100,

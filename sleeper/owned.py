@@ -232,6 +232,13 @@ def add_routes(
             no_price=NO_PRICE,
         )
 
+    @app.get("/wants/{want_id}/owned", response_class=HTMLResponse)
+    def own_card(request: Request, want_id: int):
+        w = current(want_id)
+        if w["_owned"]:
+            return RedirectResponse(f"/owned#own-{want_id}", status_code=303)
+        return page(request, "mark_owned.html", w=w, today=today(settings))
+
     @app.post("/wants/{want_id}/owned")
     async def got_it(request: Request, want_id: int):
         return await save(request, want_id, claiming=True)
@@ -248,7 +255,19 @@ def add_routes(
         except wantform.FormError as exc:
             if inline:
                 return JSONResponse({"error": str(exc), "field": exc.field}, status_code=422)
-            response = editor(request, current(want_id), draft=form, errors={exc.field: str(exc)})
+            w = current(want_id)
+            errors = {exc.field: str(exc)}
+            if claiming and not w["_owned"] and form.get("view") == "claim":
+                response = page(
+                    request,
+                    "mark_owned.html",
+                    w=w,
+                    today=today(settings),
+                    draft=form,
+                    errors=errors,
+                )
+            else:
+                response = editor(request, w, draft=form, errors=errors)
             response.status_code = 422
             return response
         if updated is None:

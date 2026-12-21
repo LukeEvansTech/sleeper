@@ -88,6 +88,7 @@ def grouped(db: DB, refs_dir: Path, owner: str = "", state: str = "") -> list[tu
 
 
 # The Wants page's "My copies" filter: which wants each choice keeps, by the word held gives.
+HELD_CHOICES = [("none", "To find"), ("submit", "To submit"), ("grading", "In grading")]
 HELD = {
     "none": lambda word: not word,
     "submit": lambda word: word == grading.STATE_WORDS[grading.TO_SUBMIT],
@@ -121,6 +122,19 @@ def held(db: DB, wants: list, keep: str = "") -> tuple[dict[int, str], list]:
     if keep in HELD:
         wants = [w for w in wants if HELD[keep](have.get(w["_id"], ""))]
     return have, wants
+
+
+def by_copy(wants: list[dict], have: dict[int, str]) -> list:
+    """Open wants in the phone's three parts, preserving the chosen set and card order."""
+    groups = []
+    for key, label in HELD_CHOICES:
+        sets: dict[str, list] = {}
+        for w in wants:
+            if HELD[key](have.get(w["_id"], "")):
+                sets.setdefault(w.get("set") or "No set", []).append(w)
+        if sets:
+            groups.append((label, sum(map(len, sets.values())), list(sets.items())))
+    return groups
 
 
 def keep(db: DB, rows: list[dict], key: str) -> list[dict]:

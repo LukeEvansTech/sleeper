@@ -1,6 +1,7 @@
 """Wants that can never match: drop reasons, the sweep tally, the ops panel and the explain view."""
 
 import re
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -90,6 +91,8 @@ def test_a_want_that_keeps_nothing_for_a_missing_word_is_flagged_after_three_swe
     page = client.get("/runs").text
     assert "Wants that cannot match" in page and "CSM Action Point cards · AP03" in page
     assert client.get("/api/v1/wants").json()["neverMatches"] == [flagged[0]["want_id"]]
+    for path in ("/wants", "/wants?view=table"):
+        assert client.get(path).text.count("Never matches") == 1
 
 
 def test_graded_only_is_a_choice_the_form_keeps_and_no_longer_a_warning(env):
@@ -215,3 +218,32 @@ def test_a_print_two_enabled_wants_take_is_listed_once_with_both(env):
     }
     assert "Cards wanted twice" in client.get("/runs").text
     assert len(client.get("/api/v1/wants").json()["duplicateCards"]) == 4
+
+
+def test_web_search_check_shares_the_phone_results_without_sweeping(env, monkeypatch):
+    s, db, client = env
+    load(client, {"set": "CSM", "who": "AP", "q": "chainsaw psa", "rawq": "raw"})
+    assert client.post("/wants/1/explain").status_code == 503
+    assert client.post("/wants/999/explain").status_code == 404
+    client = TestClient(
+        create_app(replace(s, ebay_client_id="test", ebay_client_secret="test"), db)
+    )
+    db.save_want({"who": "Another", "q": "another"})
+    db.run(
+        "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, active) "
+        "VALUES ('1', 'psa', 2, 'x', 1, '-', 'now', 'now', 1)"
+    )
+    rows = [AP03, AP03_JP, row("3", "<script>bad()</script>")]
+    source = FakeSource(rows)
+    source.search = lambda url: None if "raw" in url else rows
+    monkeypatch.setattr(health, "BrowseAPI", lambda *_: source)
+    page = client.post("/wants/1/explain").text
+    phone = client.get("/api/v1/wants/1/explain").json()
+    assert "3 found, 1 kept" in page and "The search failed" in page
+    assert "Filed under want #2" in page and phone["searches"][0]["rows"][1]["why"] in page
+    assert "Dropped" in page and "Kept" in page and "&lt;script&gt;bad()" in page
+    assert "0 found" not in page
+    source.search = lambda url: []
+    assert client.post("/wants/1/explain").text.count("0 found, 0 kept") == 2
+    assert db.one("SELECT count(*) AS n FROM listings WHERE active")["n"] == 1
+    assert not db.all("SELECT * FROM runs") and not db.all("SELECT * FROM alerts")

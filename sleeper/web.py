@@ -167,6 +167,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["find"] = find
     tpl.env.globals.update(
         view_labels=cards.VIEW_LABELS,
+        held_choices=grading_web.HELD_CHOICES,
         own=owned.OWN,
         paid=owned.paid,
         currencies=list(owned.CURRENCIES),
@@ -440,7 +441,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str, *more: str
     ) -> dict:
         """The live listings a set of filters shows, for the listings page and the API. more is
-        the phone's: what to find, then how much of the card is held (grading_web.HELD)."""
+        what to find, then how much of the card is held (grading_web.HELD)."""
         q, held = (*more, "", "")[:2]
         args: list = []
         cur_want = db.want(want) if want else None
@@ -508,8 +509,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         max: str = "",  # pylint: disable=redefined-builtin
         group: str = "",
         q: str = "",
+        held: str = "",
     ):
-        got = listed(show, want, set, kind, buy, sort, max, q)
+        got = listed(show, want, set, kind, buy, sort, max, q, held)
         rows, counts, cur_want, cap = got["rows"], got["counts"], got["want"], got["cap"]
         show, kind, buy, sort = got["show"], got["kind"], got["buy"], got["sort"]
         group = group if group in GROUPS else "kind" if cur_want else "rating"
@@ -702,26 +704,19 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     # A delivered stop notice still links to its read-only result after a restart.
     if tracking or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1"):
         snipes_web.add_routes(app, db, s, page)
-    wantform.add_routes(app, db, page)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
-        in_set = [w for w in owned.unowned(db) if not set or w.get("set") == set]
-        have, wants = grading_web.held(db, in_set, held)
-        counts = {
-            (r["want_id"]): (r["n"], r["d"])
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
-                "GROUP BY want_id"
-            )
-        }
-        sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
+        held = held if held in grading_web.HELD else ""
+        holdings, all_wants = db.owned(), db.wants()
+        sets = ordered_sets(
+            (w.get("set", "") for w in all_wants if w["_id"] not in holdings), db.get(SET_ORDER, [])
+        )
         # the sub-sets show what is held as well as wanted, so the owned wants are in, last
-        mine = [w for w in db.wants() if not set or w.get("set") == set]
-        still = {w["_id"] for w in in_set}
+        mine = [w for w in all_wants if not set or w.get("set") == set]
         mine.sort(
             key=lambda w: (
-                w["_id"] not in still,
+                w["_id"] in holdings,
                 sets.index(w.get("set", "")) if w.get("set", "") in sets else len(sets),
                 cards.want_order(w, by=sort),
             )
@@ -731,6 +726,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         def tile(w: dict) -> dict:
             return {
                 "id": f"want-{w['_id']}",
+                "want": None if w["_id"] in holdings else w["_id"],
+                "paused": not w["_enabled"],
                 "href": f"/?want={w['_id']}&show=all",
                 "name": w["who"],
                 "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
@@ -739,16 +736,21 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 "q": find.want(w),
             }
 
-        copies = checklists.loose(db)
-        subs = checklists.view(mine, have, db.owned(), tile, request.query_params, copies)
+        have, wants = grading_web.held(db, [w for w in mine if w["_id"] not in holdings], held)
+        query = request.query_params
+        subs = checklists.view(mine, have, holdings, tile, query, checklists.loose(db))
         tiles, groups = checklists.cut(subs, wants, bool(held))
+        if query.get("view") == "table" and query.get("group") == "held":
+            groups = grading_web.by_copy(wants, have)
         return page(
             request,
             "wants.html",
             wants=wants,
+            held=held,
+            never={x["want_id"] for x in health.never_matches(db)},
             groups=groups,
             tiles=tiles,
-            counts=counts,
+            counts=api.want_counts(db),
             sets=sets,
             cur_set=set,
             thumbs=thumbs,
@@ -812,6 +814,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             **context,
         )
 
+    wantform.add_routes(app, db, s, page, editor)
     owned.add_routes(app, db, s, page, editor)
 
     @app.post("/wants")

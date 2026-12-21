@@ -58,8 +58,9 @@ def test_default_recent_median_and_fallback(env, monkeypatch):
     assert (q["median"], q["sales"]) == (44, 5)
     assert (m["median"], m["days"], m["sales"]) == (42, 30, 3)
     assert [x["price"] for x in m["recent"]] == [42, 44, 40]
-    assert (q["bid"], q["maximum_bid"], q["delivered"]) == (30.69, 30.70, 35.69)
+    assert (q["bid"], q["maximum_bid"], q["delivered"]) == (29.79, 30.70, 34.79)
     assert "85% of the 30-day median" in m["explanation"]
+    assert "about 3% room" in m["explanation"]
     assert "30-day median $42.00 from 3 sales" in env.client.get(f"/snipes?review={ITEM}").text
     assert not m["offers"] and m["cheapest"] is None
     assert "No matching Buy It Now" in env.client.get(PATH).text
@@ -81,7 +82,7 @@ def test_buy_now_compares_delivered_totals_and_rotates_ticket(env):
     refresh(env)
     q = env.client.get(API).json()
     assert q["ticket"] != old and not q["reason"]
-    assert q["maximum_bid"] == 21 and q["bid"] == 20.98
+    assert q["maximum_bid"] == 21 and q["bid"] == 20.38
     m = q["market"]
     assert m["cheapest"] == 52 and m["offer_count"] == 4
     assert [x["delivered"] for x in m["offers"]] == [52, 59, 68, None]
@@ -158,7 +159,7 @@ def test_scheduled_bid_is_distinct_from_current_prices(env):
     offer(env, "400000000001", 32, 0)
     q = env.client.get(API).json()
     assert q["market"]["cheapest"] == 32 and not q["market"]["explanation"]
-    assert q["bid"] == 34.98 and q["state"] == "scheduled"
+    assert q["bid"] == 33.98 and q["state"] == "scheduled"
     assert "Current comparison" in env.client.get(PATH).text
     env.db.run("DELETE FROM listings")
     assert env.client.get(API).json()["market"] is None

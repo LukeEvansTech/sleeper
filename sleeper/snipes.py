@@ -75,7 +75,7 @@ def quote(r: dict, w: dict, market: dict) -> dict | None:
     if left is None or left * 3600 <= BUFFER.total_seconds():
         return None
     limit = market["limit"] / 100 - ship
-    bid = value.snipe_bid(limit, r["usd"], int(r["bids"].split()[0]))
+    bid = value.review_bid(limit, r["usd"], int(r["bids"].split()[0]))
     if bid is None:
         return None
     return {

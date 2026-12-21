@@ -220,6 +220,10 @@ def minimum_bid(current: float, bids: int) -> int:
     return max(1, round(current * 100) + (round(increment(current) * 100) if bids else 0))
 
 
+# Shared with the bid editor. Exact amounts entered by hand never use this filter.
+COMMON_ENDINGS = (*range(0, 100, 5), 1, 99)
+
+
 def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> float | None:
     """The amount to enter in Gixen: just under the limit, avoiding the round amounts other bidders use.
 
@@ -229,13 +233,20 @@ def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> floa
     if not math.isfinite(limit) or limit <= 0:
         return None
     cents = bid_cents(limit)
-    while cents > 0 and (cents % 5 == 0 or cents % 100 in (1, 99)):
+    while cents > 0 and cents % 100 in COMMON_ENDINGS:
         cents -= 1
     if cents <= 0:
         return None
     if current is not None and cents < minimum_bid(current, bids):
         return None
     return cents / 100
+
+
+def review_bid(limit: float, current: float, bids: int) -> float | None:
+    """Leave about three 1% taps below the limit if the auction still allows it."""
+    # Once the minimum overtakes that suggestion, use a stable upper bid. Tracking
+    # each price rise here would invalidate tickets and send repeated alerts.
+    return snipe_bid(limit / 1.03, current, bids) or snipe_bid(limit, current, bids)
 
 
 def hours_left(listing: dict, now: dt.datetime | None = None) -> float | None:

@@ -90,6 +90,13 @@ def test_infinite_ceiling_gives_no_bid_rather_than_crashing():
     assert v.max_bid is None
 
 
+def test_review_bid_avoids_common_endings_even_in_a_tight_range():
+    assert set(value.COMMON_ENDINGS) == {n for n in range(100) if n % 5 == 0 or n in (1, 99)}
+    assert value.review_bid(35.01, 33.99, 1) is None
+    assert value.review_bid(35.02, 33.99, 1) == 35.02
+    assert value.review_bid(35.00, 34.98, 0) == 34.98
+
+
 def test_snipe_bid_skips_round_amounts_and_stays_under_the_limit():
     assert value.snipe_bid(103.00) == 102.98  # .00 and .99 are where other bidders sit
     assert value.snipe_bid(102.87) == 102.87

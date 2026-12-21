@@ -187,12 +187,17 @@ Listings with unknown delivery are shown separately. The default delivered limit
 that reference price, up to $50. If prices age out or the comparison changes,
 the old ticket cannot approve a bid. The next sweep checks the auction again.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
-Sleeper subtracts delivery and suggests a bid just below the limit. You can
-edit **Gixen max bid (USD)** before approving. Enter the bid without delivery. Sleeper
+Sleeper subtracts delivery and leaves about 3% room to raise the suggested bid when
+the auction minimum allows. On the web, tap **−1%** or **+1%** to adjust the bid before
+delivery. Each tap skips common endings and stops at the allowed range. Reverse a tap
+to restore the previous amount. You can also type an exact **Gixen max bid (USD)**. Sleeper
 shows the total with delivery and reserves it on approval. The amount you enter goes to
 Gixen to the cent, including round amounts. It must meet the next minimum bid and fit
 the card limit and remaining budget. If the suggestion exceeds the remaining budget,
 enter a lower amount within the range shown.
+
+After an upgrade changes a suggestion, the next sweep refreshes the proposal and can
+send a new alert. Previously approved amounts stay unchanged.
 
 Sleeper needs a Browse API search to verify the currency and photo gallery.
 It skips auctions with five minutes or less left. A different main photo or a changed set
@@ -369,7 +374,9 @@ For a bid review, `GET /api/v1/snipes/{item}` includes a nullable `market` with 
 median, sale count, recent sales, fixed-price listings and the suggestion explanation.
 The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision
 is pending, the current ticket. For an eligible auction, `minimum_bid` and `maximum_bid`
-are inclusive USD bounds before delivery. Send the ticket and `decision` as JSON in a
+are inclusive USD bounds before delivery. The top-level `common_endings` array lists
+cent endings (integers from 0 to 99) to skip when stepping. These are still allowed
+in a manually entered bid. Send the ticket and `decision` as JSON in a
 same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as a USD decimal
 string to approve an exact amount. Omitting `bid` approves the original suggestion if it
 still fits the limits. Older clients can still send a key, which Sleeper ignores. Read

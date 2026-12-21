@@ -120,7 +120,7 @@ def test_confirmed_result_never_frees_a_reservation(env, poll, state):
     assert not env.notices
     page = poll({ITEM: "lost"})
     assert page["snipes"][0]["status"]["label"] == "Lost"
-    assert page["reserved"] == 39.98 and env.q() == before
+    assert page["reserved"] == 38.98 and env.q() == before
     assert len(env.notices) == 1 and not env.calls
 
 

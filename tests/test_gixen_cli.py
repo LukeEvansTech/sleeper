@@ -46,6 +46,7 @@ SITE = r"""
           if (scenario.endsWith("missing")) html = html.replace("123456789012", "123456789099");
           if (scenario.endsWith("paged")) html += '<a href="?page=2">2</a>';
           if (scenario.endsWith("offline")) return route.abort();
+          if (scenario.endsWith("timeout")) return;
         } else {
           html += '<tr><td rowspan="2"></td><td>123456789012</td><td colspan="4">WON</td>' +
                   '<td><input name=editmaxbid_123456789012 value="12">' +
@@ -58,8 +59,9 @@ SITE = r"""
           }
           if (scenario.endsWith("absolute-won")) html = html.replace('href="/main/', 'href="https://www.gixen.com/main/');
           if (scenario.endsWith("foreign")) html = html.replace('href="/main/', 'href="https://other.example/main/');
+          if (scenario.endsWith("upsell")) html = html.replace("/main/home_2.php?mirror=2", "/help/mirror.php");
           if (scenario.endsWith("unsafe")) html = html.replace("mirror=2", "mirror=2&action=delete");
-          if (scenario.endsWith("paged") || scenario.endsWith("offline")) {
+          if (/-(paged|offline|timeout)$/.test(scenario)) {
             html += '<tr><th>Item #</th><th>Bid</th><th>Status</th></tr>' +
                     '<tr><td>123456789013</td><td>10</td><td>SCHEDULED</td></tr>';
           }
@@ -260,6 +262,8 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch, ca
         ("paired-result-unsafe", {"123456789012": "check"}),
         ("paired-result-missing", {"123456789012": "check"}),
         ("paired-result-paged", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("paired-result-upsell", {"123456789012": "lost"}),
+        ("paired-result-timeout", {"123456789012": "check", "123456789013": "scheduled"}),
         ("paired-result-offline", {"123456789012": "check", "123456789013": "scheduled"}),
         ("blank-time", {"123456789012": "check", "123456789013": "check"}),
         (
@@ -295,4 +299,7 @@ def test_poll_reads_only_statuses(tmp_path, monkeypatch, scenario, expected):
     if expected is None:
         assert result is None
     else:
-        assert result == gixen.Snapshot(expected, scenario.startswith("paired-result"))
+        mirror = scenario.startswith("paired-result") and not scenario.endswith(
+            ("upsell", "unsafe", "foreign")
+        )
+        assert result == gixen.Snapshot(expected, mirror)

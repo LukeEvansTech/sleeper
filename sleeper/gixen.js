@@ -1,5 +1,6 @@
 // Executed by Playwright CLI in an ephemeral session with page scripts disabled.
 async (page) => {
+  const started = Date.now();
   const input = /* input */ null;
   if (!["inspect", "verify", "poll", "add"].includes(input.step))
     return "unknown";
@@ -363,22 +364,23 @@ async (page) => {
   const mirror = snipes + "?mirror=2";
   const links = await page
     .locator("a[href]")
-    .evaluateAll((els) =>
-      els
-        .filter(
-          (a) =>
-            /[?&]mirror=/i.test(a.search) ||
-            /^(?:gixen )?mirror\b/i.test(a.innerText.trim()),
-        )
-        .map((a) => a.href),
+    .evaluateAll(
+      (els, path) =>
+        els
+          .filter(
+            (a) => a.pathname === path && /[?&]mirror=2(?:&|$)/i.test(a.search),
+          )
+          .map((a) => a.href),
+      new URL(snipes).pathname,
     );
-  const result = { items: main, mirror: links.length > 0 };
-  if (!pending.length || !result.mirror) return result;
+  const result = { items: main, mirror: links.includes(mirror) };
+  if (!pending.length || !links.length) return result;
 
   // Only visit the fixed read-only URL. If the mirror is unavailable,
   // leave those outcomes unconfirmed without losing other main results.
   let other = {};
-  if (links.includes(mirror)) {
+  // Leave time for the 8-second navigation within the 40-second CLI call.
+  if (result.mirror && Date.now() - started < 28000) {
     try {
       await page.goto(mirror, { waitUntil: "domcontentloaded", timeout: 8000 });
       if (page.url() === mirror) {

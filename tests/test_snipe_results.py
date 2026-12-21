@@ -218,3 +218,32 @@ def test_delivery_unavailable_before_any_attempt_retries(env, poll, monkeypatch)
     poll({ITEM: "lost"})
     poll({ITEM: "lost"})
     assert len(env.notices) == 1 and len(env.channels) == 1
+
+
+def test_single_server_bids_after_mirror_subscription_ends(env, poll):
+    later = "123456789013"
+    poll({ITEM: "scheduled"}, mirror=True)
+    poll({})
+    page = poll({ITEM: "lost", later: "lost"})
+    assert {bid["item_id"]: bid["status"]["state"] for bid in page["snipes"]} == {
+        ITEM: "check",
+        later: "lost",
+    }
+    assert [args[3] for args, _ in env.notices] == [f"eBay item {later}"]
+
+
+def test_correction_refers_to_the_result_already_visible_in_watchlist(env, poll):
+    assert poll({ITEM: "lost"})["snipes"][0]["status"]["label"] == "Lost"
+    assert not env.notices
+    poll({ITEM: "won"})
+    assert [args[2] for args, _ in env.notices] == ["Updated result · You won the auction"]
+
+
+def test_pending_alert_survives_an_account_switch_without_crossing_accounts(env, poll):
+    muted = replace(env.s, common=replace(env.s.common, apprise_urls="", apns_key=""))
+    poll({ITEM: "scheduled"}, muted)
+    poll({ITEM: "won"}, muted)
+    poll({ITEM: "lost"}, replace(env.s, snipes=replace(env.s.snipes, username="another")))
+    assert not env.notices
+    poll({ITEM: "won"})
+    assert [args[2] for args, _ in env.notices] == ["You won the auction"]

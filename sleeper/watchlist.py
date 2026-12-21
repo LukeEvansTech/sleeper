@@ -56,12 +56,16 @@ def poll(db: DB, s: Settings) -> None:
         last.update(failed=True, retry=now + delay, delay=delay)
     else:
         rows = current.items.copy()
-        # A missing link is not evidence that a previously seen mirror stopped bidding.
-        mirror = f"gixen_mirror:{account}"
-        if current.mirror:
-            db.put(mirror, True)
-        elif db.get(mirror, False):
-            rows = {item: "check" if state == "lost" else state for item, state in rows.items()}
+        # A missing link cannot settle a mirrored auction. Keep this guard per item
+        # so later single-server bids still get results after a subscription change.
+        key = f"gixen_mirror:{account}"
+        mirrored = db.get(key, {})
+        for item, state in rows.items():
+            if current.mirror or item in mirrored:
+                mirrored[item] = now
+                if not current.mirror and state == "lost":
+                    rows[item] = "check"
+        db.put(key, {item: seen for item, seen in mirrored.items() if seen >= now - WEEK})
         # Pre-upgrade snapshots called some ended auctions "check" or "outbid".
         # On upgrade only a previously scheduled bid is known to have been live.
         previous = last.get("items", {})

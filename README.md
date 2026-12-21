@@ -148,9 +148,11 @@ Gixen. Sleeper checks the mirror when available before reporting a loss. A live 
 a missing snipe or an unrecognized status never counts as a loss. Results stay visible
 for a week from the first confirmation even if Gixen removes them sooner.
 
-The first successful check for an account is silent. After that, Sleeper sends a notification
-for each new result. Tap it to open the listing if Sleeper has it. Failed alerts are retried
-on later checks. Reading My Snipes never changes a reservation or places a bid.
+The first successful check for an account is silent. On upgrade, only previously scheduled
+snipes can trigger an alert on that first check. After that, Sleeper sends a notification
+for each new result and labels corrections. Tap it to open the listing if Sleeper has it.
+Sleeper retries rejected deliveries for up to a week. Reading My Snipes never changes a
+reservation or places a bid.
 
 Approvals are off by default. When enabled, open **Snipes** on the site or tap **Review bid**
 under **Watchlist → Needs approval**. A notification still opens the deal with the same button.

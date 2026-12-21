@@ -190,7 +190,10 @@ async (page) => {
             )
           )
             return "lost";
-          if ((!remaining || ended) && (status === "won" || status === "lost"))
+          if (
+            (remaining === undefined || ended) &&
+            (status === "won" || status === "lost")
+          )
             return status;
           return status === "outbid" ? status : "check";
         };
@@ -258,7 +261,10 @@ async (page) => {
               if (ids?.length === 1 && cells[columns.state]) {
                 record(
                   ids[0],
-                  statusOf(cells[columns.state], cells[columns.time]),
+                  statusOf(
+                    cells[columns.state],
+                    columns.time < 0 ? undefined : (cells[columns.time] ?? ""),
+                  ),
                 );
               } else if (cells.length >= 3 && cells.some(Boolean)) {
                 return "unknown";
@@ -344,8 +350,8 @@ async (page) => {
 
   const main = await read();
   if (input.step !== "poll" || main === "unknown") return main;
-  // Either server can win. Check only the fixed, read-only mirror page in
-  // this session, and never report a loss on the strength of one leg alone.
+  // Either server can win. A single-server account only has the main
+  // result. Recognize the mirror by its address even if its label changes.
   const pending = Object.keys(main).filter((id) =>
     ["lost", "check"].includes(main[id]),
   );
@@ -355,15 +361,29 @@ async (page) => {
     .locator("a[href]")
     .evaluateAll((els) =>
       els
-        .filter((a) => /^gixen mirror\b/i.test(a.innerText.trim()))
+        .filter(
+          (a) =>
+            /[?&]mirror=/i.test(a.search) ||
+            /^(?:gixen )?mirror\b/i.test(a.innerText.trim()),
+        )
         .map((a) => a.href),
     );
   if (!links.length) return main;
-  if (!links.includes(mirror)) return "unknown";
-  await page.goto(mirror, { waitUntil: "domcontentloaded" });
-  if (page.url() !== mirror) return "unknown";
-  const other = await read();
-  if (other === "unknown") return "unknown";
+
+  // Only visit the fixed read-only URL. If the mirror is unavailable,
+  // leave those outcomes unconfirmed without losing other main results.
+  let other = {};
+  if (links.includes(mirror)) {
+    try {
+      await page.goto(mirror, { waitUntil: "domcontentloaded", timeout: 8000 });
+      if (page.url() === mirror) {
+        const rows = await read();
+        if (rows !== "unknown") other = rows;
+      }
+    } catch {
+      // A timeout or navigation error says nothing about the auction.
+    }
+  }
   for (const id of pending) {
     if (other[id] === "won") main[id] = "won";
     else if (other[id] !== "lost") main[id] = "check";

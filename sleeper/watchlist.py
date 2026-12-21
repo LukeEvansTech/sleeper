@@ -55,31 +55,41 @@ def poll(db: DB, s: Settings) -> None:
         delay = min(last.get("delay", 1800) * 2, 86400)
         last.update(failed=True, retry=now + delay, delay=delay)
     else:
-        # Record before replacing the snapshot. First sync is a silent baseline, including
-        # results already visible before the upgrade. An explicit result can follow "check".
+        # Pre-upgrade snapshots called some ended auctions "check" or "outbid".
+        # On upgrade only a previously scheduled bid is known to have been live.
         previous = last.get("items", {})
         with db.tx() as c:
             for item, result in rows.items():
                 if result in RESULTS:
-                    due = last.get("checked") and previous.get(item) not in RESULTS
+                    due = last.get("results") or previous.get(item) == "scheduled"
                     c.execute(
                         """INSERT INTO snipe_results (account,item_id,result,observed,alert)
                            VALUES (?,?,?,?,?) ON CONFLICT(account,item_id)
-                           DO UPDATE SET result=excluded.result, observed=excluded.observed,
-                                         alert='pending' WHERE result!=excluded.result""",
+                           DO UPDATE SET result=excluded.result,
+                               alert=CASE WHEN excluded.alert='baseline' THEN 'baseline'
+                                          ELSE 'correction' END
+                           WHERE result!=excluded.result""",
                         (account, item, result, now, "pending" if due else "baseline"),
                     )
-        last = {"items": rows, "checked": now, "retry": now + 600}
+        last = {"items": rows, "checked": now, "retry": now + 600, "results": True}
     db.put("my_snipes", last | {"account": account})
     _tell_results(db, s, account)
 
 
 def _tell_results(db: DB, s: Settings, account: str) -> None:
-    """A failed alert stays due even after Gixen removes the row from My Snipes."""
+    """Retry refusals for a week. Keep the ledger so a returning item cannot alert again."""
+    db.run(
+        """UPDATE snipe_results SET alert='expired'
+           WHERE account=? AND alert IN ('pending','correction') AND observed<?""",
+        account,
+        int(time.time()) - WEEK,
+    )
     if not snipes.has_recipient(db, s):
         return
     for row in db.all(
-        "SELECT item_id,result FROM snipe_results WHERE account=? AND alert='pending'", account
+        """SELECT item_id,result,alert FROM snipe_results
+           WHERE account=? AND alert IN ('pending','correction')""",
+        account,
     ):
         item, result = row["item_id"], row["result"]
         listing = db.one(
@@ -91,11 +101,12 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
         title = listing["title"] if listing else f"eBay item {item}"
         # FieldKit keeps separate receipts. Retry a refusal without repeating a
         # successful push, even if the process stopped before the database update.
+        prefix = "Updated result · " if row["alert"] == "correction" else ""
         receipt = delivery.deliver(
             db,
             s.common,
             f"snipe-result/{account}/{item}/{result}",
-            f"You {result} the auction",
+            f"{prefix}You {result} the auction",
             title,
             s.common.link(f"/deal/{path}") if path else "",
             "Open listing",
@@ -103,15 +114,18 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
             collapse=f"snipe/{item}",
         )
         paths = {*receipt.channels, receipt.phone} - {"off"}
-        if paths and "failed" not in paths:
-            db.run(
-                """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?
-                   AND result=? AND alert='pending'""",
-                "unknown" if "unknown" in paths else "sent",
-                account,
-                item,
-                result,
-            )
+        if "failed" in paths:
+            continue
+        status = "unknown" if "unknown" in paths else "sent" if paths else "off"
+        db.run(
+            """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?
+               AND result=? AND alert=?""",
+            status,
+            account,
+            item,
+            result,
+            row["alert"],
+        )
 
 
 def start(db: DB, s: Settings) -> None:

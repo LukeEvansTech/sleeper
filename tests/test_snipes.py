@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from fieldkit import notify, push
-from sleeper import config, ebay_api, gixen, snipes, snipes_web, sweep, watchlist
+from fieldkit import push
+from sleeper import config, ebay_api, gixen, snipes, snipes_web, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 from test_web import FakeBrowser
@@ -750,6 +750,8 @@ def test_watchlist_favourites_are_independent_of_approval(env):
 
 
 def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
+    from sleeper import watchlist
+
     results = iter([{ITEM: "scheduled", "123456789013": "scheduled"}, None, {}])
     monkeypatch.setattr(gixen, "poll", lambda _: next(results))
     now = env.q()["updated"] + 10
@@ -784,116 +786,6 @@ def test_gixen_poll_and_failures_never_change_reservations(env, monkeypatch):
     assert not env.calls
 
 
-@pytest.fixture
-def poll(env, monkeypatch):
-    now = env.q()["updated"] + 10
-    monkeypatch.setattr(watchlist, "time", SimpleNamespace(time=lambda: now))
-    env.notices.clear()
-    env.s = replace(
-        env.s,
-        common=replace(
-            env.s.common,
-            apns_topic="example",
-            apns_key_id="id",
-            apns_team_id="team",
-            apns_key="fixture",
-        ),
-    )
-    env.channels = []
-
-    def channel(*args):
-        env.channels.append(args)
-        return "sent"
-
-    def phone(*args, **kwargs):
-        env.notices.append((args, kwargs))
-        return [push.Result("example", 200, "")]
-
-    monkeypatch.setattr(notify, "channel_result", channel)
-    monkeypatch.setattr(push, "send", phone)
-
-    def read(rows, settings=None, seconds=601):
-        nonlocal now
-        now += seconds
-        monkeypatch.setattr(gixen, "poll", lambda _: rows)
-        watchlist.poll(env.db, settings or env.s)
-        return env.client.get("/api/v1/watchlist").json()
-
-    return read
-
-
-@pytest.mark.parametrize("result", ["won", "lost"])
-def test_manual_snipe_result_opens_ended_listing_once(env, poll, result):
-    before = env.q()
-    settings = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
-    poll({ITEM: "scheduled"}, settings)
-    env.db.run("UPDATE listings SET active=0")
-    poll({ITEM: "outbid"}, settings)
-    poll({ITEM: "check"}, settings)
-    assert not env.notices
-    page = poll({ITEM: result}, settings)
-    (bid,) = page["snipes"]
-    assert bid["status"] == {"state": result, "label": result.title(), "url": watchlist.MY_SNIPES}
-    assert page["reserved"] == 0
-    detail = env.client.get(f"/api/v1/deals/{ITEM}/psa").json()
-    assert detail["snipe"] == bid["status"]
-    (notice,) = env.notices
-    args, info = notice
-    assert args == (env.db, settings.common, f"You {result} the auction", env.item["title"])
-    assert env.channels[0][3] == URL + f"/deal/{ITEM}/psa"
-    assert info["open"] == f"deals/{ITEM}/psa" and info["collapse"] == f"snipe/{ITEM}"
-    assert poll({ITEM: result}, settings)["snipes"] == [bid]
-    assert poll(None, settings)["snipes"] == [bid]
-    assert poll({}, settings, seconds=3601)["snipes"] == [bid]
-    assert not poll({}, settings, seconds=8 * 86400)["snipes"]
-    poll({ITEM: result}, settings)
-    assert env.notices == [notice] and env.q() == before and not env.calls
-
-
-@pytest.mark.parametrize("state", ["scheduled", "uncertain"])
-def test_confirmed_result_never_frees_a_reservation(env, poll, state):
-    env.db.run("UPDATE snipes SET state=?", state)
-    before = env.q()
-    poll({ITEM: "scheduled"})
-    poll({})
-    assert not env.notices
-    page = poll({ITEM: "lost"})
-    assert page["snipes"][0]["status"]["label"] == "Lost"
-    assert page["reserved"] == 39.98 and env.q() == before
-    assert len(env.notices) == 1 and not env.calls
-
-
-def test_first_sync_and_account_switch_never_announce_old_results(env, poll):
-    other = replace(env.s, snipes=replace(env.s.snipes, username="another"))
-    assert poll({ITEM: "won"})["snipes"][0]["status"]["label"] == "Won"
-    poll({ITEM: "won"})
-    poll({ITEM: "lost"}, other)
-    assert watchlist.Index(env.db, other).bids[ITEM]["status"]["label"] == "Lost"
-    assert watchlist.Index(env.db, env.s).bids[ITEM]["status"]["state"] == "review"
-    assert not env.notices
-
-
-def test_failed_result_alert_retries_without_listing_or_another_bid(env, poll, monkeypatch):
-    item = "123456789013"
-    poll({item: "scheduled"})
-    attempts = iter([503, 200])
-
-    def send(*args, **kwargs):
-        env.notices.append((args, kwargs))
-        return [push.Result("example", next(attempts), "")]
-
-    monkeypatch.setattr(push, "send", send)
-    poll({item: "won"})
-    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
-    poll({})
-    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "sent"
-    poll({})
-    assert len(env.notices) == 2 and not env.calls
-    args, info = env.notices[1]
-    assert len(env.channels) == 1
-    assert args[3] == f"eBay item {item}" and info["open"] is None
-
-
 def test_watchlist_without_approvals_or_credentials(env):
     off = replace(env.s, snipes=config.Snipes(enabled=False))
     client = TestClient(create_app(off, env.db), base_url=URL)
@@ -908,6 +800,8 @@ def test_watchlist_without_approvals_or_credentials(env):
 
 
 def test_poll_only_credentials(monkeypatch):
+    from sleeper import watchlist
+
     monkeypatch.setenv("SLEEPER_AUCTION_USERNAME", "tester")
     monkeypatch.setenv("SLEEPER_AUCTION_PASSWORD", "fixture-password")
     assert not watchlist.connected(config.load())

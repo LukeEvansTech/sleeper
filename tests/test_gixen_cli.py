@@ -43,6 +43,9 @@ SITE = r"""
           html = '<table><tr><th>eBay Item Number</th><th>Time To End</th><th>Bid</th><th>Status</th></tr>' +
                  '<tr><td>123456789012</td><td>ENDED</td><td>12</td><td>' + status + '</td></tr>' +
                  '<tr><td>Title</td><td colspan="4">WON</td></tr>';
+          if (scenario.endsWith("missing")) html = html.replace("123456789012", "123456789099");
+          if (scenario.endsWith("paged")) html += '<a href="?page=2">2</a>';
+          if (scenario.endsWith("offline")) return route.abort();
         } else {
           html += '<tr><td rowspan="2"></td><td>123456789012</td><td colspan="4">WON</td>' +
                   '<td><input name=editmaxbid_123456789012 value="12">' +
@@ -50,7 +53,14 @@ SITE = r"""
                   '<tr><td></td><td>ENDED</td><td>12</td><td>USD 22.00</td>' +
                   '<td>BID UNDER ASKING PRICE<br><a href="#">Why did I lose this auction?</a></td></tr>' +
                   '</table><a href="/main/home_2.php?mirror=2">Gixen Mirror - Miami</a><table>';
+          if (scenario.endsWith("unknown-won")) {
+            html = html.replace("BID UNDER ASKING PRICE", "PENDING").replace("Gixen Mirror - Miami", "Backup");
+          }
           if (scenario.endsWith("unsafe")) html = html.replace("mirror=2", "mirror=2&action=delete");
+          if (scenario.endsWith("paged") || scenario.endsWith("offline")) {
+            html += '<tr><th>Item #</th><th>Bid</th><th>Status</th></tr>' +
+                    '<tr><td>123456789013</td><td>10</td><td>SCHEDULED</td></tr>';
+          }
         }
       }
       if (added || scenario === "paired-existing") {
@@ -65,6 +75,11 @@ SITE = r"""
       const listed = scenario === "existing" || (added && scenario !== "unconfirmed");
       html = '<table><tr><th>eBay Item Number</th><th>Bid</th><th>Current bid</th><th>Status</th></tr>' +
              (listed ? '<tr><td>123456789012</td><td>RECEIPT</td><td>34.98</td><td>SCHEDULED</td></tr>' : '') + '</table>';
+      if (scenario === "blank-time") {
+        html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th></tr>' +
+               '<tr><td>123456789012</td><td> </td><td>10</td><td>WON</td></tr>' +
+               '<tr><td>123456789013</td><td></td><td>10</td><td>LOST</td></tr></table>';
+      }
       if (scenario === "results") {
         html = '<table><tr><th>Item #</th><th>Time to End</th><th>Bid</th><th>Status</th><th>Edit</th></tr>';
         for (const [n, status] of ["WON", "LOST", "OUTBID", "OUTSNIPED", "CANCELLED",
@@ -237,7 +252,12 @@ def test_no_submission_retry_or_secrets_in_args(steps, expected, monkeypatch, ca
         ("paired-result-lost", {"123456789012": "lost"}),
         ("paired-result-won", {"123456789012": "won"}),
         ("paired-result-pending", {"123456789012": "check"}),
-        ("paired-result-unsafe", None),
+        ("paired-result-unknown-won", {"123456789012": "won"}),
+        ("paired-result-unsafe", {"123456789012": "check"}),
+        ("paired-result-missing", {"123456789012": "check"}),
+        ("paired-result-paged", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("paired-result-offline", {"123456789012": "check", "123456789013": "scheduled"}),
+        ("blank-time", {"123456789012": "check", "123456789013": "check"}),
         (
             "results",
             {

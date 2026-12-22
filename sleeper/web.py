@@ -561,19 +561,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def ended_rows(q: str = "") -> dict:
         """Deals and alerts whose listing has since ended, newest first, with how each finished."""
-        rows = scored(
-            [
-                dict(r)
-                for r in db.all(
-                    """SELECT l.* FROM listings l JOIN outcomes o ON o.item_id = l.item_id
-                        WHERE o.status IN ('sold', 'unsold') AND coalesce(json_extract(l.art, '$.verdict'), '') != 'differs'
-                          AND (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a
-                                 WHERE a.item_id = l.item_id AND a.kind = l.kind))
-                        ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id"""
-                )
-            ],
-            q,
-        )
+        rows = db.all("""SELECT l.* FROM listings l JOIN outcomes o ON o.item_id = l.item_id
+                    WHERE o.status IN ('sold', 'unsold') AND coalesce(json_extract(l.art, '$.verdict'), '') != 'differs'
+                      AND (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a
+                             WHERE a.item_id = l.item_id AND a.kind = l.kind))
+                    ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id""")
+        rows = scored([dict(r) for r in rows], q)
         sold = sum(1 for r in rows if r["outcome"]["status"] == "sold")
         tally = {
             k: sum(1 for r in rows if (r.get("hindsight") or {}).get("result") == k)

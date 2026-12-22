@@ -219,10 +219,15 @@ def test_a_bid_being_placed_does_not_drop_the_search(env):
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,'Old Pike',printing,bid,delivery,
                median,sales,ends,revision,'other','sending',1,unixepoch(),0 FROM snipes""")
 
+    reads = []
+
     def serve(route):
-        if urlsplit(route.request.url).hostname != "sleeper.example":
+        url = urlsplit(route.request.url)
+        if url.hostname != "sleeper.example":
             route.abort()
             return
+        if route.request.resource_type in ("document", "fetch"):
+            reads.append(url._replace(scheme="", netloc="").geturl())
         got = env.client.get(route.request.url)
         route.fulfill(status=got.status_code, headers=dict(got.headers), body=got.content)
 
@@ -236,14 +241,17 @@ def test_a_bid_being_placed_does_not_drop_the_search(env):
         box.press_sequentially("pike")
         page.clock.run_for(1000)
         page.wait_for_url("**/snipes?q=pike")
-        env.db.run("UPDATE snipes SET state='scheduled' WHERE item_id='123456789013'")
-        page.clock.run_for(6000)  # still in the box: the rows are read again around it
-        page.locator("#results").get_by_text("Scheduled on Gixen").wait_for()
-        assert box.input_value() == "pike" and page.locator("[id^=snipe-]").count() == 1
+        page.clock.run_for(12000)  # still in the box: nothing is read under the typing
+        assert reads == ["/snipes", "/snipes?q=pike"] and box.input_value() == "pike"
         box.blur()
         with page.expect_navigation():
             page.clock.run_for(6000)
         assert page.url.endswith("/snipes?q=pike")
         assert page.get_by_role("searchbox").input_value() == "pike"
         assert page.locator("#results tbody tr").count() == 1
+        # a link pressed just before the reload is due is not cut off by it
+        seen = len(reads)
+        page.evaluate("dispatchEvent(new Event('beforeunload'))")
+        page.clock.run_for(12000)
+        assert len(reads) == seen
         browser.close()

@@ -75,8 +75,9 @@
 {% else %}
 <div class="panel">
   {% set q = request.query_params %}
-  {% if q.q and show != "all" %}{{ fkp.empty("Nothing matches “" ~ q.q ~ "”", "Only " ~ ("new deals" if show == "new" else "deals") ~ (" that fit the filters" if kind or buy or q.held or q.set or q.max) ~ " are searched here.", "Search every live listing", fk.href("/", q, show="all", set=none, max=none, kind=none, buy=none, held=none)) }}
-  {% elif kind or buy or q.q or q.held %}{{ fkp.empty("Nothing matches " ~ ("“" ~ q.q ~ "”" if q.q else "these filters"), "", "Clear listing filters", fk.href("/", q, kind=none, buy=none, q=none, held=none)) }}
+  {% set narrowed = kind or buy or q.held or q.set or q.max %}
+  {% if q.q and show != "all" %}{{ fkp.empty("Nothing matches “" ~ q.q ~ "”", "Only " ~ ("new deals" if show == "new" else "deals") ~ (" that fit the filters" if narrowed) ~ " are searched here.", "Search every live listing", fk.href("/", q, show="all", set=none, max=none, kind=none, buy=none, held=none)) }}
+  {% elif kind or buy or q.q or q.held %}{{ fkp.empty("Nothing matches " ~ ("“" ~ q.q ~ "”" if q.q else "these filters"), "Only listings that fit the filters are searched here." if narrowed and q.q else "", "Clear listing filters", fk.href("/", q, set=not q.q and q.set or none, max=not q.q and q.max or none, kind=none, buy=none, q=none, held=none)) }}
   {% elif show == 'new' %}{{ fkp.empty("No new deals in the last %d hours" % new_hours, "", "See every deal", fk.href("/", q, show="deals", sort=none)) }}
   {% elif show == 'deals' %}{{ fkp.empty("No deals right now", "Or raise a ceiling on the Wanted page.", "See every live listing", fk.href("/", q, show="all")) }}
   {% else %}{{ fkp.empty("No live listings yet", "The next sweep will look again.") }}{% endif %}

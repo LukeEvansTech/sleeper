@@ -100,14 +100,17 @@
 {% if moving %}
 <script nonce="{{ nonce }}">
   // A Refresh header would load the address the page came with, dropping what was searched since.
-  setInterval(() => {
-    const box = document.activeElement;
-    if (box?.name === "q") {
-      box.dispatchEvent(new Event("input", { bubbles: true })); // reads the rows, keeps the typing
-    } else {
-      location.reload();
-    }
-  }, 5000);
+  let timer;
+  function later() {
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => (document.activeElement?.name === "q" ? later() : location.reload()), // never while typing
+      5000,
+    );
+  }
+  addEventListener("pageshow", later); // on Back too
+  addEventListener("input", later); // the search's own answer comes first
+  addEventListener("beforeunload", () => clearTimeout(timer)); // a link or button pressed meanwhile wins
 </script>
 {% endif %}
 {% endblock %}

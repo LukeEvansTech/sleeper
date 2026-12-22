@@ -23,11 +23,11 @@ def test_gateway_approval_requires_deliberate_opt_in(monkeypatch):
 
 
 def test_queue_refusals_stay_in_the_queue(env):
-    data = {"ticket": env.q()["ticket"], "decision": "approve", "bid": "99.50"}
+    data = {"ticket": env.q()["ticket"], "decision": "approve", "bid": "9.50"}
     headers = {"Origin": URL}
     page = env.client.post(PATH + "?p=1", headers=headers, data=data)
     assert page.status_code == 409 and "Action refused" in page.text
-    assert 'value="99.50"' in page.text and "Cancel" in page.text and "PSA 10 auction" in page.text
+    assert 'value="9.50"' in page.text and "Cancel" in page.text and "PSA 10 auction" in page.text
     stale = dict(data, decision="skip", ticket="old")
     failed = env.client.post(PATH + "?p=1", headers=headers, data=stale)
     assert failed.status_code == 409 and 'name="bid"' not in failed.text
@@ -101,7 +101,7 @@ def test_changed_auction_cannot_be_approved_from_the_queue(env):
 @pytest.mark.usefixtures("require_chromium")
 @pytest.mark.parametrize(
     "action,expected",
-    [("suggestion", 3398), ("custom", 2401), ("steps", 3466), ("dismiss", 0), ("no-js", 3398)],
+    [("suggestion", 3398), ("custom", 2401), ("steps", 3502), ("dismiss", 0), ("no-js", 3398)],
 )
 def test_queue_in_chromium(env, action, expected):
     """Intercept every request and send only Sleeper requests to the local test app."""
@@ -161,14 +161,16 @@ def test_queue_in_chromium(env, action, expected):
                 amount.fill("33.98")
                 up = page.get_by_role("button", name="+1% Increase bid")
                 down = page.get_by_role("button", name="−1% Decrease bid")
-                for value in ("34.32", "34.66", "34.98"):
+                for value in ("34.32", "34.66", "35.02", "35.37"):
                     up.click()
                     assert amount.input_value() == value
-                assert up.is_disabled()
                 down.click()
-                assert amount.input_value() == "34.66"
-                assert page.locator("#total").inner_text() == "$39.66 with delivery"
-                assert page.get_by_role("button", name="Approve bid of $34.66").is_visible()
+                assert amount.input_value() == "35.02"
+                assert (
+                    page.locator("#total").inner_text()
+                    == "$40.02 with delivery, above the market limit"
+                )
+                assert page.get_by_role("button", name="Approve bid of $35.02").is_visible()
                 assert not redirects and not env.calls
             page.get_by_role("button", name="Approve bid").click()
             page.get_by_text("Scheduled on Gixen").wait_for()

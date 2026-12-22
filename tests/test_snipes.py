@@ -146,7 +146,7 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert e.post(origin="null").status_code == 403
     assert e.post(ticket="forged").status_code == 409
     assert not e.calls
-    assert e.post(bid="99999").status_code == 409
+    assert e.post(bid="12.49").status_code == 409
     assert e.post().status_code == 303
     assert e.q()["state"] == "scheduled" and e.q()["notified"]
     assert "Scheduled on Gixen" in e.notices[-1][0][1]
@@ -897,7 +897,6 @@ def test_phone_review_and_approval(env):
         ({"ticket": "old"}, 409),
         ({"decision": "release"}, 400),
         ({"bid": "12.49"}, 409),
-        ({"bid": "35.01"}, 409),
         ({"bid": ""}, 409),
         ({"bid": 23.55}, 422),
         ({"bid": None}, 422),

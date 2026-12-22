@@ -5,14 +5,14 @@
   {% if editable %}
   <div class="{{ 'cols' if p else 'stack' }}">
     <div class="stack">
-      {% set amount = draft if draft is not none else ("%.2f" | format(q.bid / 100) if limits.allows(q.bid) else "") %}
+      {% set amount = draft if draft is not none else ("%.2f" | format([q.bid, limits.minimum] | max / 100)) %}
       {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " or more before delivery. The market limit is " ~ ((limits.maximum / 100) | bid) ~ ".") }}
       <div class="row" id="bid-steps" hidden>
         <button type="button" class="btn" id="bid-down" aria-label="−1% Decrease bid">−1%</button>
         <button type="button" class="btn" id="bid-up" aria-label="+1% Increase bid">+1%</button>
         <b><output for="fk-bid" id="total" data-delivery="{{ q.delivery }}"></output></b>
       </div>
-      <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid. The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.</noscript>
+      <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid.{% if limits.allows(q.bid) %} The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.{% endif %}</noscript>
     </div>
     <div class="stack">
       <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>

@@ -27,9 +27,10 @@
             <dt>{{ m.days }}-day median</dt><dd><b class="num">{{ m.median | bid }}</b> from {{ m.sales }} PSA 10 {{ "sale" if m.sales == 1 else "sales" }}</dd>
             {% endif %}
             {% if m and m.cheapest is not none %}<dt>Buy It Now</dt><dd>From <b class="num">{{ m.cheapest | bid }}</b> with delivery</dd>{% endif %}
-            <dt>{{ "Suggested bid" if q.state == "review" else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>
+            {% if q.passed %}<dt>Suggested bid</dt><dd>None. The next bid is <b>{{ (q.passed / 100) | bid }}</b>.</dd>
+            {% else %}<dt>{{ "Suggested bid" if q.state == "review" else "Gixen max bid" }}</dt><dd><b>{{ (q.bid / 100) | bid }}</b></dd>{% endif %}
             <dt>Delivery</dt><dd>{{ (q.delivery / 100) | bid }}</dd>
-            {% if not editable %}<dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>{% endif %}
+            {% if not editable and not q.passed %}<dt>Bid plus delivery</dt><dd><b>{{ ((q.bid + q.delivery) / 100) | bid }}</b></dd>{% endif %}
             <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}</dd>
           </dl>
           {% if m and m.explanation %}<p>{{ m.explanation }}</p>{% endif %}

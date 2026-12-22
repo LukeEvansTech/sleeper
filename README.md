@@ -194,11 +194,12 @@ delivery. Each tap skips common endings, so type the auction's exact minimum if 
 Taps up do not stop at the market limit, and the page says when a bid is above it. Reverse a
 tap to restore the previous amount. You can also type an exact **Gixen max bid (USD)**, up to
 $9,999,999.99. Sleeper shows the total with delivery and reserves it on approval. The amount
-you enter goes to Gixen to the cent, including round amounts. It must meet the next minimum bid. The market
-limit and any lower card ceiling decide which auctions are proposed and what is suggested,
-not how much you can bid on one. A proposal expires at the first sweep that finds the
-auction's next minimum above that limit. A bid approved before then still goes to Gixen if it
-meets the live minimum. Each approval stands on its own.
+you enter goes to Gixen to the cent, including round amounts. It must meet the next minimum bid.
+The market limit and any lower card ceiling decide which auctions are proposed and what is suggested,
+not how much you can bid on one. An auction already offered stays in **Needs approval** after its
+next minimum bid passes that limit, with no suggestion and no second alert. It leaves if the limit
+no longer covers delivery. An auction already past the limit when Sleeper first sees it is not
+proposed. Each approval stands on its own.
 Reservations for other cards do not reduce the amount you can bid.
 
 Imported sales count towards the median. Restrict access to `/api/sold` and `/api/import`
@@ -385,7 +386,9 @@ median, sale count, recent sales, fixed-price listings and the suggestion explan
 The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision
 is pending, the current ticket. For an eligible auction, `minimum_bid`
 is the least that can be approved and `maximum_bid` is the market limit, both in USD before
-delivery. An approval may go above `maximum_bid`. The top-level `common_endings` array lists
+delivery. An approval may go above `maximum_bid`. Once the suggested `bid` is too low to place,
+`next_bid` is the auction's next minimum, here and in each of the watchlist's `snipes`. Otherwise
+it is null. The top-level `common_endings` array lists
 cent endings (integers from 0 to 99) to skip when stepping. These are still allowed
 in a manually entered bid. Send the ticket and `decision` as JSON in a
 same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as a USD decimal

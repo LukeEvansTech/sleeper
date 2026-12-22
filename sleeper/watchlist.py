@@ -190,7 +190,7 @@ class Index:
             c.execute("BEGIN")
             self.reserved = snipes.reserved(c)[0] / 100
             rows = c.execute(
-                """SELECT s.*, l.ends AS listing_end, l.active FROM snipes s
+                """SELECT s.*, l.ends AS listing_end, l.active, l.usd, l.bids FROM snipes s
                    LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
                    WHERE state IN (?,?,?,?) OR (? AND state='review')""",
                 (*snipes.RESERVED, s.sniping),
@@ -218,6 +218,7 @@ class Index:
                     "state": state,
                     "bid": q["bid"] / 100,
                     "delivered": (q["bid"] + q["delivery"]) / 100,
+                    "next_bid": snipes.passed(q) / 100 or None,
                     "ends": end.isoformat() if end else None,
                     "url": s.common.link(f"/snipes/{item}") if s.snipe_origin else MY_SNIPES,
                 }

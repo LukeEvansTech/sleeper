@@ -49,6 +49,7 @@ def test_queue_photos_and_review(env):
     assert auction["image"] == review["image"] == "/img/slab.jpg"
     assert auction["image_full"] == review["image_full"]
     assert review["minimum_bid"] == 12.50 and review["maximum_bid"] == 35
+    assert auction["next_bid"] is None and review["next_bid"] is None
     assert review["common_endings"] == list(snipes.value.COMMON_ENDINGS)
     assert all(isinstance(n, int) and 0 <= n <= 99 for n in review["common_endings"])
     assert not env.calls

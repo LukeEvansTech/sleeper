@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import secrets
 import sqlite3
 import time
@@ -10,6 +11,7 @@ from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
+from fieldkit import pages
 
 from . import api, pictures, snipe_market, snipes, value
 from .config import Settings
@@ -136,9 +138,22 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         *,
         p: int = 1,
         review: str = "",
+        search: str = "",
         draft: str | None = None,
     ):
         nonce = secrets.token_urlsafe(18)
+
+        def moving(rows) -> bool:
+            """Whether a bid is on its way. Never beside an open bid editor: it would be replaced."""
+            return (
+                request.method == "GET"
+                and not review
+                and any(
+                    row["state"] in ("checking", "sending") and time.time() - row["updated"] < 300
+                    for row in rows
+                )
+            )
+
         common = {
             "nonce": nonce,
             "labels": snipes.LABELS,
@@ -159,7 +174,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 release=snipes.releasable(q),
                 **common,
             )
-            visible = [q]
+            if moving([q]):
+                response.headers["Refresh"] = "5"
         else:
             with db.tx() as c:
                 c.execute("BEGIN")
@@ -168,11 +184,18 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     dict(row)
                     for row in c.execute(
                         LISTINGS + """ WHERE s.state!='skipped' AND (? OR s.state!='review')
+                        AND found(?, s.title, json_extract(?, '$.' || s.state))
                         ORDER BY CASE s.state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
                             WHEN 'sending' THEN 1 WHEN 'review' THEN 2 WHEN 'scheduled' THEN 3 ELSE 4 END,
                             CASE WHEN s.state='review' THEN s.ends END, s.updated DESC, s.item_id
                         LIMIT ? OFFSET ?""",
-                        (s.sniping, PER_PAGE + 1, (p - 1) * PER_PAGE),
+                        (
+                            s.sniping,
+                            search,
+                            json.dumps(snipes.LABELS),
+                            PER_PAGE + 1,
+                            (p - 1) * PER_PAGE,
+                        ),
                     )
                 ]
                 # Only the expanded row needs the full eligibility checks.
@@ -185,28 +208,25 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     row["passed"] = snipes.passed(row)
                     if row["state"] == "review" and row["item_id"] == review and row["ends"]:
                         why, limits = terms(c, row, reserved)
+                # of the whole queue: a search can bring in a row this page was sent without
+                waiting = c.execute("SELECT state, updated FROM snipes").fetchall()
+            if request.method == "GET" and p > 1 and not rows:
+                # a decision took the page's last row
+                return RedirectResponse(pages.href("/snipes", q=search), status_code=303)
             response = page(
                 request,
                 "snipes.html",
                 reserved=reserved[0],
                 review=review,
+                search=search,
                 why=why,
                 limits=limits,
                 rows=visible,
                 p=p,
                 more=len(rows) > PER_PAGE,
+                moving=moving(waiting),
                 **common,
             )
-        # Never replace an open bid editor, even if another submission is still pending.
-        if (
-            request.method == "GET"
-            and not review
-            and any(
-                row["state"] in ("checking", "sending") and time.time() - row["updated"] < 300
-                for row in visible
-            )
-        ):
-            response.headers["Refresh"] = "5"
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -221,8 +241,10 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         return response
 
     @app.get("/snipes")
-    def index(request: Request, p: int = Query(1, ge=1, le=1_000_000), review: str = ""):
-        return render(request, p=p, review=review)
+    def index(
+        request: Request, p: int = Query(1, ge=1, le=1_000_000), review: str = "", q: str = ""
+    ):
+        return render(request, p=p, review=review, search=q)
 
     @app.get("/snipes/{item}")
     def review(request: Request, item: str):
@@ -271,6 +293,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         decision: str = Form(""),
         p: int | None = Query(None, ge=1, le=1_000_000),
         bid: str = Form(""),
+        q: str = "",
     ):
         try:
             decide(request, item, tasks, ticket, decision, bid)
@@ -282,8 +305,11 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 exc.status_code,
                 p=p or 1,
                 review=item if decision == "approve" else "",
+                search=q,
                 draft=bid if len(bid) <= 10 else "",
             )
         if p is not None or decision == "skip":
-            return RedirectResponse(f"/snipes?p={p}" if p and p > 1 else "/snipes", status_code=303)
+            return RedirectResponse(
+                pages.href("/snipes", p=p if p and p > 1 else None, q=q), status_code=303
+            )
         return RedirectResponse(f"/snipes/{item}", status_code=303)

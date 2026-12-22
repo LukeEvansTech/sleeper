@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from fieldkit import pages
 from markupsafe import Markup
 
-from . import find, pictures
+from . import pictures
 from .export import MTG_NUMBER, print_set
 from .match import card_numbers
 
@@ -112,7 +112,7 @@ def order(items: Iterable[dict]) -> list[str]:
 def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:
     """Tiles for fieldkit's picture_grid under their franchise, Other last, tile order kept.
 
-    A tile is {"id", "href", "name", "pic", "closed", "franchise", "q"}: q is its filter text."""
+    A tile is {"id", "href", "name", "pic", "closed", "franchise"}."""
     return pages.grouped(tiles, lambda t: t["franchise"], [OTHER])
 
 
@@ -150,7 +150,6 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             "closed": False,
             "franchise": of(r["want"]),
             "caption": pills(r.get("mark", ""), finish(r)),
-            "q": find.listing(r),
         }
         for r in rows
     ]

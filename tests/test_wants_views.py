@@ -2,7 +2,6 @@
 
 import html
 import io
-import json
 import re
 import urllib.error
 
@@ -12,6 +11,11 @@ from PIL import Image
 from sleeper import checklists, config, grading
 from sleeper.db import DB
 from sleeper.web import create_app
+
+
+def cell_class(page: str, key: str) -> str:
+    """The class of a card's tile, which carries the words it is searched by too."""
+    return re.findall(rf'<li class="([^"]*)" data-q="[^"]*" id="{key}">', page)[0]
 
 
 @pytest.fixture
@@ -129,15 +133,15 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
     assert order == sorted(order) and page.index("<h2>Final Fantasy</h2>") < order[0]
     # the slab is done with, so faded, and so is the one not wanted, with Scryfall's picture; the
     # one away being graded is not
-    assert f'<li class="cell is-closed" id="want-{aerith}">' in page
-    assert f'<li class="cell" id="want-{dion}">' in page
-    assert '<li class="cell is-closed" id="card-fin-520">' in page and "img.example/520.jpg" in page
+    assert cell_class(page, f"want-{aerith}") == "cell is-closed"
+    assert cell_class(page, f"want-{dion}") == "cell"
+    assert cell_class(page, "card-fin-520") == "cell is-closed" and "img.example/520.jpg" in page
     assert ">Have slab</span>" in page and ">In grading</span>" in page
     mine = client.get("/wants?only=wanted").text
     assert 'id="card-fin-520"' not in mine and f'id="want-{dion}"' in mine
     bare = client.get("/wants?marks=off").text
     assert ">Have slab</span>" not in bare and 'id="card-fin-520"' in bare
-    assert f'<li class="cell" id="want-{aerith}">' in bare  # the marks off: no fade either
+    assert cell_class(bare, f"want-{aerith}") == "cell"  # the marks off: no fade either
     picked = client.get("/wants?held=grading").text  # a My copies filter: no gaps
     assert f'id="want-{dion}"' in picked and 'id="card-fin-520"' not in picked
     assert head in picked and f'id="want-{aerith}"' not in picked  # the count stays the sub-set's
@@ -166,7 +170,7 @@ def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeyp
     )
     page = client.get("/wants").text
     assert "<h2>FIN Surge foils · 1 of 3 held</h2>" in page
-    assert '<li class="cell" id="card-fic-520">' in page and ">In grading</span>" in page
+    assert cell_class(page, "card-fic-520") == "cell" and ">In grading</span>" in page
     assert 'id="card-fic-520"' in client.get("/wants?only=wanted").text
     # once a want names that card the copy counts for it: the pill and the filters agree
     client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Cloud FIC #520", "q": "c"}]})
@@ -355,9 +359,9 @@ def test_cards_offer_ownership_only_for_open_wants_and_find_whole_subsets(client
     assert 'href="/wants/4/owned"' in client.get("/wants?view=table").text
     gap = page.split('id="card-fin-520">')[1].split("</li>")[0]
     assert "scryfall.com" in gap and "Mark as owned" not in gap
-    index = json.loads(re.search(r'id="find-tiles">(.*?)</script>', page).group(1))
     for key in ("want-4", "want-5", "card-fin-520"):
-        assert "FIN Surge foils" in index[key] and "of 3 held" not in index[key]
+        words = re.search(rf'data-q="([^"]*)" id="{key}"', page).group(1)
+        assert "FIN Surge foils" in words and "of 3 held" not in words
 
 
 def test_group_by_copy_keeps_the_phone_order_and_the_listings_filter(client):

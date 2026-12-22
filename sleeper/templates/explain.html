@@ -14,6 +14,8 @@
   {{ fkp.notices([("bad", "Checking searches needs the eBay Browse API keys. No searches ran.")]) }}
 {% else %}
   {% for note in result.notes %}{{ fkp.notices([("", note)]) }}{% endfor %}
+  {{ fkp.finder("searches", placeholder="Title or why it was dropped") }}
+  <div class="stack" id="searches">
   {% for search in result.searches %}
   <section class="panel">
     {{ fkp.panel_head("Raw" if search.kind == "raw" else "Graded", lead=search.query) }}
@@ -27,7 +29,7 @@
         <thead><tr><th>Listing</th><th class="r">Price</th><th>Result</th></tr></thead>
         <tbody>
         {% for row in search.rows %}
-          <tr>
+          <tr data-q="{{ row.title }} {{ "Kept" if row.kept else "Dropped " ~ row.why }}">
             <td data-label="Listing">{{ row.title }}</td>
             <td data-label="Price" class="r num">{{ row.price or "—" }}</td>
             <td data-label="Result">
@@ -46,5 +48,6 @@
   {% else %}
     {{ fkp.empty("No searches", "This want has no searches to run.") }}
   {% endfor %}
+  </div>
 {% endif %}
 {% endblock %}

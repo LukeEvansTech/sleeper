@@ -225,6 +225,9 @@ def test_web_search_check_shares_the_phone_results_without_sweeping(env, monkeyp
     load(client, {"set": "CSM", "who": "AP", "q": "chainsaw psa", "rawq": "raw"})
     assert client.post("/wants/1/explain").status_code == 503
     assert client.post("/wants/999/explain").status_code == 404
+    # a reload after a search asks for the page without its form
+    again = client.get("/wants/1/explain?q=x", follow_redirects=False)
+    assert again.headers["location"] == "/?want=1&show=all"
     client = TestClient(
         create_app(replace(s, ebay_client_id="test", ebay_client_secret="test"), db)
     )

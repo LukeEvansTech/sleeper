@@ -6,13 +6,14 @@
 {% call fkp.page_head("Market reports", level=1, wrap=true) %}
 <a class="btn" href="/catalogue">Catalogue</a>
 {% endcall %}
-<form class="panel filters" method="get" action="/reports">
+<form class="panel filters" method="get" action="/reports" data-live="results">
   {{ fkp.select("scope", "Cards", [("owned", "Owned"), ("wants", "Active wants")], scope) }}
-  {{ fkp.text("q", "Find a card", q, type="search", grow=true, placeholder="Name, set, number or grade", maxlength=120) }}
+  {{ fkp.text("q", "Search", q, type="search", grow=true, placeholder="Name, set, number or grade", maxlength=120) }}
   {{ fkp.select("sort", "Sort by", sorts, sort) }}
   {{ fkp.check("review", "Matches to review (" ~ pending ~ ")", review) }}
   {{ fkp.buttons("/reports") }}
 </form>
+<div class="stack" id="results">
 <div class="stats">
   {{ fkp.stat("Printings", total) }}
   {{ fkp.stat("With sales in 90 days", recent) }}
@@ -41,8 +42,9 @@
 {% if links %}<div class="row"><span>Page {{ index }} of {{ pages }}</span>
 {% for link in links %}<a class="btn" href="{{ link.href }}">{{ link.name }}</a>{% endfor %}</div>{% endif %}
 {% else %}
-<div class="panel">{{ fkp.empty("No matching cards", "Change the search or card selection.", "Clear filters", "/reports") }}</div>
+<div class="panel">{{ fkp.empty("Nothing matches “" ~ q ~ "”" if q else "No matching cards", "Change the search or card selection.", "Clear filters", "/reports") }}</div>
 {% endif %}
+</div>
 <details class="panel pad">
   <summary>Sources and coverage</summary>
   <p>Each eBay item counts once. The strongest evidence requires at least five sales in 90 days and one in the last 14. Fair evidence needs three sales and one in the last 30 days. These are observed sales, so volume can be incomplete.</p>

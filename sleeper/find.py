@@ -1,32 +1,14 @@
-"""The filter box on the list pages and ?q= on the API: one matching rule, so the page, the server
-and the phone agree on what a query matches.
-
-The rule: fold the query and the row's text (Unicode NFKD, combining marks dropped, lower case),
-split the query on whitespace, and keep the row when every word is a substring of its text. A blank
-query keeps every row. The page's script (templates/_find.html) applies the same rule as you type.
-"""
+"""The words each list's search looks through. The rule itself is fieldkit's (``fieldkit.find``),
+the same on the page, the server and the phone."""
 
 from __future__ import annotations
 
-import unicodedata
+from fieldkit.find import fold, matches
 
 from . import match
 from .grading import STATE_WORDS
 
-
-def fold(text: str) -> str:
-    """ "Pokémon" -> "pokemon": what both sides of a match are compared as."""
-    return "".join(
-        c
-        for c in unicodedata.normalize("NFKD", text)
-        if not unicodedata.category(c).startswith("M")
-    ).lower()
-
-
-def matches(q: str | None, text: str) -> bool:
-    """Every word of q appears somewhere in text, ignoring case and accents."""
-    hay = fold(text)
-    return all(w in hay for w in fold(q or "").split())
+__all__ = ["fold", "grading", "listing", "matches", "want"]
 
 
 def _join(*parts) -> str:

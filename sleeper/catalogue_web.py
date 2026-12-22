@@ -224,6 +224,11 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             c.execute("DELETE FROM catalogue_cache WHERE key=?", (key,))
         return RedirectResponse(dest, status_code=303)
 
+    @app.get("/collectr/preview")
+    def expired():
+        """A search puts itself in the address, so a reload asks for the preview without its file."""
+        return RedirectResponse("/collectr", status_code=303)
+
     @app.get("/collectr")
     def upload(request: Request):
         return page(request, "collectr.html")

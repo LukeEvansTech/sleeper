@@ -350,6 +350,11 @@ def add_routes(
         kind = "" if raw == "off" and query.get("kind") == "raw" else query.get("kind")
         return RedirectResponse(pages.href("/", query, want=want_id, kind=kind), status_code=303)
 
+    @app.get("/wants/{want_id}/explain")
+    def want_explained(want_id: int):
+        """A search puts itself in the address, so a reload asks for this without running it."""
+        return RedirectResponse(f"/?want={want_id}&show=all", status_code=303)
+
     @app.post("/wants/{want_id}/explain", response_class=HTMLResponse)
     def want_explain(request: Request, want_id: int):
         w = db.want(want_id)

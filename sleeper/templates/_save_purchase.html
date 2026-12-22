@@ -9,6 +9,32 @@
     progress.textContent = filled + " of " + rows.length + " prices recorded";
   }
   updateProgress();
+  const box = document.querySelector("input[type=search][name=q]");
+  const visible = () => rows.filter((r) => !r.hidden && r.style.display !== "none");
+  // The search says how many rows match it; here the checkbox hides some of those too.
+  function recount() {
+    const said = box.closest("[data-find]").querySelector("[role=status]");
+    const words = box.value.trim();
+    const n = visible().length;
+    if (!words && !missing.checked) said.textContent = "";
+    else if (n) said.textContent = n + " of " + rows.length + " shown";
+    else said.textContent = words ? "Nothing matches “" + words + "”" : "Every price is recorded";
+  }
+  function hideRecorded() {
+    rows.forEach((r) => { r.style.display = missing.checked && r.dataset.missing === "0" ? "none" : ""; });
+    const keep = (href) => {
+      const url = new URL(href);
+      if (missing.checked && url.searchParams.get("view") === "purchases") url.searchParams.set("missing", "1");
+      else url.searchParams.delete("missing");
+      return url.href;
+    };
+    history.replaceState(history.state, "", keep(location.href));
+    document.querySelectorAll(".filter-links a").forEach((a) => { a.href = keep(a.href); });
+    recount();
+  }
+  missing.addEventListener("change", hideRecorded);
+  box.addEventListener("input", () => setTimeout(recount));
+  document.addEventListener("DOMContentLoaded", hideRecorded); // the search is set up by then
   const dirty = new Set();
   window.addEventListener("beforeunload", (event) => {
     if (dirty.size) { event.preventDefault(); event.returnValue = true; }
@@ -46,9 +72,9 @@
         updateProgress();
         if (missing.checked && result.paid) {
           const move = form.contains(document.activeElement);
-          missing.dispatchEvent(new Event("change"));
-          const visible = rows.filter((r) => r.style.display !== "none");
-          const next = visible.find((r) => row.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING) || visible[0];
+          hideRecorded();
+          const left = visible();
+          const next = left.find((r) => row.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING) || left[0];
           if (move) (next?.querySelector("input[name=paid]") || missing).focus();
         }
       } catch {

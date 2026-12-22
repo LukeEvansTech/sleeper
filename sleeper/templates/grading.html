@@ -1,32 +1,38 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% import "_find.html" as filter_box %}
 {% block title %}Grading{% endblock %}
 {% block main %}
+<div class="stack" id="head">
 {% call fkp.page_head("Grading", rows | length, "card", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
+</div>
 {% set grid = request.query_params.get("view") == "cards" %}
-<form class="panel filters" method="get" action="/grading" aria-label="Filter cards">
+<form class="panel filters" method="get" action="/grading" aria-label="Filter cards" data-live="head results{% for t in tables %} cards-{{ loop.index }}{% endfor %}">
   {{ fkp.select("owner", "Owner", owners, cur_owner, "Everyone") }}
   {{ fkp.select("state", "State", states, cur_state, "Every state") }}
   {{ fkp.select("sort", "Sort", [("name", "Name"), ("set", "Set"), ("grade", "Grade")], sort, "Added") }}
   {% if grid %}<input type="hidden" name="view" value="cards">{% endif %}
-  {{ filter_box.box(request.query_params.get("q", "")) }}
+  {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, PSA line, grade or submission", autocomplete="off", spellcheck=false) }}
   {{ fkp.buttons("/grading") }}
 </form>
+<div class="stack" id="results">
 {{ fkp.view_switch("/grading", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
-{% if not tables %}
-<div class="panel">{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}</div>
+{% if not rows %}
+<div class="panel">{% if request.query_params.get("q") %}{{ fkp.empty("Nothing matches “" ~ request.query_params.q ~ "”", "", "Clear search", fk.href("/grading", request.query_params, q=none)) }}{% else %}{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}{% endif %}</div>
 {% elif grid %}
 {{ fkp.picture_grid(tiles, "card", preview="grading") }}
-{% else %}
+{% endif %}
+</div>
+{# a part to each table, so each keeps its own sorting when a search leaves another out #}
 {% for title, items, has_sub in tables %}
-<section class="panel" data-find-group>
+<div id="cards-{{ loop.index }}" style="display: contents">
+{% if items and not grid %}
+<section class="panel">
   {{ fkp.panel_head(title, items | length, "card") }}
   <div class="scroll" tabindex="0" role="region" aria-label="{{ title }}"><table class="wide-table">
   <thead><tr><th>Card</th>{% if has_sub %}<th>Submission</th>{% endif %}<th>Grade</th><th class="r">Actions</th></tr></thead>
   <tbody>
   {% for c, sub in items %}
-  <tr id="card-{{ c.id }}" data-q="{{ find.grading(c, sub) }}">
+  <tr id="card-{{ c.id }}">
     <td><div class="item">
       {% if c.art %}{{ fkp.picture('/refs/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
       <div><b><a href="/grading/cards/{{ c.id }}">{{ c.name or c.line }}</a></b>
@@ -40,9 +46,9 @@
   </tbody>
   </table></div>
 </section>
-{% endfor %}
 {% endif %}
-{{ filter_box.script(tiles) }}
+</div>
+{% endfor %}
 <section class="panel">
   {{ fkp.panel_head("Add cards", lead="One card per line, as PSA describes it. The same line twice is two copies; every line is kept, read or not.") }}
   <form class="pad" method="post" action="/grading/cards">

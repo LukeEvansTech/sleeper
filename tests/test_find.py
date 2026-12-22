@@ -3,7 +3,6 @@ Owned and Grading lists as JSON. Every card name here is made up."""
 
 import json
 import os
-import re
 from pathlib import Path
 
 import pytest
@@ -115,12 +114,88 @@ def test_q_filters_the_wants_json(env):
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/?view=cards", "/wants", "/ended?view=cards", "/owned", "/grading?view=cards"]
+    "path, how",
+    [
+        ("/", 'data-live="head kind-field buy-field results"'),
+        ("/?view=cards", 'data-live="head kind-field buy-field results"'),
+        ("/ended?view=cards", 'data-live="head results"'),
+        ("/owned", 'data-live="head results"'),
+        ("/grading?view=cards", 'data-live="head results cards-1 cards-2 cards-3 cards-4 cards-5"'),
+        ("/reports", 'data-live="results"'),
+        ("/wants", 'data-find="wants"'),
+        ("/wants?view=table", 'data-find="wants"'),
+        ("/owned?view=purchases", 'data-find="purchases"'),  # a swap would lose what is typed
+        ("/export", 'data-find="picks"'),
+    ],
 )
-def test_every_list_page_has_the_box_and_keeps_q(env, path):
+def test_every_list_page_has_a_search_and_what_it_names(env, path, how):
     _, client = env
     page = client.get(path + ("&" if "?" in path else "?") + "q=moth").text
-    assert re.search(r'name="q"\s+value="moth"', page) and 'id="find-tiles"' in page
+    assert how in page and 'type="search"' in page
+    for name in how.split('"')[1].split():
+        assert f'id="{name}"' in page
+
+
+@pytest.mark.parametrize(
+    "path", ["/", "/ended", "/owned", "/owned?view=cards", "/grading", "/grading?view=cards"]
+)
+def test_a_search_that_finds_nothing_says_so_and_keeps_what_the_page_swaps(env, path):
+    _, client = env
+    page = client.get(path + ("&" if "?" in path else "?") + "q=zzz").text
+    assert "Nothing matches “zzz”" in page and 'id="head"' in page and 'id="results"' in page
+
+
+def test_a_search_that_finds_no_deal_says_the_page_holds_only_deals(env):
+    _, client = env
+    page = client.get("/?q=zzz&kind=raw").text
+    assert "Only deals that fit the filters are searched here" in page
+    assert "Search every live listing" in page and "show=all" in page
+    page = client.get("/?q=zzz&set=FIN&max=50").text
+    assert "Only deals that fit the filters are searched here" in page
+    assert 'href="/?q=zzz&amp;show=all"' in page
+    page = client.get("/?q=zzz&set=FIN&max=50&show=all").text
+    assert "Only listings that fit the filters are searched here" in page
+    assert 'href="/?show=all">Clear listing filters' in page
+    assert "searched here" not in client.get("/?q=zzz&show=all").text
+
+
+def test_saving_the_defaults_keeps_the_search(env):
+    _, client = env
+    form = {"psa_1star_max": "50", "raw_1star_max": "9"}
+    got = client.post("/wants/defaults?q=moth", data=form, follow_redirects=False)
+    assert got.headers["location"] == "/wants?q=moth"
+
+
+def test_the_server_searches_the_owned_and_grading_pages(env):
+    _, client = env
+    for view in ("", "&view=cards"):
+        page = client.get("/owned?q=heron%20BGS" + view).text
+        assert 'id="own-2"' in page and 'id="own-1"' not in page
+        # a grading card is found by its submission's number, which its tile does not show
+        page = client.get("/grading?q=24680135" + view).text
+        assert 'id="card-1"' in page and 'id="card-2"' not in page
+    # entries on Purchases are not saved yet: every row is sent, and the page hides them itself
+    page = client.get("/owned?view=purchases&q=heron").text
+    assert 'data-q="Quillfern Lantern Moth FIN PSA 10"' in page and 'id="own-2"' in page
+
+
+def test_ended_searches_past_the_rows_a_page_holds(env):
+    db, client = env
+    with db.tx() as c:
+        for i in range(401):
+            title = "Pokémon Óld Pike" if i == 400 else "Ombrel Pike PSA 10"
+            c.execute(
+                "INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal, first_seen, "
+                "last_seen, active) VALUES (?, 'psa', 3, ?, 375, '-', 1, 'x', 'x', 0)",
+                (f"e{i}", title),
+            )
+            c.execute(
+                "INSERT INTO outcomes (item_id, status, ended_at, checked_at, first_checked_at) VALUES (?, 'unsold', ?, 'x', 'x')",
+                (f"e{i}", f"2026-{12 - i // 40:02d}-01T00:00:00+00:00"),
+            )
+    assert "/deal/e400/psa" not in client.get("/ended").text
+    page = client.get("/ended?q=POKEMON%20old").text
+    assert "/deal/e400/psa" in page and "/deal/e0/psa" not in page
 
 
 def test_q_on_deals_filters_on_the_server_so_a_cut_list_is_complete(env):
@@ -137,12 +212,3 @@ def test_q_on_deals_filters_on_the_server_so_a_cut_list_is_complete(env):
     page = client.get("/?show=all&q=alt").text
     assert "/deal/l2/psa" in page and "/deal/l1/psa" not in page
     assert client.get("/api/v1/deals?show=all").json()["total"] == 2
-
-
-def test_rows_and_tiles_carry_their_filter_text(env):
-    _, client = env
-    table = client.get("/grading").text
-    assert re.search(r'<tr id="card-1" data-q="Quillfern Lantern Moth [^"]*24680135', table)
-    cards = client.get("/owned?view=cards").text
-    index = json.loads(re.search(r'id="find-tiles">(.*?)</script>', cards).group(1))
-    assert index["own-2"] == "Brassle the Tin Heron ZZX BGS 9.5 x2"

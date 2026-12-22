@@ -162,6 +162,24 @@ def test_a_search_the_want_no_longer_runs_is_not_flagged(env):
     assert health.never_matches(db) == []  # the want has no raw query any more
 
 
+@pytest.mark.parametrize(
+    "aliases, expected",
+    [
+        ([], ""),
+        (["Minas Morgul", "Cabal Coffers"], "Minas Morgul or Cabal Coffers"),
+        (["Éowyn, Shieldmaiden", "Fire // Ice"], "Éowyn or Fire"),
+    ],
+)
+def test_never_matches_shows_only_required_words(env, aliases, expected):
+    _, db, _ = env
+    wid = db.save_want({"set": "LTC", "who": "A card", "q": "query", "magic_names": aliases})
+    for run_id in (1, 2, 3):
+        health.record(
+            db, run_id, wid, [{"kind": "psa", "returned": 1, "kept": 0, "reasons": {"words": 1}}]
+        )
+    assert health.never_matches(db)[0]["words"] == expected
+
+
 def test_changing_a_want_clears_its_tallies(env):
     _, db, client = env
     load(client, {"set": "CSM", "who": "AP03", "q": "chainsaw man psa 10", "match": "CSM cards"})

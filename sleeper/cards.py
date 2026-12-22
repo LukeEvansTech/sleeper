@@ -10,7 +10,7 @@ from markupsafe import Markup
 
 from . import pictures
 from .export import MTG_NUMBER, print_set
-from .match import card_numbers
+from .match import MAGIC_SET_CODES, card_numbers
 
 # A franchise, the set tags wants use for it, and words naming it in a grader's description.
 FRANCHISES = (
@@ -29,21 +29,7 @@ FRANCHISES = (
 )
 OTHER = "Other"
 # Magic set tags: their listings say which finish the copy is.
-MTG_SETS = {
-    "FIN",
-    "FIC",
-    "FCA",
-    "TLA",
-    "TLE",
-    "LTR",
-    "LTC",
-    "HOB",
-    "HOC",
-    "SPM",
-    "SLD",
-    "DUNE",
-    "MIKU",
-}
+MTG_SETS = MAGIC_SET_CODES | {"DUNE", "MIKU"}
 VIEW_LABELS = {
     "list": "Table",
     "cards": "Cards",

@@ -117,6 +117,11 @@ def same_number(a: str, b: str) -> bool:
     return catalogue.number(a.split("/")[0]) == catalogue.number(b.split("/")[0])
 
 
+def known_name(name: str, names: list[str]) -> bool:
+    """Accept an exact name or the front face, including on a repeat import."""
+    return any(name.casefold() in (n.casefold(), n.split(" // ")[0].casefold()) for n in names)
+
+
 def candidates(card: dict, wants: list[dict]) -> list[dict]:
     if card["game"] == "mtg":
         if not card["code"]:
@@ -125,9 +130,10 @@ def candidates(card: dict, wants: list[dict]) -> list[dict]:
         found = [w for w in wants if printings.own(w) == target]
         for w in found:
             label = w["who"].casefold()
-            if not label.startswith(card["name"].casefold() + " ") or re.search(
-                r"\bnon[ -]?foil\b", label
-            ):
+            name = card["name"].casefold()
+            aliases = w.get("magic_names")
+            known = known_name(name, aliases) if aliases else label.startswith(name + " ")
+            if not known or re.search(r"\bnon[ -]?foil\b", label):
                 raise ValueError("Check the Magic name or finish")
         return found
     exact = [
@@ -306,7 +312,9 @@ def resolve(db: DB, item: dict, wallet_key: str = "") -> dict:
             if card["game"] == "mtg"
             else r["set_name"].casefold() == card["set_name"].casefold()
         )
-        and r["name"].split(" // ")[0].casefold() == card["name"].split(" (")[0].casefold()
+        and known_name(
+            card["name"].split(" (")[0], r.get("magic_names") or [r["name"].split(" // ")[0]]
+        )
     ]
     if len(hits) != 1:
         return {}

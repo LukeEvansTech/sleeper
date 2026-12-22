@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from fieldkit import images, net
 from fieldkit.db import fingerprint
 
-from . import catalogue_quota, photos, printings
+from . import catalogue_quota, ebay_api, match, photos, printings
 from .db import DB
 
 GAMES = [("pokemon", "Pokémon"), ("mtg", "Magic"), ("ua", "Union Arena")]
@@ -231,6 +231,10 @@ def magic(db: DB, name: str, code: str, no: str, start: int = 0) -> list[dict]:
     for r in rows:
         face = (r.get("card_faces") or [r])[0]
         art = r.get("image_uris") or face.get("image_uris") or {}
+        printed = (r.get("flavor_name") or face.get("flavor_name") or "").strip()
+        base = r["name"]
+        front = base.split(" // ")[0]
+        aliases = [printed, base] if printed and printed.casefold() != front.casefold() else []
         finishes = r.get("finishes", [])
         special = next((v for k, v in FOILS.items() if k in r.get("promo_types", [])), "")
         finish = special or next(
@@ -239,7 +243,8 @@ def magic(db: DB, name: str, code: str, no: str, start: int = 0) -> list[dict]:
         out.append(
             {
                 "game": "mtg",
-                "name": r.get("flavor_name") or r["name"],
+                "name": f"{printed} ({base})" if aliases else base,
+                "magic_names": aliases,
                 "code": r["set"].upper(),
                 "set_name": r["set_name"],
                 "no": r["collector_number"],
@@ -355,6 +360,39 @@ def tag(code: str) -> str:
     return {"FIC": "FIN", "FCA": "FIN", "TLE": "TLA"}.get(code.upper(), code.upper())
 
 
+def magic_terms(name: str) -> list[str]:
+    """Keep eBay's OR syntax out of names. Preserve both Y'shtola and Yshtola."""
+    short = match.unaccent(match.magic_short(name)).replace("’", "'")
+    plain = re.sub(r"'s\b|\band\b", ",", short, flags=re.I)
+    word = r"\w+(?:'\w+)*"
+    term = max(re.findall(rf"{word}(?: +{word})*", plain), key=len, default="")
+    joined = plain.replace("'", "").replace("-", "")
+    compact = max(re.findall(r"\w+(?: +\w+)*", joined), key=len, default="")
+    return [term, compact] if term != compact else [term]
+
+
+def magic_search(names: list[str], ident: str, code: str) -> dict:
+    """Ask eBay once for either name. Match the front-face names locally without subtitles."""
+    terms = [term for name in names for term in magic_terms(name) if term]
+    query = "(" + ",".join(f'"{term}"' for term in terms) + ") " + ident
+    if len(query + " psa 10") > ebay_api.Q_MAX:
+        words = dict.fromkeys(max(term.split(), key=len) for term in terms)
+        query = "(" + ",".join(words) + ") " + ident
+    if len(query + " psa 10") > ebay_api.Q_MAX:
+        # Exceptionally long words leave room only for a short fragment of each name.
+        limit = (ebay_api.Q_MAX - len(ident) - 11) // 2
+        parts = [max(re.findall(r"\w+", name), key=len, default="")[:limit] for name in names]
+        query = "(" + ",".join(parts) + ") " + ident
+    return {
+        "magic_names": names,
+        "q": query + " psa 10",
+        "rawq": query + " -psa -bgs -cgc -tag -graded",
+        "nostar": True,
+        # A suffix can identify a different printing, e.g. LTC 390z.
+        "id": rf"(?<![\w/])(?:{re.escape(code)})?0*{re.escape(number(ident))}(?![\w★])",
+    }
+
+
 def spec(row: dict) -> dict:
     game, name, code, no = (row[k] for k in ("game", "name", "code", "no"))
     finish = row["finish"]
@@ -377,6 +415,13 @@ def spec(row: dict) -> dict:
                 out["q"] = f"{query} {ident} indonesian psa 10"
     elif game == "mtg":
         out.update(set=tag(code), who=f"{name} {code} #{no} {finish}".strip())
+        if row.get("magic_names"):
+            out.pop("match")
+            out.update(
+                magic_search(row["magic_names"], ident, code),
+                magic_finish=finish,
+                magic_set=row["set_name"],
+            )
         if row.get("dual"):
             out.update(foil=True, need=r"^(?!.*\b(?:non[ -]?foil|regular)\b)")
     else:

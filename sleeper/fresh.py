@@ -131,8 +131,8 @@ def _label_ok(r, w: dict, s: Settings) -> bool:
 
 def names(q: str, title: str) -> bool:
     """Does a title hold the words of a search: each one, and one of every (a,b) group?"""
-    t = title.lower()
-    terms = re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', q.lower())
+    t = match.unaccent(title.lower()).replace("’", "'")
+    terms = re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', match.unaccent(q.lower()).replace("’", "'"))
     return all(
         any(x.strip(' "') in t for x in term.strip("()").split(","))
         for term in terms

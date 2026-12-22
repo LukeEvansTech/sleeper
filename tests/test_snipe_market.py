@@ -1,6 +1,7 @@
 """Pricing evidence is the same at review, approval and submission."""
 
 import datetime as dt
+import re
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -221,7 +222,63 @@ def test_removing_the_cap_only_reprices_pending_bids(env, monkeypatch, approved)
         assert env.post(ticket=ticket).status_code == 409 and not env.calls
 
 
-def test_auction_minimum_above_market_has_no_approval_range(env):
+def test_an_offered_auction_stays_after_its_price_passes_the_limit(env):
+    env.item["currentBidPrice"]["value"] = "40.00"
+    env.run()
+    q = env.client.get(API).json()
+    assert q["state"] == "review" and not q["reason"] and len(env.notices) == 1
+    assert (q["minimum_bid"], q["maximum_bid"]) == (41, 35)
+    queue = env.client.get(f"/snipes?review={ITEM}").text
+    assert "No suggested bid" in queue and "Suggested" not in queue
+    assert re.search(r'name="bid"\s+value="41.00"', queue)
+    assert "None. The next bid is <b>$41.00</b>" in env.client.get(PATH).text
+    deal = env.client.get(f"/deal/{ITEM}/psa").text
+    assert "Needs approval" in deal and "Needs approval · $" not in deal
+    (row,) = env.client.get("/api/v1/watchlist").json()["snipes"]
+    assert (row["bid"], row["next_bid"]) == (34.98, 41) and q["next_bid"] == 41
+    # A further rise keeps the ticket and sends nothing.
+    env.item["currentBidPrice"]["value"] = "44.00"
+    env.run()
+    assert env.q()["ticket"] == q["ticket"] and len(env.notices) == 1
+    assert env.post(bid="44.99").status_code == 409 and not env.calls
+    assert env.post(bid="60").status_code == 303 and env.calls == [(ITEM, 6000)]
+
+
+def test_an_auction_first_seen_past_the_limit_is_not_offered(env):
+    env.db.run("DELETE FROM snipes")
+    env.item["currentBidPrice"]["value"] = "40.00"
+    env.run()
+    assert not env.db.one("SELECT 1 FROM snipes") and len(env.notices) == 1
+
+
+def test_an_unreadable_sweep_does_not_lose_an_auction_past_the_limit(env):
+    env.item["currentBidPrice"]["value"] = "40.00"
+    env.run()
+    shipping = env.item.pop("shippingOptions")
+    env.run()
+    assert env.q()["state"] == "expired"
+    env.item["shippingOptions"] = shipping
+    env.run()
+    assert env.q()["state"] == "review" and len(env.notices) == 1
+
+
+def test_an_unsent_alert_is_sent_with_the_next_bid_past_the_limit(env):
+    env.db.run("UPDATE snipes SET notified=0")
+    env.item["currentBidPrice"]["value"] = "40.00"
+    env.run()
+    assert len(env.notices) == 2 and env.q()["notified"]
+    text = env.notices[-1][0][2]
+    assert "No suggested bid: next bid $41.00, $46.00 with delivery" in text
+
+
+def test_a_stopped_bid_can_be_tried_again_past_the_limit(env):
+    env.db.run("UPDATE snipes SET state='stopped',notified=1")
+    env.item["currentBidPrice"]["value"] = "40.00"
+    env.run()
+    assert env.q()["state"] == "review" and len(env.notices) == 1
+
+
+def test_a_price_past_the_limit_needs_a_sweep_before_approval(env):
     env.db.run("UPDATE listings SET usd=40 WHERE item_id=?", ITEM)
     q = env.client.get(API).json()
     assert q["reason"] and q["minimum_bid"] is None and q["maximum_bid"] is None

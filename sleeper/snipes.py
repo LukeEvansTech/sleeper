@@ -35,6 +35,20 @@ LABELS = {
 BUFFER = dt.timedelta(minutes=5)
 
 
+def next_bid(r: dict) -> int:
+    """The least this listing accepts now, in cents."""
+    return value.minimum_bid(r["usd"], int((r["bids"] or "0").split()[0]))
+
+
+def passed(q: dict) -> int:
+    """The next bid of a proposal whose suggestion is now too low to place, else 0. Needs the
+    listing's price, bids and active beside the snipe."""
+    if q["state"] != "review" or not q["active"]:
+        return 0
+    cents = next_bid(q)
+    return cents if q["bid"] < cents else 0
+
+
 def quote(r: dict, w: dict, market: dict) -> dict | None:
     """A candidate before the photo check. The market limit includes delivery."""
     if (
@@ -75,7 +89,9 @@ def quote(r: dict, w: dict, market: dict) -> dict | None:
     if left is None or left * 3600 <= BUFFER.total_seconds():
         return None
     limit = market["limit"] / 100 - ship
-    bid = value.review_bid(limit, r["usd"], int(r["bids"].split()[0]))
+    # Past the limit this stays below the next bid. It must not follow the price, or every rise
+    # would replace the ticket. `candidates` decides which of those auctions to keep.
+    bid = value.review_bid(limit, r["usd"], int(r["bids"].split()[0])) or value.snipe_bid(limit)
     if bid is None:
         return None
     return {
@@ -123,6 +139,7 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
         return {}
     with db.tx() as c:
         owned = owned_prints(c)
+        offered = {x[0] for x in c.execute("SELECT item_id FROM snipes")}
     wants = {w["_id"]: w for w in db.wants(enabled_only=True)}
     defaults = db.defaults()
     result = {}
@@ -139,7 +156,11 @@ def candidates(db: DB, s: Settings, run_id: int, *, checked: bool) -> dict[str, 
                 markets[key] = snipe_market.read(c, s, w, r["star"], defaults)
             market = markets[key]
             q = proposal(s, r, w, market) if checked else quote(r, w, market)
-            if q:
+            if not q:
+                continue
+            # An auction offered before stays after its price passes the limit. A new one is not offered.
+            q["over"] = q["bid"] < next_bid(r)
+            if not q["over"] or r["item_id"] in offered:
                 result[r["item_id"]] = q
     return result
 
@@ -233,7 +254,8 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
                       ticket=:ticket,state='review',updated=:now,notifying_until=0,
-                      notified=CASE WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
+                      notified=CASE WHEN :over THEN notified
+                        WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
                         AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END
                       WHERE state='expired' OR (state='review' AND revision!=:revision)
                          OR (state='stopped' AND notified=1)""",
@@ -254,10 +276,11 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
         return []
     results = []
     for row in db.all(
-        """SELECT * FROM snipes WHERE notified=0 AND
-             ((state IN ('scheduled','uncertain','stopped') AND (item_id=? OR ?=''))
-              OR (state='review' AND item_id IN (SELECT item_id FROM listings
-                  WHERE kind='psa' AND active AND last_run=?)))""",
+        """SELECT s.*, l.usd, l.bids, l.active FROM snipes s
+             LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+             WHERE s.notified=0 AND
+             ((s.state IN ('scheduled','uncertain','stopped') AND (s.item_id=? OR ?=''))
+              OR (s.state='review' AND l.active AND l.last_run=?))""",
         item,
         item,
         run_id,
@@ -276,9 +299,12 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
             continue
         i = row["item_id"]
         ends = dt.datetime.fromisoformat(row["ends"]).astimezone(ZoneInfo(s.common.timezone))
+        bid, note = passed(dict(row)), ". No suggested bid: next bid"
+        if not bid:
+            bid, note = row["bid"], " · bid"
         body = (
-            f"{row['title']} · bid ${row['bid']/100:.2f}, "
-            f"${(row['bid']+row['delivery'])/100:.2f} with delivery before taxes and fees. "
+            f"{row['title']}{note} ${bid/100:.2f}, "
+            f"${(bid+row['delivery'])/100:.2f} with delivery before taxes and fees. "
             f"Ends {ends:%a %d %b %H:%M %Z}."
         )
         status = ""
@@ -342,8 +368,7 @@ def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> BidRange | N
     if not check or check["revision"] != q["revision"]:
         return None
     limit = market["limit"] - check["delivery"]
-    minimum = value.minimum_bid(r["usd"], int(r["bids"].split()[0]))
-    return BidRange(minimum, limit, market)
+    return BidRange(next_bid(dict(r)), limit, market)
 
 
 def live(s: Settings, q: dict, r: dict) -> bool:

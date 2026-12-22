@@ -34,8 +34,13 @@
             </div>
           </td>
           <td class="r wide">
+            {% if q.passed %}
+            <small class="muted">Next bid</small> <strong class="num">{{ (q.passed / 100) | bid }}</strong>
+            <div><small class="muted">No suggested bid</small></div>
+            {% else %}
             <small class="muted">{{ "Suggested" if pending else "Max bid" }}</small> <strong class="num">{{ (q.bid / 100) | bid }}</strong>
             <div><small class="muted">{{ ((q.bid + q.delivery) / 100) | bid }} <span class="nowrap">with delivery</span></small></div>
+            {% endif %}
           </td>
           <td>
             {% if pending %}

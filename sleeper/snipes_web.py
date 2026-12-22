@@ -16,7 +16,7 @@ from .config import Settings
 from .db import DB
 
 PER_PAGE = 50
-LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.active, l.star, l.want_id AS listing_want,
+LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.bids, l.active, l.star, l.want_id AS listing_want,
                      l.ends AS listing_end FROM snipes s
               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'"""
 
@@ -26,7 +26,9 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     bids = {
         x["item_id"]: x
         for x in db.all(
-            "SELECT item_id,bid,state FROM snipes WHERE state IN (?,?,?,?) OR (? AND state='review')",
+            """SELECT s.item_id,s.bid,s.state,l.usd,l.bids,l.active FROM snipes s
+               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+               WHERE s.state IN (?,?,?,?) OR (? AND s.state='review')""",
             *snipes.RESERVED,
             s.sniping,
         )
@@ -34,7 +36,9 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     for r in rows:
         if r["kind"] == "psa" and (q := bids.get(r["item_id"])):
             r["review"] = s.common.link(f"/snipes/{r['item_id']}")
-            r["snipe_label"] = f"{snipes.LABELS[q['state']]} · ${q['bid']/100:.2f}"
+            r["snipe_label"] = snipes.LABELS[q["state"]]
+            if not snipes.passed(dict(q)):
+                r["snipe_label"] += f" · ${q['bid']/100:.2f}"
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
@@ -72,6 +76,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 q["ends"] = snipes.auction_end(q)
             reserved = snipes.reserved(c)
             why, limits = terms(c, q, reserved)
+            q["passed"] = snipes.passed(q)
             q["market"] = None
             w = DB.read_want(c, q["want_id"])
             if (
@@ -110,6 +115,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "common_endings": value.COMMON_ENDINGS,
                 "minimum_bid": limits.minimum / 100 if limits and not why else None,
                 "maximum_bid": limits.maximum / 100 if limits and not why else None,
+                "next_bid": q["passed"] / 100 or None,
                 "delivery": q["delivery"] / 100,
                 "delivered": (q["bid"] + q["delivery"]) / 100,
                 "reserved": total / 100,
@@ -176,6 +182,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     if row["state"] == "scheduled":
                         row["ends"] = snipes.auction_end(row)
                     row["ends"] = api.stamp(row["ends"])
+                    row["passed"] = snipes.passed(row)
                     if row["state"] == "review" and row["item_id"] == review and row["ends"]:
                         why, limits = terms(c, row, reserved)
             response = page(

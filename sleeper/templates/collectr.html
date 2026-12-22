@@ -13,7 +13,7 @@
 <section class="panel pad">
   <h2>Review {{ plans|length }} rows</h2>
   <p>{{ counts.New }} new · {{ counts.Want }} wanted · {{ counts.Price }} newer prices · {{ counts.Current }} current · {{ counts.Review }} to review · {{ counts.Skipped }} skipped</p>
-  <p>Prices are USD per copy on {{ day }}. Only newer prices are preselected. Adding a want to Owned stops its search. Nothing is removed. Existing purchases, grades and quantities stay as they are.</p>
+  <p>Prices are USD per copy on {{ day }}. Only newer prices are preselected. Adding a want to Owned stops its search. Nothing is removed. Existing purchases, grades and quantities stay as they are. A search only hides rows: a ticked row still applies.</p>
 </section>
 {{ fkp.finder("rows", placeholder="Card, grade or decision") }}
 <form method="post" action="/collectr/apply">

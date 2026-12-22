@@ -150,6 +150,9 @@ def test_a_search_that_finds_no_deal_says_the_page_holds_only_deals(env):
     page = client.get("/?q=zzz&kind=raw").text
     assert "Only deals that fit the filters are searched here" in page
     assert "Search every live listing" in page and "show=all" in page
+    page = client.get("/?q=zzz&set=FIN&max=50").text
+    assert "Only deals that fit the filters are searched here" in page
+    assert 'href="/?q=zzz&amp;show=all"' in page
     assert "searched here" not in client.get("/?q=zzz&show=all").text
 
 

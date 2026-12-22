@@ -97,4 +97,17 @@
 </nav>
 {% endif %}
 </div>
+{% if moving %}
+<script nonce="{{ nonce }}">
+  // A Refresh header would load the address the page came with, dropping what was searched since.
+  setInterval(() => {
+    const box = document.activeElement;
+    if (box?.name === "q") {
+      box.dispatchEvent(new Event("input", { bubbles: true })); // reads the rows, keeps the typing
+    } else {
+      location.reload();
+    }
+  }, 5000);
+</script>
+{% endif %}
 {% endblock %}

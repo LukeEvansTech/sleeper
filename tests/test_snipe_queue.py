@@ -62,9 +62,9 @@ def test_pending_bid_refresh_leaves_open_editor_alone(env):
         snipes.printing(env.w | {"who": "Another"}),
     )
     listing = env.client.get("/snipes")
-    assert listing.headers["refresh"] == "5"
+    assert "location.reload()" in listing.text
     editor = env.client.get(f"/snipes?review={ITEM}")
-    assert "refresh" not in editor.headers
+    assert "location.reload()" not in editor.text
     nonce = editor.headers["content-security-policy"].split("'nonce-")[1].split("'")[0]
     assert f'<script nonce="{nonce}">' in editor.text
     assert nonce not in listing.headers["content-security-policy"]
@@ -206,6 +206,44 @@ def test_queue_search_reads_every_page_and_keeps_the_search(env, monkeypatch):
     # a page whose last row went is not left empty
     assert env.client.get("/snipes?q=pike&p=3").url.query == b"q=pike"
     # a bid still being placed is kept fresh even where the search leaves it out
-    assert "Refresh" not in env.client.get("/snipes?q=zzz").headers
+    assert "location.reload()" not in env.client.get("/snipes?q=zzz").text
     env.db.run("UPDATE snipes SET state='sending', updated=unixepoch() WHERE item_id=?", ITEM)
-    assert env.client.get("/snipes?q=zzz").headers["Refresh"] == "5"
+    assert "location.reload()" in env.client.get("/snipes?q=zzz").text
+    assert env.client.get(PATH).headers["Refresh"] == "5"
+
+
+@pytest.mark.usefixtures("require_chromium")
+def test_a_bid_being_placed_does_not_drop_the_search(env):
+    from playwright.sync_api import sync_playwright
+
+    env.db.run("""INSERT INTO snipes SELECT '123456789013',2,'Old Pike',printing,bid,delivery,
+               median,sales,ends,revision,'other','sending',1,unixepoch(),0 FROM snipes""")
+
+    def serve(route):
+        if urlsplit(route.request.url).hostname != "sleeper.example":
+            route.abort()
+            return
+        got = env.client.get(route.request.url)
+        route.fulfill(status=got.status_code, headers=dict(got.headers), body=got.content)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.route("**/*", serve)
+        page.clock.install()
+        page.goto(URL + "/snipes")
+        box = page.get_by_role("searchbox")
+        box.press_sequentially("pike")
+        page.clock.run_for(1000)
+        page.wait_for_url("**/snipes?q=pike")
+        env.db.run("UPDATE snipes SET state='scheduled' WHERE item_id='123456789013'")
+        page.clock.run_for(6000)  # still in the box: the rows are read again around it
+        page.locator("#results").get_by_text("Scheduled on Gixen").wait_for()
+        assert box.input_value() == "pike" and page.locator("[id^=snipe-]").count() == 1
+        box.blur()
+        with page.expect_navigation():
+            page.clock.run_for(6000)
+        assert page.url.endswith("/snipes?q=pike")
+        assert page.get_by_role("searchbox").input_value() == "pike"
+        assert page.locator("#results tbody tr").count() == 1
+        browser.close()

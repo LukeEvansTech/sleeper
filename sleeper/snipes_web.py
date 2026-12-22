@@ -142,6 +142,18 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         draft: str | None = None,
     ):
         nonce = secrets.token_urlsafe(18)
+
+        def moving(rows) -> bool:
+            """Whether a bid is on its way. Never beside an open bid editor: it would be replaced."""
+            return (
+                request.method == "GET"
+                and not review
+                and any(
+                    row["state"] in ("checking", "sending") and time.time() - row["updated"] < 300
+                    for row in rows
+                )
+            )
+
         common = {
             "nonce": nonce,
             "labels": snipes.LABELS,
@@ -162,7 +174,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 release=snipes.releasable(q),
                 **common,
             )
-            waiting = [q]
+            if moving([q]):
+                response.headers["Refresh"] = "5"
         else:
             with db.tx() as c:
                 c.execute("BEGIN")
@@ -211,18 +224,9 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 rows=visible,
                 p=p,
                 more=len(rows) > PER_PAGE,
+                moving=moving(waiting),
                 **common,
             )
-        # Never replace an open bid editor, even if another submission is still pending.
-        if (
-            request.method == "GET"
-            and not review
-            and any(
-                row["state"] in ("checking", "sending") and time.time() - row["updated"] < 300
-                for row in waiting
-            )
-        ):
-            response.headers["Refresh"] = "5"
         response.headers.update(
             {
                 "Cache-Control": "no-store",

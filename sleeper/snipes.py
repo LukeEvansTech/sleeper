@@ -316,11 +316,11 @@ def reserved(c: sqlite3.Connection) -> tuple[int, set[int], set[str]]:
 
 class BidRange(NamedTuple):
     minimum: int
-    maximum: int
+    maximum: int  # the market limit: it sets the suggestion, never what may be approved
     market: dict
 
     def allows(self, bid: int) -> bool:
-        return self.minimum <= bid <= self.maximum
+        return bid >= self.minimum
 
 
 def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> BidRange | None:
@@ -447,7 +447,7 @@ def decide(
                 raise Refused("Enter a USD bid like 25 or 25.50.")
             q["bid"] = int(Decimal(bid.strip()) * 100)
         if not limits.allows(q["bid"]):
-            raise Refused("The bid is outside the current range for this auction.")
+            raise Refused("The bid is below the next minimum for this auction.")
         c.execute(
             "UPDATE snipes SET state='checking',bid=?,updated=? WHERE ticket=?",
             (q["bid"], now, ticket),

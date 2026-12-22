@@ -190,12 +190,16 @@ the old ticket cannot approve a bid. The next sweep checks the auction again.
 A card ceiling can lower that limit further. Set it to zero to rule out bids for that card.
 Sleeper subtracts delivery and leaves about 3% room to raise the suggested bid when
 the auction minimum allows. On the web, tap **−1%** or **+1%** to adjust the bid before
-delivery. Each tap skips common endings and stops at the allowed range. Reverse a tap
-to restore the previous amount. You can also type an exact **Gixen max bid (USD)**. Sleeper
-shows the total with delivery and reserves it on approval. The amount you enter goes to
-Gixen to the cent, including round amounts. It must meet the next minimum bid and fit
-the market limit and any lower card ceiling, including delivery. Each approval stands
-on its own. Reservations for other cards do not reduce the amount you can bid.
+delivery. Each tap skips common endings, so type the auction's exact minimum if you want it.
+Taps up do not stop at the market limit, and the page says when a bid is above it. Reverse a
+tap to restore the previous amount. You can also type an exact **Gixen max bid (USD)**, up to
+$9,999,999.99. Sleeper shows the total with delivery and reserves it on approval. The amount
+you enter goes to Gixen to the cent, including round amounts. It must meet the next minimum bid. The market
+limit and any lower card ceiling decide which auctions are proposed and what is suggested,
+not how much you can bid on one. A proposal expires at the first sweep that finds the
+auction's next minimum above that limit. A bid approved before then still goes to Gixen if it
+meets the live minimum. Each approval stands on its own.
+Reservations for other cards do not reduce the amount you can bid.
 
 Imported sales count towards the median. Restrict access to `/api/sold` and `/api/import`
 to trusted sources. Check the comparable sales and the exact delivered total before
@@ -379,13 +383,14 @@ The `/api/v1` routes give a phone app the same figures the pages show. Prices ar
 For a bid review, `GET /api/v1/snipes/{item}` includes a nullable `market` with the window,
 median, sale count, recent sales, fixed-price listings and the suggestion explanation.
 The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision
-is pending, the current ticket. For an eligible auction, `minimum_bid` and `maximum_bid`
-are inclusive USD bounds before delivery. The top-level `common_endings` array lists
+is pending, the current ticket. For an eligible auction, `minimum_bid`
+is the least that can be approved and `maximum_bid` is the market limit, both in USD before
+delivery. An approval may go above `maximum_bid`. The top-level `common_endings` array lists
 cent endings (integers from 0 to 99) to skip when stepping. These are still allowed
 in a manually entered bid. Send the ticket and `decision` as JSON in a
 same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as a USD decimal
 string to approve an exact amount. Omitting `bid` approves the original suggestion if it
-still fits the limits. Older clients can still send a key, which Sleeper ignores. Read
+still meets the minimum. Older clients can still send a key, which Sleeper ignores. Read
 the same path for the result. Never retry the POST after a lost response.
 
 Sleeper relies on the gateway for sign-in. Use an authenticated internal route.

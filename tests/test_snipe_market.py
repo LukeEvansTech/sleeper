@@ -92,7 +92,6 @@ def test_buy_now_compares_delivered_totals_and_rotates_ticket(env):
     assert "Current comparison" not in html
     assert "Last sold" in html and "$52.00" in html and "Delivery unknown" in html
     assert "https://www.ebay.com/itm/400000000002" in html
-    assert env.post(bid="21.01").status_code == 409
     approved = snipes.decide(env.db, env.s, ITEM, q["ticket"], "approve", "21.00")
     offer(env, "400000000005", 48, 0)
     snipes.submit(env.db, env.s, approved)
@@ -189,14 +188,12 @@ def test_market_pricing_and_exact_approval_above_both_former_limits(env, monkeyp
     assert not q["reason"] and q["market"]["cheapest"] == 260
     assert "85% of the lowest Buy It Now" in q["market"]["explanation"]
     assert (q["bid"], q["maximum_bid"], q["delivered"]) == (209.69, 216, 214.69)
-    assert "Enter $12.50 to $216.00" in env.client.get(PATH).text
+    assert "market limit is $216.00" in env.client.get(PATH).text
     headers = {"Origin": test_snipes.URL}
     body = {"decision": "approve", "ticket": q["ticket"], "bid": "216.01"}
-    assert env.client.post(API, headers=headers, json=body).status_code == 409 and not env.calls
-    body["bid"] = "215.47"
     assert env.client.post(API, headers=headers, json=body).status_code == 200
-    assert env.calls == [(ITEM, 21547)]
-    assert env.client.get(API).json()["reserved"] == 220.47
+    assert env.calls == [(ITEM, 21601)]
+    assert env.client.get(API).json()["reserved"] == 221.01
 
 
 @pytest.mark.parametrize("approved", [False, True])

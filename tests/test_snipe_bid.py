@@ -35,6 +35,8 @@ def test_snipe_navigation(env):
         ("30.01", 3001),
         ("34.99", 3499),
         ("35.00", 3500),
+        ("35.01", 3501),
+        ("250", 25000),
     ],
 )
 def test_exact_custom_bid(env, amount, cents):
@@ -54,7 +56,6 @@ def test_custom_bid_refusals_leave_the_suggestion_and_ticket_alone(env):
         "0",
         "-2",
         "12.49",
-        "35.01",
         "20.001",
         "25.",
         ".5",
@@ -65,8 +66,8 @@ def test_custom_bid_refusals_leave_the_suggestion_and_ticket_alone(env):
         "1" * 200,
     ):
         assert env.post(bid=amount).status_code == 409
-    wrong = env.post(bid="35.50")
-    assert wrong.status_code == 409 and re.search(r'name="bid"\s+value="35.50"', wrong.text)
+    wrong = env.post(bid="12.40")
+    assert wrong.status_code == 409 and re.search(r'name="bid"\s+value="12.40"', wrong.text)
     assert env.q() == q and not env.calls
     assert env.post("skip", bid="").status_code == 303 and not env.calls
 
@@ -83,12 +84,15 @@ def test_other_reservations_do_not_reduce_the_bid_range(env):
     reserve_other(env)
     env.db.run("UPDATE snipes SET bid=12000 WHERE ticket='other'")
     detail = env.client.get(PATH).text
-    assert "Enter $12.50 to $35.00" in detail and "$125.00</dd>" in detail
+    assert (
+        "Enter $12.50 or more" in detail
+        and "market limit is $35.00" in detail
+        and "$125.00</dd>" in detail
+    )
     assert "$125.00</strong> reserved including delivery" in env.client.get("/snipes").text
     terms = env.client.get("/api/v1" + PATH).json()
     assert not terms["reason"] and terms["minimum_bid"] == 12.50 and terms["maximum_bid"] == 35
     assert terms["budget"] is None and terms["reserved"] == 125
-    assert env.post(bid="35.01").status_code == 409 and not env.calls
     body = {"decision": "approve", "ticket": terms["ticket"], "bid": "35.00"}
     assert env.client.post("/api/v1" + PATH, headers={"Origin": URL}, json=body).status_code == 200
     assert env.calls == [(ITEM, 3500)]
@@ -159,11 +163,11 @@ def test_suggestion_stays_stable_when_auction_minimum_leaves_little_room(env):
     assert env.calls == [(ITEM, 3480)]
 
 
-def test_custom_bid_obeys_card_ceiling_including_delivery(env):
+def test_card_ceiling_sets_the_suggestion_not_the_most_that_can_be_bid(env):
     env.db.save_want(env.w | {"max": {"any": 25}}, 1)
     env.run()
-    assert env.post(bid="20.01").status_code == 409 and not env.calls
-    assert env.post(bid="20").status_code == 303 and env.calls == [(ITEM, 2000)]
+    assert env.q()["bid"] <= 2000
+    assert env.post(bid="20.01").status_code == 303 and env.calls == [(ITEM, 2001)]
 
 
 def test_live_price_must_still_allow_the_custom_bid(env):
@@ -202,7 +206,16 @@ def test_edit_bid_in_chromium(env):
         assert amount.input_value() == "30.00"
         amount.fill("34.87")
         up.click()
-        assert amount.input_value() == "34.98" and up.is_disabled()
+        assert amount.input_value() == "35.22"
+        assert page.locator("#total").inner_text() == "$40.22 with delivery, above the market limit"
+        for _ in range(100):
+            up.click()
+        assert float(amount.input_value()) > 90 and up.is_enabled()
+        for _ in range(101):
+            down.click()
+        assert amount.input_value() == "34.87"
+        amount.fill("9999999.99")
+        assert up.is_disabled() and down.is_enabled()
         amount.fill("12.52")
         down.click()
         assert amount.input_value() == "12.51" and down.is_disabled()
@@ -228,7 +241,7 @@ def test_edit_bid_in_chromium(env):
         assert page.locator("#total").inner_text() == "$25.00 with delivery"
         up.click()
         assert amount.input_value() == "20.21"
-        for invalid in ("", "0", "1e1", "30.123", "35.01"):
+        for invalid in ("", "0", "1e1", "30.123", "12.49"):
             amount.fill(invalid)
             assert up.is_disabled() and down.is_disabled()
         assert not page.locator("body").get_attribute("data-submitted")

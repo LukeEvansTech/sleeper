@@ -5,6 +5,9 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     set       short tag for the game or set: FMA, EVA, CSM, AOT (Union Arena), DBS, FIN, TLA, ...
     who       display name; for Union Arena wants also the words a title must contain
     match     words that must all appear in the title, overriding who
+    magic_names  printed and underlying names of a Magic card; either can appear in a title
+    magic_finish  finish of this catalogue printing, to reject conflicting titles
+    magic_set  full set name, since a title may omit the set code
     q / rawq  free-form eBay query for the PSA search / the raw search (anything not Union Arena)
     id        regex the title must match (card number or name)
     need      another regex the title must match
@@ -28,7 +31,9 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 import urllib.parse
+from collections.abc import Iterable
 
 FOREIGN = re.compile(
     r"japan|\bjp\b|\bjpn\b|japanese|chinese|\bcn\b|\bcsv ?\d|korean|\bfrench\b|german|italian|"
@@ -267,9 +272,71 @@ def search_url(q: str, sold: bool = False, newest: bool = False, under: float = 
     return "https://www.ebay.com/sch/i.html?" + urllib.parse.urlencode(p)
 
 
+def shop_query(w: dict, psa_q: str) -> str:
+    """Keep the printed name when stripping eBay's OR group for other shops."""
+    plain = re.sub(r"\(.*?\)|-\S+|\bpsa 10\b", " ", psa_q)
+    if w.get("magic_names") and psa_q.startswith("("):
+        plain = w["magic_names"][0] + " " + plain
+    return " ".join(plain.split()) or w["who"]
+
+
+MAGIC_SET_CODES = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC", "SPM", "SLD"}
+NONFOIL = re.compile(r"\b(?:non|not|no)\W*foil", re.I)
+
+
 def says_foil(title: str) -> bool:
     """Does a title name a foil finish? "Non-foil", "nonfoil", "not foil" and "no foil" do not."""
-    return "foil" in re.sub(r"\b(non|not|no)\W*foil", " ", title.lower())
+    return "foil" in NONFOIL.sub(" ", title.lower())
+
+
+def unaccent(name: str) -> str:
+    """Sellers often leave accents out of a name."""
+    if name.isascii():
+        return name
+    return "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+
+
+def magic_short(name: str) -> str:
+    """Sellers often stop at the first comma or give just the front face."""
+    front = name.split(" // ")[0]
+    short = front.split(",")[0]
+    return short if len(short) >= 4 else front
+
+
+def other_magic_set(w: dict, title: str, alternatives: Iterable[str]) -> str:
+    """A known conflicting set, unless the seller also names the wanted set."""
+    parts = w.get("catalogue", "").split("|")
+    if not w.get("magic_names") or len(parts) != 4:
+        return ""
+    code = parts[2]
+    if re.search(rf"\b{re.escape(code)}(?:\b|(?=\d))", title, re.I):
+        return ""
+    # Prefer the more specific set name when one contains another (Modern Horizons 2).
+    ours = w.get("magic_set", "")
+    named = ours and _magic_words(ours) in _magic_words(title)
+    for other in alternatives:
+        if other.casefold() == code:
+            continue
+        if named and _magic_words(ours) not in _magic_words(other):
+            continue
+        # Short reprint codes can be ordinary words, e.g. ONE. Require the seller's capitals.
+        flags = 0 if len(other) <= 4 and other not in MAGIC_SET_CODES else re.I
+        if re.search(rf"\b{re.escape(other)}\b", title, flags):
+            return other
+    return ""
+
+
+def _magic_name(name: str, title_words: str) -> bool:
+    short = magic_short(name)
+    return _magic_words(short) in title_words or (
+        "-" in short and _magic_words(short.replace("-", "")) in title_words
+    )
+
+
+def _magic_words(name: str) -> str:
+    """Allow seller punctuation and missing apostrophes, keeping word boundaries."""
+    plain = unaccent(name.casefold()).replace("&", " and ").replace("'", "").replace("’", "")
+    return " " + " ".join(re.findall(r"\w+", plain)) + " "
 
 
 def keep(w: dict, kind: str, title: str, text: str) -> bool:
@@ -296,6 +363,8 @@ REASONS = {
     "grade": "not a PSA 10",
     "graded": "a graded card on the raw search",
     "foil": "a raw copy that does not say foil",
+    "finish": "the title names a different finish",
+    "printing": "the collector number names another set",
     "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
@@ -309,8 +378,26 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     words = (w.get("match") or ("" if "q" in w else w["who"])).lower().split()
     if any(x not in t for x in words):
         return "words"
-    for key in ("id", "need"):
-        if w.get(key) and not re.search(w[key], t, re.I):
+    numbered = t
+    if w.get("magic_names"):
+        title_words = _magic_words(t)
+        if not any(_magic_name(name, title_words) for name in w["magic_names"]):
+            return "words"
+        if w.get("magic_finish") == "Nonfoil":
+            if says_foil(t):
+                return "finish"
+        elif w.get("magic_finish") and NONFOIL.search(t):
+            return "finish"
+        # Neither a slab's grade nor its population identifies a collector number.
+        numbered = re.sub(
+            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
+            " ",
+            PSA_GRADE.sub(" ", t),
+        )
+        if other_magic_set(w, numbered, MAGIC_SET_CODES):
+            return "printing"
+    for key, subject in (("id", numbered), ("need", t)):
+        if w.get(key) and not re.search(w[key], subject, re.I):
             return key
     if w.get("set") in SET_HINT and not SET_HINT[w["set"]].search(t):
         if not (w.get("lang") == "japanese" and JP_UA_HINT.search(t)):

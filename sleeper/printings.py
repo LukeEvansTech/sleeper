@@ -19,7 +19,7 @@ import time
 import urllib.error
 from pathlib import Path
 
-from . import photos
+from . import match, photos
 from .config import Settings
 from .db import DB
 
@@ -77,7 +77,8 @@ def _ask(url: str) -> dict:
 
 
 def fetch(code: str, number: str) -> dict:
-    """{"names": the card's, "numbers": its other numbers in the set, "art": [[file name,
+    """{"names": the card's, "numbers": its other numbers in the set,
+    "same_number": other sets with that number, "art": [[file name,
     address, every printing with that drawing]], one for each drawing this printing lacks}; all empty when Scryfall has no such card.
     """
     try:
@@ -90,9 +91,15 @@ def fetch(code: str, number: str) -> dict:
     mine = _drawing(card)[0]
     numbers: set[str] = set()
     art: dict[str, list] = {}
+    same_number: set[str] = set()
     for c in sorted(every, key=lambda c: c["set"] != code):  # the wanted set's own first
         if c["set"] == code and c["collector_number"].lower() != number:
             numbers.add(c["collector_number"].lower())
+        # A reprint in another set can have the same name, number and drawing.
+        if c["set"] != code and c["collector_number"].lower().lstrip("0") == number.lstrip("0"):
+            same_number.add(c["set"].upper())
+            if c.get("set_name") and c["set_name"] != card.get("set_name"):
+                same_number.add(c["set_name"])
         drawing, url = _drawing(c)
         if mine and drawing not in ("", mine) and url.startswith("https://"):
             name = photos.printing_file(c["set"], re.sub(r"\W", "_", c["collector_number"]))
@@ -104,6 +111,7 @@ def fetch(code: str, number: str) -> dict:
     return {
         "names": sorted(names - {""}),
         "numbers": sorted(numbers),
+        "same_number": sorted(same_number),
         "art": list(art.values())[:MOST_ART],
     }
 
@@ -231,6 +239,8 @@ def check(db: DB, s: Settings, deals: bool) -> int:
         w, look = wants[wid], time.monotonic() < until
         about = others(db, w, ask=look)
         other: str | None = named(w, r["title"], about["numbers"])
+        if not other and about.get("same_number"):
+            other = match.other_magic_set(w, r["title"], about["same_number"])
         if not other:
             if not look or seen.get((r["item_id"], wid)) == (basis[wid], r["img"]):
                 continue

@@ -86,6 +86,28 @@ def test_scryfall_names_the_numbers_and_only_the_other_drawings(env):
     assert len(asked) == 2  # kept
 
 
+def test_an_alias_reprinted_with_the_same_number_and_drawing(env, monkeypatch):
+    db, s, asked = env
+    reprint = card("0212", "border", code="mh2") | {"set_name": "Modern Horizons 2"}
+    ambiguous = card("212", "border", code="one")
+    monkeypatch.setattr("test_printings.EVERY", [*EVERY, reprint, ambiguous])
+    db.save_want(
+        TERRA
+        | {
+            "who": "Other name (Terra, Herald of Hope) FIC #212 Surge Foil",
+            "magic_names": ["Other name", "Terra, Herald of Hope"],
+            "magic_set": "Final Fantasy Commander",
+            "catalogue": "mtg|en|fic|212",
+        },
+        1,
+    )
+    listing(db, "1", "Terra #212 MH2", deal=1)
+    listing(db, "2", "Modern Horizons 2 Terra #212", deal=1)
+    listing(db, "3", "Terra #212 one of a kind", deal=1)
+    assert printings.check(db, s, deals=True) == 2
+    assert live(db) == ["3"] and len(asked) == 2
+
+
 def test_a_number_that_is_another_card_tells_nothing(env):
     db, _, _ = env
     assert printings.others(db, TERRA | {"who": "Cloud FIC #212"}) == printings.NONE

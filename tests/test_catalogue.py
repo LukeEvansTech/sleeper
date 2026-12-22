@@ -9,9 +9,19 @@ import pytest
 from fastapi.testclient import TestClient
 from fieldkit import images, net
 from PIL import Image
-from sleeper import catalogue, catalogue_quota, collectr, config, match, slab
+from sleeper import (
+    catalogue,
+    catalogue_quota,
+    collectr,
+    config,
+    ebay_api,
+    fresh,
+    match,
+    slab,
+    wantform,
+)
 from sleeper.db import DB
-from sleeper.web import create_app
+from sleeper.web import buy_links, create_app
 
 
 @pytest.fixture(name="env")
@@ -124,6 +134,176 @@ def test_magic_add_and_existing_print(env):
     assert match.keep(w, "psa", "Example 567 PSA 10", "")
     assert not match.keep(w, "psa", "Example 1567 PSA 10", "")
     assert "Already in Sleeper" in choose(client, "game=mtg&name=Example").text
+
+
+def magic_print(**changes):
+    return {
+        "name": "Cabal Coffers",
+        "flavor_name": "Minas Morgul",
+        "set": "ltc",
+        "set_name": "Tales of Middle-earth Commander",
+        "collector_number": "390",
+        "promo_types": ["surgefoil"],
+        "finishes": ["foil"],
+    } | changes
+
+
+def test_magic_same_name_keeps_the_single_name_search(env, monkeypatch):
+    db, _, _ = env
+    card = magic_print(flavor_name="CABAL COFFERS")
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [card]})
+    w = catalogue.spec(catalogue.magic(db, "", "LTC", "390")[0])
+    assert w["who"] == "Cabal Coffers LTC #390 Surge foil"
+    assert w["q"] == "Cabal Coffers 390 psa 10" and "magic_names" not in w
+
+
+def test_magic_alias_on_search_detail_and_want(env, monkeypatch):
+    db, client, _ = env
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [magic_print()]})
+    query = "game=mtg&code=LTC&no=390"
+    label = "Minas Morgul (Cabal Coffers)"
+    assert label in client.get("/catalogue?" + query).text
+    page = choose(client, query)
+    assert label in page.text
+    response = client.post("/catalogue/add", data={"token": token(page), "action": "want"})
+    assert response.status_code == 200
+    w = db.want(1)
+    assert w["who"] == label + " LTC #390 Surge foil"
+    assert w["catalogue"] == "mtg|en|ltc|390"
+    assert "Already in Sleeper" in choose(client, query).text
+    assert match.searches(w) == [("psa", '("Minas Morgul","Cabal Coffers") 390 psa 10')]
+    assert "Minas+Morgul+390" in buy_links(w)[2][1]
+    assert wantform.set_raw(db, 1, True) == "saved"
+    w = db.want(1)
+    searches = dict(match.searches(w))
+    assert ebay_api.split_query(searches["raw"]) == (
+        '("Minas Morgul","Cabal Coffers") 390',
+        ["psa", "bgs", "cgc", "tag", "graded"],
+    )
+    for kind, query in searches.items():
+        grade = " PSA 10" if kind == "psa" else ""
+        for name in ["Minas Morgul", "Cabal Coffers", label]:
+            title = f"{name} #0390 Surge Foil{grade}"
+            assert fresh.names(query, title) and match.keep(w, kind, title, "")
+        assert match.keep(w, kind, "Minas Morgul LTC0390" + grade, "")
+        assert match.keep(w, kind, "Cabal Coffers LTC #390" + grade, "")
+        assert match.keep(w, kind, "Cabal Coffers LTR LTC #390" + grade, "")
+        assert match.keep(
+            w, kind, "Cabal Coffers #390 Tales of Middle-earth Commander LTR" + grade, ""
+        )
+        for wrong in [
+            "Minas Morgul, Dark Fortress #558",
+            "Cabal Coffers LTR390",
+            "Cabal Coffers LTR #390",
+            "Cabal Coffers LTR 0390",
+            "Cabal Coffers #390 LTR",
+            "Cabal Coffers LTR Surge Foil (390)",
+            "Cabal Coffers LTR No. 390",
+            "Minas Morgul #390 no foil",
+            "Cabal Coffers #390 not foil",
+            "Minas Morgul #390z",
+            "Cabal Coffers #1390",
+            "Cabal Coffers 123/390",
+            "Cabal Coffers #390 Non-Foil",
+            "Cabal Ritual #390",
+            "Minas Morgulshire #390",
+        ]:
+            assert not match.keep(w, kind, wrong + grade, "")
+
+
+def test_magic_face_alias_quotes_and_foil(env, monkeypatch):
+    db, _, _ = env
+    card = magic_print(
+        name="Lightning Bolt",
+        flavor_name=None,
+        card_faces=[{"flavor_name": "Vivi's Thunder Magic"}],
+        set="sld",
+        collector_number="1871",
+        promo_types=[],
+        finishes=["foil", "nonfoil"],
+    )
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [card]})
+    w = catalogue.spec(catalogue.magic(db, "", "SLD", "1871")[0])
+    assert w["who"] == "Vivi's Thunder Magic (Lightning Bolt) SLD #1871 Foil"
+    assert w["foil"]
+    for name in ("Vivi’s Thunder Magic", "Vivis Thunder Magic", "Lightning Bolt"):
+        t = name + " 1871"
+        assert fresh.names(w["q"], t + " PSA 10")
+        assert match.keep(w, "psa", t + " PSA 10", "")
+        assert not match.keep(w, "psa", t + " regular PSA 10", "")
+        assert match.keep(w, "raw", t + " Foil", "")
+        assert not match.keep(w, "raw", t, "")
+
+
+def test_magic_grade_is_not_a_number_and_nonfoil_stays_separate(env, monkeypatch):
+    db, _, _ = env
+    card = magic_print(collector_number="10", finishes=["nonfoil"], promo_types=[])
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [card]})
+    w = catalogue.spec(catalogue.magic(db, "", "LTC", "10")[0])
+    assert not match.keep(w, "psa", "Minas Morgul PSA GEM MT 10", "")
+    for suffix in ["GEM MINT 10", "Pop 10", "GEM 10", "Population: 10"]:
+        assert not match.keep(w, "psa", "Minas Morgul PSA 10 " + suffix, "")
+        assert match.keep(w, "psa", "Minas Morgul #10 PSA 10 " + suffix, "")
+    for label in ["Non-Foil", "Not Foil", "No foil"]:
+        assert match.keep(w, "psa", f"Cabal Coffers #0010 {label} PSA 10", "")
+    assert not match.keep(w, "psa", "Minas Morgul #10 Foil PSA 10", "")
+
+
+def test_magic_alias_spelling_and_front_face(env, monkeypatch):
+    db, _, _ = env
+    card = magic_print(
+        name="Fire and Ice // Water",
+        flavor_name="Éowyn, Shieldmaiden",
+        finishes=["etched"],
+        promo_types=[],
+    )
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [card]})
+    w = catalogue.spec(catalogue.magic(db, "", "LTC", "390")[0])
+    assert w["who"] == "Éowyn, Shieldmaiden (Fire and Ice // Water) LTC #390 Etched"
+    for name in ["Éowyn, Shieldmaiden", "Eowyn", "Fire & Ice", "Fire and Ice"]:
+        title = name + " 390 PSA 10"
+        assert fresh.names(w["q"], title) and match.keep(w, "psa", title, "")
+    assert not match.keep(w, "psa", "Water #390 PSA 10", "")
+    assert not match.keep(w, "psa", "Eowyn #390 Nonfoil PSA 10", "")
+    for name in ["Fire and Ice", "Fire and Ice // Water"]:
+        assert collectr.candidates(
+            {"game": "mtg", "name": name, "code": "LTC", "no": "390"}, [w]
+        ) == [w]
+
+
+def test_magic_conflicting_sets_prefer_the_more_specific_name():
+    w = {"catalogue": "mtg|en|mh2|42", "magic_set": "Modern Horizons 2", "magic_names": ["A", "B"]}
+    title = "Modern Horizons 2 #42"
+    assert not match.other_magic_set(w, title, ["Modern Horizons"])
+    older = w | {"catalogue": "mtg|en|mh1|42", "magic_set": "Modern Horizons"}
+    assert match.other_magic_set(older, title, ["Modern Horizons 2"])
+
+
+def test_magic_internal_apostrophe():
+    w = catalogue.magic_search(["Y'shtola, Night's Blessed", "Lightning Bolt"], "42", "FCA")
+    assert w["q"] == """("Y'shtola","Yshtola","Lightning Bolt") 42 psa 10"""
+    for name in ["Y'shtola", "Y’shtola", "Yshtola", "Lightning Bolt"]:
+        title = name + " #42 PSA 10"
+        assert fresh.names(w["q"], title) and match.keep(w, "psa", title, "")
+
+
+def test_magic_long_search_keeps_apostrophes_and_hyphens():
+    names = ["Y'shtola " + "very long " * 5 + "name", "Spider-Man"]
+    w = catalogue.magic_search(names, "42", "SLD")
+    assert len(w["q"]) <= ebay_api.Q_MAX
+    for name in [names[0], names[0].replace("'", ""), "Spider-Man", "Spider Man", "Spiderman"]:
+        title = name + " 42 PSA 10"
+        assert fresh.names(w["q"], title) and match.keep(w, "psa", title, "")
+
+
+def test_magic_search_keeps_both_names_within_browse_limit():
+    names = ["First " + "very long " * 6 + "legend", "Second " + "other " * 9 + "hero"]
+    w = catalogue.magic_search(names, "42", "LTC")
+    assert len(w["q"]) <= ebay_api.Q_MAX
+    for name in names:
+        title = f"{name} #0042 PSA 10"
+        assert fresh.names(w["q"], title) and match.keep(w, "psa", title, "")
+    assert not match.keep(w, "psa", "Other legend #42 PSA 10", "")
 
 
 def test_source_failure_no_bad_reference(env, monkeypatch):
@@ -264,6 +444,29 @@ def test_magic_import_checks_finish_number_and_name(env, monkeypatch):
         sample(**{"Product Name": "Fish (JP)"}),
     ]:
         assert "1 to review" in preview(client, row).text
+    assert len(db.owned()) == 1
+
+
+@pytest.mark.parametrize("name", ["Minas Morgul", "Cabal Coffers"])
+def test_magic_import_either_name_then_replay(env, monkeypatch, name):
+    db, client, _ = env
+    monkeypatch.setattr(catalogue, "fetch", lambda *_: {"data": [magic_print()]})
+
+    def csv_row(product):
+        return magic_row(
+            **{
+                "Set": "Commander: The Lord of the Rings: Tales of Middle-earth",
+                "Product Name": product + " (Surge Foil)",
+                "Card Number": "0390",
+            }
+        )
+
+    page = preview(client, csv_row(name))
+    assert confirm(client, token(page), 0).status_code == 200
+    assert db.want(1)["who"] == "Minas Morgul (Cabal Coffers) LTC #390 Surge foil"
+    for product in ("Minas Morgul", "Cabal Coffers"):
+        assert "1 current" in preview(client, csv_row(product)).text
+    assert "1 to review" in preview(client, csv_row("Minas Morgul, Dark Fortress")).text
     assert len(db.owned()) == 1
 
 

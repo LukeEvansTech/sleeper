@@ -35,6 +35,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   searches or to Owned or Grading with searches paused. An existing printing links to its record.
   Source replies are cached for a day. Selected art stays in the reference folder. No catalogue
   download or scheduled sync is needed.
+  - When Scryfall gives a Magic printing an alternate name, Sleeper shows both names, for
+    example Minas Morgul (Cabal Coffers). New wants search eBay for either name with the
+    collector number. Raw copies use the same names if you switch them on.
   - With `SLEEPER_POKEWALLET_API_KEY` set, Automatic tries PokeWallet after an empty or failed
     English or Japanese TCGdex search by name or number. You can also choose PokeWallet directly.
     Check the set language and artwork before adding a card. Only opening a printing or confirming

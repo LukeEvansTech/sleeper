@@ -87,8 +87,7 @@ def bid(v) -> str:
 def buy_links(w: dict) -> list[tuple[str, str]]:
     """Other places to look for this card. eBay first (US view), then the shops Luke uses."""
     psa_q = match.searches(w)[0][1] if match.searches(w) else w["who"]
-    plain = re.sub(r"\(.*?\)|-\S+|\bpsa 10\b", " ", psa_q)
-    plain = re.sub(r"\s+", " ", plain).strip() or w["who"]
+    plain = match.shop_query(w, psa_q)
     enc = urllib.parse.quote_plus
     return [
         ("eBay: live PSA 10s", match.search_url(psa_q)),

@@ -217,7 +217,11 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
         dropped = sum(reasons.values())
         if dropped and reasons["words"] * 2 >= dropped:
             w = wants[wid]
-            words = w.get("match") or ("" if "q" in w else w["who"])
+            words = w.get("match") or " or ".join(
+                match.magic_short(name) for name in w.get("magic_names", [])
+            )
+            if not words and "q" not in w:
+                words = w["who"]
             out.append(
                 {
                     "want_id": wid,

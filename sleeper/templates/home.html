@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% import "_find.html" as filter_box %}
 {% from "_deals.html" import table %}
 {% set cards = request.query_params.get("view") == "cards" %}
 {% set heading, noun = {'deals': ('Deals', 'deal'), 'new': ('New deals', 'new deal')}.get(show, ('Live listings', 'live listing')) %}
 {% block title %}{{ cur_want.who if cur_want else heading }}{% endblock %}
 {% block main %}
+<div class="stack" id="head">
 {% if cur_want %}
 {#- back to this card's row or tile, in the view it was opened from: Wanted opens in cards -#}
 {% set view = "table" if request.query_params.get("from") == "table" else none %}
@@ -40,24 +40,27 @@
 {% else %}
 {{ fkp.page_head(heading, total, noun, level=1) }}
 {% endif %}
+</div>
 {{ fkp.run_status(last, running, extra=[("", cut_note or fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
-<form class="panel filters" method="get" action="/" aria-label="Filter listings">
+<form class="panel filters" method="get" action="/" aria-label="Filter listings" data-live="head kind-field buy-field results">
+    {#- its options carry counts; swapped in a wrapper, as options moved one by one leave the last one selected -#}
     {{ fkp.select("show", "Show", [("deals", "Deals"), ("new", "New"), ("all", "All live")], show) }}
     {{ fkp.select("want", "Card", [(0, "Every card")], cur_want._id if cur_want else 0, groups=picker) }}
     {% if not cur_want %}{{ fkp.select("set", "Set", sets, cur_set, "All sets") }}{% endif %}
     {% if not cur_want or request.query_params.get("held") %}
     {{ fkp.select("held", "My copies", held_choices, request.query_params.get("held", ""), "All") }}
     {% endif %}
-    {{ fkp.select("kind", "Kind", kind_choices, kind) }}
-    {{ fkp.select("buy", "Format", buy_choices, buy) }}
+    <div id="kind-field">{{ fkp.select("kind", "Kind", kind_choices, kind) }}</div>
+    <div id="buy-field">{{ fkp.select("buy", "Format", buy_choices, buy) }}</div>
     {{ fkp.select("max", "Up to", price_choices, price_max or "", "Any price") }}
     {{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}
     {{ fkp.select("group", "Group by", group_options, group) }}
     {% if cards %}<input type="hidden" name="view" value="cards">{% endif %}
     {% if cur_want and view %}<input type="hidden" name="from" value="{{ view }}">{% endif %}
-    {{ filter_box.box(request.query_params.get("q", "")) }}
+    {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, set, number, title or grade", autocomplete="off", spellcheck=false) }}
   {{ fkp.buttons("/") }}
 </form>
+<div class="stack" id="results">
 {% for t in trends %}
 <section class="panel pad" aria-labelledby="trend-{{ loop.index }}">
   {{ fkp.panel_head(t.heading, id="trend-" ~ loop.index, lead=t.text) }}
@@ -72,12 +75,13 @@
 {% else %}
 <div class="panel">
   {% set q = request.query_params %}
-  {% if kind or buy or q.q or q.held %}{{ fkp.empty("Nothing matches these filters", "", "Clear listing filters", fk.href("/", q, kind=none, buy=none, q=none, held=none)) }}
+  {% if q.q and show != "all" %}{{ fkp.empty("Nothing matches “" ~ q.q ~ "”", "Only " ~ ("new deals" if show == "new" else "deals") ~ (" that fit the filters" if kind or buy or q.held) ~ " are searched here.", "Search every live listing", fk.href("/", q, show="all", kind=none, buy=none, held=none)) }}
+  {% elif kind or buy or q.q or q.held %}{{ fkp.empty("Nothing matches " ~ ("“" ~ q.q ~ "”" if q.q else "these filters"), "", "Clear listing filters", fk.href("/", q, kind=none, buy=none, q=none, held=none)) }}
   {% elif show == 'new' %}{{ fkp.empty("No new deals in the last %d hours" % new_hours, "", "See every deal", fk.href("/", q, show="deals", sort=none)) }}
   {% elif show == 'deals' %}{{ fkp.empty("No deals right now", "Or raise a ceiling on the Wanted page.", "See every live listing", fk.href("/", q, show="all")) }}
   {% else %}{{ fkp.empty("No live listings yet", "The next sweep will look again.") }}{% endif %}
 </div>
 {% endif %}
+</div>
 {% if ct and ct.checked %}{% include "_cardtrader.html" %}{% endif %}
-{{ filter_box.script(tiles) }}
 {% endblock %}

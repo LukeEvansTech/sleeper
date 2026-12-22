@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% import "_find.html" as filter_box %}
 {% set cards = request.query_params.get("view") != "table" %}
 {% block title %}Wanted{% endblock %}
 {% block main %}
 {% call fkp.page_head("Wanted", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {% set q = request.query_params %}
-<form class="panel filters" method="get" action="/wants" aria-label="Filter wants">
-  {{ fkp.text("q", "Filter", q.get("q", ""), type="search", grow=true, placeholder="Card, set or number", autocomplete="off", spellcheck=false) }}
+<form class="panel filters" method="get" action="/wants" aria-label="Filter wants" data-find="wants">
+  {{ fkp.text("q", "Search", q.get("q", ""), type="search", grow=true, placeholder="Card, set or number", autocomplete="off", spellcheck=false) }}
   {% if held %}<input type="hidden" name="held" value="{{ held }}">{% endif %}
   {% if not cards %}
     <input type="hidden" name="view" value="table">
@@ -28,6 +27,7 @@
   <div>{{ fkp.filter_links("/wants", q, "held", held_choices, held, label="My copies") }}</div>
   <div>{{ fkp.view_switch("/wants", q, [("table", view_labels.list)], view_labels.cards) }}</div>
 </div>
+<div class="stack" id="wants">
 {% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if held else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
@@ -41,7 +41,7 @@
     {{ fkp.page_head(name, items | length, "card", level=3) }}
     <ul class="grid">
     {% for t in items %}
-      <li class="cell{{ ' is-closed' if t.closed }}" id="{{ t.id }}">
+      <li class="cell{{ ' is-closed' if t.closed }}" data-q="{{ t.q }}" id="{{ t.id }}">
         {% call fkp.picture_tile(t.pic, t.name, t.href, prefix ~ loop.index) %}
           <span class="t">{{ t.name }}</span>
           {% if t.caption %}<span>{{ t.caption }}</span>{% endif %}
@@ -93,7 +93,13 @@
 </section>
 {% endfor %}
 {% endif %}
-{{ filter_box.script(tiles | map(attribute=1) | sum(start=[]) if cards else []) }}
+</div>
+<script>
+  // moving a set, or saving the defaults, comes back to the search in the address, which changes as you type
+  document.addEventListener("submit", (event) => {
+    if (event.target.method === "post") event.target.action = event.target.action.split("?")[0] + location.search;
+  });
+</script>
 {% if sets | length > 1 %}
 <section class="panel">
   {{ fkp.panel_head("Set order", lead="Orders the franchises here, and the sets on Deals and in the Set menu.") }}

@@ -8,29 +8,32 @@
 {% if not total %}
 <div class="panel">{{ fkp.empty("No wants are switched on", "So there is nothing to export.", "Open wants", "/wants") }}</div>
 {% else %}
-<form class="panel" method="get" action="/export/download">
+{{ fkp.finder("picks", placeholder="Set, code or rarity") }}
+<form class="panel" id="picks" method="get" action="/export/download">
   {{ fkp.panel_head("Print sets") }}
     <div class="pad">
     {% for series, codes in series %}
-    <div>
+    <div data-find-group>
       <b>{{ series or 'No set' }}</b>
       <div class="row">
       {% for pick, n in codes %}
       {% set code = pick.split(':', 1)[1] %}
       {% set label %}{{ code or 'No code' }} <span class="num muted">{{ n }}</span>{% if set_name(code) %}<span class="muted"> {{ set_name(code) }}</span>{% endif %}{% endset %}
-      {{ fkp.check("code", label, not codes_on or pick in codes_on, value=pick) }}
+      <div class="item" data-q="{{ series or "No set" }} {{ code or "No code" }} {{ set_name(code) }}">{{ fkp.check("code", label, not codes_on or pick in codes_on, value=pick) }}</div>
       {% endfor %}
       </div>
     </div>
     {% endfor %}
     </div>
+  <div data-find-group>
   {{ fkp.panel_head("Treatments and rarities") }}
     <div class="pad"><div class="row">
       {% for kind, n in kinds %}
       {% set label %}{{ kind }} <span class="num muted">{{ n }}</span>{% endset %}
-      {{ fkp.check("kind", label, not kinds_on or kind in kinds_on, value=kind) }}
+      <div class="item" data-q="{{ kind }}">{{ fkp.check("kind", label, not kinds_on or kind in kinds_on, value=kind) }}</div>
       {% endfor %}
     </div></div>
+  </div>
     <div class="pad">{{ fkp.radios("format", "Format", [("pdf", "PDF"), ("html", "Web page (opens offline)")], "pdf" if fmt == "pdf" else "html") }}</div>
   <div class="pad"><div class="row">{{ fkp.buttons(label="Download checklist") }} <span class="muted">{{ fkp.count(total, "card") }} {{ 'is' if total == 1 else 'are' }} on in all.</span></div></div>
 </form>

@@ -172,15 +172,22 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         return [("ok", DONE[q["done"]])] if q.get("done") in DONE else []
 
     @app.get("/grading", response_class=HTMLResponse)
-    def grading_page(request: Request, owner: str = "", state: str = "", sort: str = ""):
+    def grading_page(
+        request: Request, owner: str = "", state: str = "", sort: str = "", q: str = ""
+    ):
         groups = grouped(db, refs_dir, owner, state)
         subs = [s for s, _ in groups[1:]]
-        rows = sorted(((r, s) for s, items in groups for r in items), key=lambda x: x[0]["id"])
+        rows = sorted(
+            ((r, s) for s, items in groups for r in items if find.matches(q, find.grading(r, s))),
+            key=lambda x: x[0]["id"],
+        )
         if sort in SORTS:
             rows.sort(key=lambda x: SORTS[sort](x[0]))
-        # one table a state, in the order a card moves through them; a table with no card is left out
+        # one table a state, in the order a card moves through them; one with no card is not drawn.
+        # A search never drops a column, which would move the table's sorting to another.
+        sent = {r["state"] for s, items in groups if s for r in items}
         tables = [
-            (word, [x for x in rows if x[0]["state"] == st])
+            (word, [x for x in rows if x[0]["state"] == st], st in sent)
             for st, word in grading.STATE_WORDS.items()
         ]
         tiles = [
@@ -191,9 +198,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 "pic": f"/refs/{r['art']}" if r["art"] else "",
                 "closed": False,
                 "franchise": r["franchise"],
-                "q": find.grading(r, s),
             }
-            for r, s in rows
+            for r, _ in rows
         ]
         counts = {
             r["submission_id"]: r["n"]
@@ -203,7 +209,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
             request,
             "grading.html",
             rows=[r for r, _ in rows],
-            tables=[(word, got, any(s for _, s in got)) for word, got in tables if got],
+            tables=tables,
             tiles=cardview.grouped(tiles),
             subs=subs,
             counts=counts,

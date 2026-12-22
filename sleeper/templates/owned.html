@@ -1,33 +1,44 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
 {% import "_purchase.html" as purchase %}
-{% import "_find.html" as filter_box %}
 {% block title %}Owned{% endblock %}
+{% set buying = request.query_params.get("view") == "purchases" %}
+{% set grid = request.query_params.get("view") == "cards" %}
 {% block main %}
+<div class="stack" id="head">
 {% if conflict %}<p role="alert">This card is already owned. Its grade has not changed.</p>{% endif %}
 {% call fkp.page_head("Owned", cards | length, "card", level=1, wrap=true) %}<a class="btn" href="/reports">Reports</a><a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/collectr">Import CSV</a>{% endcall %}
-{% set buying = request.query_params.get("view") == "purchases" %}
 {% if buying %}
 <p class="muted">Dates start from when you marked each card Owned. Check the date, enter what you paid and save each row.</p>
 {% elif total %}<p class="muted">Worth about <span class="num">{{ total | money }}</span>: {{ worth_note }}</p>{% endif %}
-{% set grid = request.query_params.get("view") == "cards" %}
-<div class="panel filters" role="search">{{ filter_box.box(request.query_params.get("q", "")) }}
-{% if buying %}<div hidden id="missing-prices">
-  {{ fkp.check("missing", "Missing prices only", request.query_params.get("missing") == "1") }}
-</div>{% endif %}
 </div>
+{% if not buying %}
+<form class="panel filters" method="get" action="/owned" role="search" data-live="head results">
+  {% if grid %}<input type="hidden" name="view" value="cards">{% endif %}
+  {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, set, number or grade", autocomplete="off", spellcheck=false) }}
+  {{ fkp.buttons() }}
+</form>
+{% else %}
+<div class="panel filters" role="search" data-find="purchases" hidden>
+  {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, set, number or grade", autocomplete="off", spellcheck=false) }}
+  <div id="missing-prices">{{ fkp.check("missing", "Missing prices only", request.query_params.get("missing") == "1") }}</div>
+</div>
+{% endif %}
+<div class="stack" id="results">
 {{ fkp.view_switch("/owned", request.query_params, [("cards", view_labels.cards), ("purchases", "Purchases")], view_labels.list) }}
 {% if buying and cards %}<p id="purchase-progress" class="muted" role="status"></p>{% endif %}
-{% if not cards %}
+{% if not cards and not buying and request.query_params.get("q") %}
+<div class="panel">{{ fkp.empty("Nothing matches “" ~ request.query_params.q ~ "”", "", "Clear search", fk.href("/owned", request.query_params, q=none)) }}</div>
+{% elif not cards %}
 <div class="panel">{{ fkp.empty("No owned cards yet", "Use Owned on a want once the card is yours.", "Open wants", "/wants") }}</div>
 {% elif grid %}
 {{ fkp.picture_grid(tiles, "card", preview="owned") }}
 {% else %}
-<div class="panel"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="{{ 'form-table' if buying else 'wide-table' }}">
+<div class="panel" id="purchases"><div class="scroll" tabindex="0" role="region" aria-label="Owned cards"><table class="{{ 'form-table' if buying else 'wide-table' }}">
   <thead><tr><th>Card</th>{% if buying %}<th>Purchase</th>{% else %}<th>Grade</th><th>Since</th><th>Paid</th><th>Worth</th><th class="r">Actions</th>{% endif %}</tr></thead>
   <tbody>
   {% for c in cards %}
-  <tr id="own-{{ c.w._id }}" data-q="{{ find.want(c.w, c.grade) }}"{% if buying %} data-missing="{{ 1 if c.paid_minor is none else 0 }}"{% endif %}>
+  <tr id="own-{{ c.w._id }}"{% if buying %} data-q="{{ find.want(c.w, c.grade) }}" data-missing="{{ 1 if c.paid_minor is none else 0 }}"{% endif %}>
     <td><div class="item">
       {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small><a href="/wants/{{ c.w._id }}">{{ c.w.set }}{% if buying %} · {{ c.grade }}{% endif %}</a></small></div>
@@ -46,6 +57,6 @@
   </tbody>
 </table></div></div>
 {% endif %}
-{{ filter_box.script(tiles) }}
+</div>
 {% if buying and cards %}{% include "_save_purchase.html" %}{% endif %}
 {% endblock %}

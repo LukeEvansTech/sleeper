@@ -179,3 +179,33 @@ def test_queue_in_chromium(env, action, expected):
             assert not page.get_by_role("button", name="Dismiss").count()
         assert redirects == ["/snipes"]
         browser.close()
+
+
+def test_queue_search_reads_every_page_and_keeps_the_search(env, monkeypatch):
+    monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
+    env.db.run(
+        """INSERT INTO snipes SELECT '123456789013',2,'Pokémon Óld Pike',printing,bid,delivery,
+               median,sales,ends,revision,'other','closed',1,updated,0 FROM snipes"""
+    )
+    first = env.client.get("/snipes").text
+    assert PATH in first and "123456789013" not in first and 'data-live="reserved results"' in first
+    found = env.client.get("/snipes?q=POKEMON%20old%20released").text  # its state is a word too
+    assert "123456789013" in found and PATH not in found
+    assert "123456789013" not in env.client.get("/snipes?q=pokemon%20approval").text
+    none = env.client.get("/snipes?q=zzz").text
+    assert "Nothing matches “zzz”" in none and 'id="results"' in none
+    # an open bid editor keeps what is typed in it: no swap, and its links keep the search
+    editor = env.client.get(f"/snipes?q=approval&review={ITEM}").text
+    assert 'name="bid"' in editor and "data-live" not in editor
+    assert (
+        editor.count(f'action="{PATH}?p=1&amp;q=approval"') == 2
+    )  # Dismiss, and the bid's own form
+    data = {"decision": "skip", "ticket": env.q()["ticket"]}
+    result = env.client.post(PATH + "?p=1&q=approval", data=data, headers={"Origin": URL})
+    assert result.url.query == b"q=approval" and "Nothing matches" in result.text
+    # a page whose last row went is not left empty
+    assert env.client.get("/snipes?q=pike&p=3").url.query == b"q=pike"
+    # a bid still being placed is kept fresh even where the search leaves it out
+    assert "Refresh" not in env.client.get("/snipes?q=zzz").headers
+    env.db.run("UPDATE snipes SET state='sending', updated=unixepoch() WHERE item_id=?", ITEM)
+    assert env.client.get("/snipes?q=zzz").headers["Refresh"] == "5"

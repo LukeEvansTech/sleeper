@@ -782,7 +782,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 raise HTTPException(400, f"{key} must be a number of zero or more")
             cur[key] = val
         db.put("defaults", cur)
-        return RedirectResponse("/wants", status_code=303)
+        return RedirectResponse(pages.href("/wants", request.query_params), status_code=303)
 
     @app.get("/wants/new", response_class=HTMLResponse)
     def want_new(request: Request):

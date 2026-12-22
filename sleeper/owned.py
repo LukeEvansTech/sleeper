@@ -206,6 +206,10 @@ def add_routes(
 
     def show(request: Request, conflict: bool):
         cards = listed(db, settings.refs_dir)
+        # Purchases holds entries not saved yet, so there the page hides rows itself
+        if request.query_params.get("view") != "purchases":
+            q = request.query_params.get("q")
+            cards = [c for c in cards if find.matches(q, find.want(c["w"], c["grade"]))]
         total = worth_total(cards)
         tiles = [
             {
@@ -216,7 +220,6 @@ def add_routes(
                 "caption": paid(c),
                 "closed": False,
                 "franchise": cardview.of(c["w"]),
-                "q": find.want(c["w"], c["grade"]),
             }
             for c in cards
         ]

@@ -1,4 +1,4 @@
-<form method="post" action="/snipes/{{ q.item_id }}{% if p %}?p={{ p }}{% endif %}" class="stack">
+<form method="post" action="{{ fk.href("/snipes/" ~ q.item_id, p=p or none, q=search or none) }}" class="stack">
   <input type="hidden" name="ticket" value="{{ q.ticket }}">
   {# Enter in the amount field must neither approve nor dismiss an auction. #}
   <button type="submit" disabled hidden></button>

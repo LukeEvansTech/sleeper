@@ -32,7 +32,7 @@ STANDS = 7  # days a listing stays off the want: a seller may correct the title 
 AFTER = 180.0  # for every other listing's, after the alerts; what is left waits for a sweep
 PAUSE = 1.0  # after each Scryfall call: it refuses after some 50 at three a second, then bans
 REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is asked for an hour
-NONE: dict = {"names": [], "numbers": [], "art": []}
+NONE: dict = {"names": [], "numbers": [], "same_number": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
 TITLE_NO = re.compile(r"(?:(#)\s*|(?<![\w$.,/]))(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
@@ -125,6 +125,8 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
     name = f"printings:{key[0]}:{key[1]}"
     got = db.get(name, None)
     old = not got or got["at"] < time.time() - DAYS * 86400
+    # An entry kept from before other sets were read is asked again once, where they matter.
+    old = old or bool(w.get("magic_names") and "same_number" not in got)
     if old and ask and db.get(REFUSED, 0) < time.time() - 3600:
         try:
             got = fetch(*key) | {"at": time.time()}
@@ -134,7 +136,7 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
             if getattr(e, "code", 0) in (403, 429):
                 db.put(REFUSED, time.time())
             else:  # this card alone: asked again tomorrow, not for each of its listings
-                got = (got or NONE) | {"at": time.time() - (DAYS - 1) * 86400}
+                got = NONE | (got or {}) | {"at": time.time() - (DAYS - 1) * 86400}
                 db.put(name, got)
     return got if got and _is(w, got["names"]) else NONE
 
@@ -239,8 +241,8 @@ def check(db: DB, s: Settings, deals: bool) -> int:
         w, look = wants[wid], time.monotonic() < until
         about = others(db, w, ask=look)
         other: str | None = named(w, r["title"], about["numbers"])
-        if not other and about.get("same_number"):
-            other = match.other_magic_set(w, r["title"], about["same_number"])
+        if not other:
+            other = match.other_magic_set(w, r["title"], about.get("same_number", []))
         if not other:
             if not look or seen.get((r["item_id"], wid)) == (basis[wid], r["img"]):
                 continue

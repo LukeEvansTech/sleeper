@@ -279,6 +279,15 @@ def test_magic_conflicting_sets_prefer_the_more_specific_name():
     assert match.other_magic_set(older, title, ["Modern Horizons 2"])
 
 
+def test_magic_wanted_set_code_that_is_a_word_needs_capitals():
+    w = {"catalogue": "mtg|en|one|42", "magic_set": "Phyrexia: All Will Be One", "nostar": True}
+    w |= {"magic_names": ["Terra", "Other"], "q": "terra", "id": r"\b42\b"}
+    assert match.other_magic_set(w, "Terra #42 MH2 one of a kind", ["MH2"]) == "MH2"
+    assert not match.other_magic_set(w, "Terra #42 ONE MH2", ["MH2"])
+    assert match.keep(w, "psa", "Terra ONE #42 not FIN PSA 10 Gem Mint 10", "")
+    assert not match.keep(w, "psa", "Terra #42 FIN one of a kind PSA 10", "")
+
+
 def test_magic_internal_apostrophe():
     w = catalogue.magic_search(["Y'shtola, Night's Blessed", "Lightning Bolt"], "42", "FCA")
     assert w["q"] == """("Y'shtola","Yshtola","Lightning Bolt") 42 psa 10"""

@@ -308,18 +308,19 @@ def other_magic_set(w: dict, title: str, alternatives: Iterable[str]) -> str:
     parts = w.get("catalogue", "").split("|")
     if not w.get("magic_names") or len(parts) != 4:
         return ""
-    code = parts[2]
-    if re.search(rf"\b{re.escape(code)}(?:\b|(?=\d))", title, re.I):
+    code = parts[2].upper()
+    # A set code can be an ordinary word, e.g. ONE. Require the seller's capitals.
+    flags = 0 if code.isalpha() and code not in MAGIC_SET_CODES else re.I
+    if re.search(rf"\b{re.escape(code)}(?:\b|(?=\d))", title, flags):
         return ""
     # Prefer the more specific set name when one contains another (Modern Horizons 2).
     ours = w.get("magic_set", "")
     named = ours and _magic_words(ours) in _magic_words(title)
     for other in alternatives:
-        if other.casefold() == code:
+        if other.upper() == code:
             continue
         if named and _magic_words(ours) not in _magic_words(other):
             continue
-        # Short reprint codes can be ordinary words, e.g. ONE. Require the seller's capitals.
         flags = 0 if len(other) <= 4 and other not in MAGIC_SET_CODES else re.I
         if re.search(rf"\b{re.escape(other)}\b", title, flags):
             return other
@@ -378,7 +379,7 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     words = (w.get("match") or ("" if "q" in w else w["who"])).lower().split()
     if any(x not in t for x in words):
         return "words"
-    numbered = t
+    numbered = title
     if w.get("magic_names"):
         title_words = _magic_words(t)
         if not any(_magic_name(name, title_words) for name in w["magic_names"]):
@@ -392,7 +393,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
         numbered = re.sub(
             r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
             " ",
-            PSA_GRADE.sub(" ", t),
+            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
+            flags=re.I,
         )
         if other_magic_set(w, numbered, MAGIC_SET_CODES):
             return "printing"

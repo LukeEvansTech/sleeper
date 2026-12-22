@@ -1,6 +1,7 @@
 """Another printing of a wanted Magic card: told by the title's number or the photo's drawing."""
 
 import json
+import time
 import urllib.error
 
 import pytest
@@ -106,6 +107,25 @@ def test_an_alias_reprinted_with_the_same_number_and_drawing(env, monkeypatch):
     listing(db, "3", "Terra #212 one of a kind", deal=1)
     assert printings.check(db, s, deals=True) == 2
     assert live(db) == ["3"] and len(asked) == 2
+
+
+@pytest.mark.parametrize("kept", [{"names": ["terra herald of hope"]}, {}])
+def test_an_older_kept_reply_is_asked_again_once_for_other_sets(env, monkeypatch, kept):
+    db, _, asked = env
+    w = db.wants()[0] | {"magic_names": ["Other name", "Terra, Herald of Hope"]}
+    old = {k: v for k, v in printings.NONE.items() if k != "same_number"}
+    db.put("printings:fic:212", old | kept | {"at": time.time()})
+    printings.others(db, db.wants()[0])
+    assert not asked  # a want without two names has no use for it
+
+    def fail(url):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, 404 if not kept else 500, "no", {}, None)
+
+    monkeypatch.setattr(photos, "_get", fail)
+    for _ in range(3):
+        assert printings.others(db, w)["same_number"] == []
+    assert len(asked) == 1
 
 
 def test_a_number_that_is_another_card_tells_nothing(env):

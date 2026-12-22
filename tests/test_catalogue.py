@@ -285,6 +285,7 @@ def test_magic_wanted_set_code_that_is_a_word_needs_capitals():
     assert match.other_magic_set(w, "Terra #42 MH2 one of a kind", ["MH2"]) == "MH2"
     assert not match.other_magic_set(w, "Terra #42 ONE MH2", ["MH2"])
     assert match.keep(w, "psa", "Terra ONE #42 not FIN PSA 10 Gem Mint 10", "")
+    assert match.keep(w, "psa", "terra one #42 fin psa 10", "")
     assert not match.keep(w, "psa", "Terra #42 FIN one of a kind PSA 10", "")
 
 

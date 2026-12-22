@@ -309,9 +309,12 @@ def other_magic_set(w: dict, title: str, alternatives: Iterable[str]) -> str:
     if not w.get("magic_names") or len(parts) != 4:
         return ""
     code = parts[2].upper()
-    # A set code can be an ordinary word, e.g. ONE. Require the seller's capitals.
+    # A set code can be an ordinary word, e.g. ONE. Require the seller's capitals, or the number next.
     flags = 0 if code.isalpha() and code not in MAGIC_SET_CODES else re.I
-    if re.search(rf"\b{re.escape(code)}(?:\b|(?=\d))", title, flags):
+    wanted = re.escape(code)
+    if re.search(rf"\b{wanted}(?:\b|(?=\d))", title, flags) or re.search(
+        rf"\b{wanted}\W*0*{re.escape(parts[3])}\b", title, re.I
+    ):
         return ""
     # Prefer the more specific set name when one contains another (Modern Horizons 2).
     ours = w.get("magic_set", "")

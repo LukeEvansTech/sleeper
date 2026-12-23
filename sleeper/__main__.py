@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import os
 import sys
 
-from fieldkit import push
+from fieldkit import logs, push
 
 from . import config, grading, sweep
 from .db import DB
@@ -44,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     gp = gr.add_parser("pictures", help="fetch the picture of each card that has none yet")
     gp.add_argument("--dry-run", action="store_true", help="list what would be looked up")
     a = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logs.setup()
     s = config.load()
     db = DB(s.common.db_path)
 
@@ -54,7 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         from .web import create_app
 
         app = create_app(s, db, start_scheduler=True)
-        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))  # nosec B104
+        port = int(os.environ.get("PORT", "8080"))
+        uvicorn.run(app, host="0.0.0.0", port=port, log_config=None)  # nosec B104
         return 0
     if a.cmd == "sweep":
         run_id = sweep.run(

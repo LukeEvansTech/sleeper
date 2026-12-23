@@ -84,8 +84,9 @@ holds what the code does not say.
   folder's size. A live deal also keeps every photo of its listing at eBay's largest, byte for byte
   (owner's decision, 2026-12-14: raw copies are judged for grading from them), after the alerts and
   for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
-  and leaves a kept gallery as it is). Deals only,
-  until retention and the volume's size are settled.
+  and leaves a kept gallery as it is). Deals only.
+- **Never prune `photos/`** (owner's decision, 2026-12-23), even once a listing has ended:
+  when the volume fills, grow it. `pictures.prune` covers `img/` only.
 - **CardTrader and TCGplayer offers belong only on individual cards.** Keep only seller
   conditions Mint and Near Mint, including on cached offers. Use `feed_listings` for the
   homepage, search, global counts, deal alerts, baseline and summary, even for price drops

@@ -42,7 +42,7 @@
     <ul class="grid">
     {% for t in items %}
       <li class="cell{{ ' is-closed' if t.closed }}" data-q="{{ t.q }}" id="{{ t.id }}">
-        {% call fkp.picture_tile(t.pic, t.name, t.href, prefix ~ loop.index) %}
+        {% call fkp.picture_tile(t.pic, t.name, t.href, prefix ~ loop.index, pictures.original(t.pic)) %}
           <span class="t">{{ t.name }}</span>
           {% if t.caption %}<span>{{ t.caption }}</span>{% endif %}
           {% if t.want %}
@@ -77,7 +77,7 @@
   {% set t = thumbs.get(w._id) %}
   <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }} {{ name.partition(' · ')[0] }}">
     <td><div class="item">
-      {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
+      {% if t %}{{ fkp.picture('/small/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
       <div><b><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %}</a> · <a href="/wants/{{ w._id }}">Edit</a> · <a href="/wants/{{ w._id }}/owned">{{ own.title }}</a></small></div>
     </div></td>
     <td data-label="PSA 10 ceiling"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</a></td>

@@ -106,6 +106,10 @@ def test_a_card_linked_to_a_want_shows_its_picture_to_enlarge(env):
         assert (
             'src="/refs/sky-captain.jpg"' in page and f'popovertarget="fk-zoom-g{c["id"]}"' in page
         )
+    for path in ("/grading", "/grading?view=cards"):  # a list draws the shrunk copy
+        page = client.get(path).text
+        assert 'src="/small/sky-captain.jpg" alt="Sky Captain, Army of One">' in page
+        assert 'class="zoom-full" loading="lazy" src="/refs/sky-captain.jpg"' in page
 
 
 def test_adding_cards_from_the_form(env):

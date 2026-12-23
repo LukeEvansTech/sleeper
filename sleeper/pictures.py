@@ -126,7 +126,7 @@ def full(url: str, img_dir: Path) -> str:
 def keep_galleries(db: DB, img_dir: Path) -> int:
     """Download every photo of each live deal at eBay's largest, kept as sent; returns how many
     listings got theirs. A listing with a photo that fails is tried whole in a later sweep.
-    shortcut: deals only, so the 2 GB volume holds them; widen once retention is settled."""
+    shortcut: deals only, so the volume holds them; grow it before widening."""
     rows = db.all(
         "SELECT item_id, kind, gallery FROM listings WHERE active = 1 AND deal = 1 "
         "AND gallery NOT IN ('', '[]') AND gallery_pics = '' "

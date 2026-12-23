@@ -84,7 +84,7 @@ holds what the code does not say.
   folder's size. A live deal also keeps every photo of its listing at eBay's largest, byte for byte
   (owner's decision, 2026-12-14: raw copies are judged for grading from them), after the alerts and
   for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
-  and leaves a kept gallery as it is). Deals only.
+  and leaves a kept gallery as it is). Deals only, so the volume holds them.
 - **Never prune `photos/`** (owner's decision, 2026-12-23), even once a listing has ended:
   when the volume fills, grow it. `pictures.prune` covers `img/` only.
 - **CardTrader and TCGplayer offers belong only on individual cards.** Keep only seller

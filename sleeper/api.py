@@ -288,6 +288,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         db=db,
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
+        common=s.common,
     )
 
     watchlist.add_routes(app, db)

@@ -39,8 +39,9 @@ def test_a_wants_picture_opens_larger_and_one_without_stays_plain(client):
     assert '<tr id="want-1" ' in page and '<tr id="want-2" ' in page
     assert (
         '<button class="zoom" type="button" popovertarget="fk-zoom-1" aria-label="Enlarge Vegito">'
-        '<img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
-    ) in page
+        '<img class="thumb" loading="lazy" src="/small/a.jpg" alt="Vegito"></button>'
+    ) in page  # the row draws the shrunk copy; the full file is asked for only when it is opened
+    assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
     assert 'id="fk-zoom-1" popover' in page and "fk-zoom-2" not in page  # Scar has no art
     assert "<table" in page and 'class="grid"' not in page
 
@@ -50,7 +51,11 @@ def test_cards_separate_the_photo_from_the_want_in_table_order(client):
     assert "<table" not in page
     tile = page.split('id="want-1">', 1)[1].split("</li>", 1)[0]
     photo, detail = tile.split('<a class="cell-link" href="/?want=1&amp;show=all">')
-    assert 'class="ph tall"' in photo and 'src="/refs/a.jpg"' in photo and "popover" in photo
+    assert 'class="ph tall"' in photo and "popover" in photo
+    assert (
+        '<img loading="lazy" src="/small/a.jpg" alt="Vegito">' in photo
+        and '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in photo
+    )
     assert "Vegito" in detail and "<button" not in detail
     missing = page.split('id="want-2">', 1)[1].split("</li>", 1)[0]
     assert "No photo" in missing and "Scar" in missing and "popover" not in missing
@@ -299,7 +304,8 @@ def test_cached_checklist_art_fills_gaps_on_the_phone_and_web(client, monkeypatc
         assert card["image_full"] == card["image"].replace("/small/", "/refs/")
         assert client.get(card["image"]).headers["content-type"] == "image/jpeg"
         assert client.get(card["image_full"]).content == buf.getvalue()
-        assert card["image_full"] in client.get("/wants").text
+        page = client.get("/wants").text
+        assert card["image_full"] in page and f'src="{card["image"]}"' in page
     # A damaged file is repaired on the next cache run without re-fetching its neighbours.
     saved = config.load().refs_dir / gap["image_full"].split("/")[-1]
     saved.write_bytes(b"broken")

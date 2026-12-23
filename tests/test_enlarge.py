@@ -234,9 +234,14 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
     page = client.get("/owned").text
     assert (
         '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" '
-        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
+        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/small/a.jpg" alt="Vegito"></button>'
     ) in page
     assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
+    grid = client.get("/owned?view=cards").text
+    assert (
+        '<img loading="lazy" src="/small/a.jpg" alt="Vegito">' in grid
+        and '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in grid
+    )
     assert f"fk-zoom-own-{scar}" not in page and "Scar" in page
 
 

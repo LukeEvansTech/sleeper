@@ -195,7 +195,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 "id": f"card-{r['id']}",
                 "href": f"/grading/cards/{r['id']}",
                 "name": r["name"] or r["line"],
-                "pic": f"/refs/{r['art']}" if r["art"] else "",
+                "pic": f"/small/{r['art']}" if r["art"] else "",
+                "full": f"/refs/{r['art']}" if r["art"] else "",
                 "closed": False,
                 "franchise": r["franchise"],
             }

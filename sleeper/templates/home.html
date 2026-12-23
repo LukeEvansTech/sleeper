@@ -11,7 +11,7 @@
 {% set view = "table" if request.query_params.get("from") == "table" else none %}
 {% set mark = "#want-" ~ cur_want._id %}
 <div{% if want_art %} class="side"{% endif %}>
-  {% if want_art %}{{ fkp.picture("/refs/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
+  {% if want_art %}{{ fkp.picture("/small/" ~ want_art, cur_want.who ~ ", the card this want looks for", full="/refs/" ~ want_art, id="want-art") }}{% endif %}
   {% call fkp.page_head(cur_want.who, total, noun, level=1, sub=cur_want.cards, note=pop_note, crumbs=[("Wanted", fk.href("/wants", view=view) ~ mark), (cur_want.set or "No set", fk.href("/wants", set=cur_want.set, view=view) ~ mark), (cur_want.who, "")]) %}
     <a class="btn" href="/reports/{{ cur_want._id }}">Market report</a>
     {% if ct is not none %}<a class="btn" href="{% if not ct.checked %}/reports/{{ cur_want._id }}{% endif %}#cardtrader">CardTrader{% if ct.checked %} · {{ fkp.count(ct.rows | length, "offer") }}{% endif %}</a>{% endif %}

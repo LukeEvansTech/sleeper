@@ -34,7 +34,7 @@
   {% for c, sub in items %}
   <tr id="card-{{ c.id }}">
     <td><div class="item">
-      {% if c.art %}{{ fkp.picture('/refs/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
+      {% if c.art %}{{ fkp.picture('/small/' ~ c.art, c.name or c.line, full='/refs/' ~ c.art, id='g' ~ c.id) }}{% endif %}
       <div><b><a href="/grading/cards/{{ c.id }}">{{ c.name or c.line }}</a></b>
       <small><a href="/grading/cards/{{ c.id }}">{% if c.name %}{{ c.set_name or c.game }}{% if c.number %} · {{ c.number }}{% endif %}{% if c.variant %} · {{ c.variant }}{% endif %}{% else %}Not read{% endif %}{% if c.owner != me %} {{ fkp.badge(c.owner) }}{% endif %}</a></small></div>
     </div></td>

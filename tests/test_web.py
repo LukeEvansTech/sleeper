@@ -373,7 +373,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     assert db.want(1)["skip"] == ["b.jpg"]
     assert "1 of 2 arts" in client.get("/wants?view=table").text
     # a card's own listings page shows the card it looks for, leaving out unticked art
-    assert 'src="/refs/a.jpg"' in client.get("/?want=1&show=all").text
+    assert 'thumb" loading="lazy" src="/small/a.jpg"' in client.get("/?want=1&show=all").text
     r = client.post(
         "/wants/defaults",
         data={"psa_1star_max": "70", "raw_1star_max": "$12"},

@@ -40,7 +40,7 @@
   {% for c in cards %}
   <tr id="own-{{ c.w._id }}"{% if buying %} data-q="{{ find.want(c.w, c.grade) }}" data-missing="{{ 1 if c.paid_minor is none else 0 }}"{% endif %}>
     <td><div class="item">
-      {% if c.art %}{{ fkp.picture("/refs/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
+      {% if c.art %}{{ fkp.picture("/small/" ~ c.art, c.w.who, full="/refs/" ~ c.art, id="own-" ~ c.w._id) }}{% endif %}
       <div><b><a href="/wants/{{ c.w._id }}">{{ c.w.who }}</a></b><small><a href="/wants/{{ c.w._id }}">{{ c.w.set }}{% if buying %} · {{ c.grade }}{% endif %}</a></small></div>
     </div></td>
     {% if buying %}

@@ -74,7 +74,9 @@ def test_trend_matches_fixture_and_the_page_words(env):
         for r in p["refs"]:
             assert r["label"] in page
         for pt in p["points"]:
-            assert str(escape(pt["label"])) in page  # each sale's hover words
+            # The chart shows the price first and puts the sale title on its own line.
+            date, price, title = map(escape, pt["label"].split(" · ", 2))
+            assert f'<b class="num">{price}</b> {date}<span>{title}</span>' in page
     assert got["panels"][1]["empty_text"] in page  # the raw panel with one sale draws nothing
 
 

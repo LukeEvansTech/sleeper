@@ -39,7 +39,7 @@ AFTER = 180.0  # for every other listing's, after the alerts; what is left waits
 PAUSE = 1.0  # after each Scryfall call: it refuses after some 50 at three a second, then bans
 REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is asked for an hour
 KEPT = "kept"  # the basis of a verdict Luke overruled: it stands for good
-NONE: dict = {"names": [], "numbers": [], "art": []}
+NONE: dict = {"names": [], "numbers": [], "same_number": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
 TITLE_NO = re.compile(r"(?:(#)\s*|(?<![\w$.,/]))(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
@@ -84,7 +84,8 @@ def _ask(url: str) -> dict:
 
 
 def fetch(code: str, number: str) -> dict:
-    """{"names": the card's, "numbers": its other numbers in the set, "art": [[file name,
+    """{"names": the card's, "numbers": its other numbers in the set,
+    "same_number": other sets with that number, "art": [[file name,
     address, every printing with that drawing]], one for each drawing this printing lacks}; all empty when Scryfall has no such card.
     """
     try:
@@ -97,9 +98,15 @@ def fetch(code: str, number: str) -> dict:
     mine = _drawing(card)[0]
     numbers: set[str] = set()
     art: dict[str, list] = {}
+    same_number: set[str] = set()
     for c in sorted(every, key=lambda c: c["set"] != code):  # the wanted set's own first
         if c["set"] == code and c["collector_number"].lower() != number:
             numbers.add(c["collector_number"].lower())
+        # A reprint in another set can have the same name, number and drawing.
+        if c["set"] != code and c["collector_number"].lower().lstrip("0") == number.lstrip("0"):
+            same_number.add(c["set"].upper())
+            if c.get("set_name") and c["set_name"] != card.get("set_name"):
+                same_number.add(c["set_name"])
         drawing, url = _drawing(c)
         if mine and drawing not in ("", mine) and url.startswith("https://"):
             name = photos.printing_file(c["set"], re.sub(r"\W", "_", c["collector_number"]))
@@ -111,6 +118,7 @@ def fetch(code: str, number: str) -> dict:
     return {
         "names": sorted(names - {""}),
         "numbers": sorted(numbers),
+        "same_number": sorted(same_number),
         "art": list(art.values())[:MOST_ART],
     }
 
@@ -124,6 +132,8 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
     name = f"printings:{key[0]}:{key[1]}"
     got = db.get(name, None)
     old = not got or got["at"] < time.time() - DAYS * 86400
+    # An entry kept from before other sets were read is asked again once, where they matter.
+    old = old or bool(w.get("magic_names") and "same_number" not in got)
     if old and ask and db.get(REFUSED, 0) < time.time() - 3600:
         try:
             got = fetch(*key) | {"at": time.time()}
@@ -133,7 +143,7 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
             if getattr(e, "code", 0) in (403, 429):
                 db.put(REFUSED, time.time())
             else:  # this card alone: asked again tomorrow, not for each of its listings
-                got = (got or NONE) | {"at": time.time() - (DAYS - 1) * 86400}
+                got = NONE | (got or {}) | {"at": time.time() - (DAYS - 1) * 86400}
                 db.put(name, got)
     return got if got and _is(w, got["names"]) else NONE
 
@@ -195,6 +205,22 @@ def _basis(w: dict, s: Settings) -> str:
     return json.dumps([w.get(k) for k in ("set", "who", "id", "need", "cards", "skip")] + [refs])
 
 
+def kept(db: DB) -> dict[str, int]:
+    """{item: the want Luke put it back on}; one whose want is gone is anyone's again."""
+    rows = db.all(
+        "SELECT item_id, want_id FROM printing_checks WHERE basis = ? "
+        "AND want_id IN (SELECT id FROM wants)",
+        KEPT,
+    )
+    return {r["item_id"]: r["want_id"] for r in rows}
+
+
+def free(db: DB, found: list[dict]) -> list[dict]:
+    """What a sweep found, without a listing put back on another want while it ran."""
+    back = kept(db)
+    return [f for f in found if back.get(f["item_id"], f["want_id"]) == f["want_id"]]
+
+
 def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     """{want: the items found to be another printing than it wants}, which its searches skip. One
     put back on a want stays there: no other want takes it."""
@@ -205,9 +231,9 @@ def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     ):
         if basis.get(r["want_id"]) == r["basis"]:
             out[r["want_id"]].add(r["item_id"])
-    for r in db.all("SELECT item_id, want_id FROM printing_checks WHERE basis = ?", KEPT):
-        for other in out.keys() - {r["want_id"]} if r["want_id"] in out else ():
-            out[other].add(r["item_id"])
+    for item, want_id in kept(db).items():
+        for other in out.keys() - {want_id}:
+            out[other].add(item)
     return out
 
 
@@ -216,32 +242,35 @@ def taken_off(db: DB, s: Settings, want_id: int) -> list[dict]:
     search of the want would still take. One that ended or was blocked is not among them, nor any
     when the want is paused or owned."""
     w = db.want(want_id)
-    kinds = {k for k, _ in match.searches(w)} if w and w["_enabled"] else set()
+    if not w or not w["_enabled"]:
+        return []
     rows = db.all(
         "SELECT l.*, c.other FROM listings l JOIN printing_checks c "
         "ON c.item_id = l.item_id AND c.want_id = l.want_id "
         "WHERE l.want_id = ? AND l.active = 0 "
         "AND l.last_run = (SELECT max(last_run) FROM listings WHERE item_id = l.item_id) "
-        "AND l.item_id IN (SELECT value FROM json_each(?)) "
+        "AND c.other != '' AND c.basis = ? AND c.made > ? "
         "AND l.kind IN (SELECT value FROM json_each(?)) "
         "AND (l.auction = 0 OR l.ends IS NULL OR l.ends > ?) "
         "AND l.item_id NOT IN (SELECT item_id FROM blocked) "
-        "AND l.item_id NOT IN (SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold')) "
+        "AND l.item_id NOT IN "
+        "(SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold', 'missing')) "
         "ORDER BY c.made DESC, l.item_id",
         want_id,
-        json.dumps(sorted(wrong(db, s).get(want_id, set()))),
-        json.dumps(sorted(kinds)),
+        _basis(w, s),
+        time.time() - STANDS * 86400,
+        json.dumps(sorted({k for k, _ in match.searches(w)})),
         dt.datetime.now().isoformat(timespec="minutes"),
     )
     return [dict(r) | {"why": _why(r["other"])} for r in rows]
 
 
 def _why(other: str) -> str:
-    """ "223" came from the title, "print-fic-4.jpg" from the photo."""
+    """ "223" and "Final Fantasy" came from the title, "print-fic-4.jpg" from the photo."""
     m = re.fullmatch(r"print-(\w+?)-(.+)\.jpg", other)
     if m:  # the file name has "_" for the "-" of "2025-3"
         return f"The photo looks like {m[1].upper()} #{m[2].replace('_', '-').strip('-')}"
-    return f"The title says #{other}"
+    return f"The title says {'#' * bool(re.fullmatch(r'[0-9]+[a-z]?', other))}{other}"
 
 
 def put_back(db: DB, s: Settings, want_id: int, item_id: str) -> bool:
@@ -256,7 +285,7 @@ def put_back(db: DB, s: Settings, want_id: int, item_id: str) -> bool:
             "last_run = coalesce((SELECT max(id) FROM runs), last_run) "
             "WHERE item_id = ? AND want_id = ? AND kind IN (SELECT value FROM json_each(?)) "
             "AND item_id NOT IN (SELECT item_id FROM blocked) AND item_id NOT IN "
-            "(SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold'))",
+            "(SELECT item_id FROM outcomes WHERE status IN ('sold', 'unsold', 'missing'))",
             (item_id, want_id, json.dumps(kinds)),
         ).rowcount
         if not back:
@@ -289,7 +318,7 @@ def check(db: DB, s: Settings, deals: bool) -> int:
     )
     rows = db.all(
         "SELECT item_id, kind, want_id, title, img FROM listings WHERE active = 1 "
-        "AND item_id NOT LIKE 'tcg%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
+        "AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%' AND (? = 0 OR deal = 1 OR kind = 'psa') "
         "ORDER BY deal DESC, random()",  # photos that fail must not hold up the rest each time
         int(deals),
     )
@@ -300,20 +329,19 @@ def check(db: DB, s: Settings, deals: bool) -> int:
             time.time() - DAYS * 86400,
         )
     }
-    kept = {
-        (r["item_id"], r["want_id"])
-        for r in db.all("SELECT * FROM printing_checks WHERE basis = ?", KEPT)
-    }
+    back = kept(db)
     until, gone = time.monotonic() + (BEFORE if deals else AFTER), 0
     basis = {i: _basis(w, s) for i, w in wants.items()}
     files: dict[int, list[list[Path]]] = {}
     for r in rows:
         wid = r["want_id"]
-        if wid not in wants or (r["item_id"], wid) in kept:
+        if wid not in wants or back.get(r["item_id"]) == wid:
             continue
         w, look = wants[wid], time.monotonic() < until
         about = others(db, w, ask=look)
         other: str | None = named(w, r["title"], about["numbers"])
+        if not other:
+            other = match.other_magic_set(w, r["title"], about.get("same_number", []))
         if not other:
             if not look or seen.get((r["item_id"], wid)) == (basis[wid], r["img"]):
                 continue

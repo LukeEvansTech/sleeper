@@ -1,39 +1,47 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_purchase.html" as purchase %}
 {% block title %}{{ w.who or 'Add card' }}{% endblock %}
 {% block main %}
 {% set ua = w.set in ['FMA', 'EVA', 'CSM', 'AOT'] %}
 {% set kept = art | selectattr('kept') | list %}
-{% set crumbs = [("Wants", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
-{#- one press marks it owned, at PSA 10 unless the grade is changed; not offered on a form sent back with an error -#}
-{% if w._id and not w._owned and not error %}
-{% call fkp.page_head(w.who, level=1, crumbs=crumbs) %}<form class="row" method="post" action="/wants/{{ w._id }}/owned" aria-label="{{ own.title }}">
-  {{ fkp.text("grade", own.grade_label, own.grade, list="grades", placeholder=own.grade_placeholder, maxlength=grade_max, label_hidden=true) }}
-  <datalist id="grades">{% for g in own.grades %}<option value="{{ g }}">{% endfor %}</datalist>
-  {{ fkp.button(own.submit_label, "primary") }}
-  {{ fkp.button("To submit", formaction="/wants/" ~ w._id ~ "/to-submit", title="You have a copy to send for grading: lists it on Grading") }}
-</form>{% endcall %}
-{% else %}
+{% set crumbs = [("Wanted", "/wants#want-" ~ w._id if w._id else "/wants"), (w.who or 'Add card', "")] %}
 {{ fkp.page_head(w.who or want_form.TITLE, level=1, crumbs=crumbs) }}
+{% if stale %}{{ fkp.notices([("bad", "Nothing was saved. Check the current card details before trying again.")]) }}{% endif %}
+{% if w._id and not error %}
+{% set holding = w._owned or {} %}
+{% set path = "/wants/" ~ w._id %}
+<p><a href="/reports/{{ w._id }}">Market report</a></p>
+<section class="panel pad" aria-label="Purchase">
+  {% if holding %}
+  {% if request.method == "GET" and request.query_params.get("saved") == "purchase" %}{{ fkp.notices([("good", "Purchase saved.")]) }}{% endif %}
+  <p><b>Owned · {{ holding.grade }}</b> · {% if paid(holding) %}Bought {{ fkp.day(holding.owned_on) }} for <b class="num">{{ paid(holding) }}</b>{% else %}Since {{ fkp.day(holding.owned_on) }}{% endif %}</p>
+  {% endif %}
+  {% if errors %}{{ fkp.notices([("bad", "Check the purchase details. Nothing was saved.")]) }}{% endif %}
+  {{ purchase.form(w, today, draft or {}, errors or {}) }}
+  {% if holding %}
+  <form class="row" method="post" action="{{ path }}/want-again">
+    <a href="/owned#own-{{ w._id }}">All owned cards</a>
+    {{ fkp.button("Want again") }}
+  </form>
+  {% else %}
+  <form method="post" action="{{ path }}/to-submit">
+    {{ fkp.button("To submit", title="You have a copy to send for grading. Lists it on Grading.") }}
+  </form>
+  {% endif %}
+</section>
 {% endif %}
 {% if art | length == 1 and kept %}<p class="muted">Watching the {{ art[0].label }}</p>{% endif %}
 {% if kept or art %}{% set pic = "/refs/" ~ (kept or art)[0].name %}{{ fkp.picture(pic, "Official art for " ~ w.who, full=pic, id="art", cls="medium") }}{% endif %}
 {% if w._id %}<p><a href="/?want={{ w._id }}&amp;show=all">See its live listings</a></p>{% endif %}
 {% if error %}<div class="panel">{{ fkp.error("This was not saved", error) }}</div>{% endif %}
-{# a form sent back with an error does not carry the owned state: show neither box then #}
-{% if error %}
-{% elif w._owned %}
-<form class="panel" method="post" action="/wants/{{ w._id }}/want-again"><div class="pad">
-  <p><b>Owned</b>, {{ w._owned.grade }} since {{ fkp.day(w._owned.owned_on) }}. <a href="/owned">All owned cards</a></p>
-  <div class="row">{{ fkp.button("Want again") }}</div>
-</div></form>
-{% endif %}
 <form class="panel" method="post" action="/wants">
   <div class="pad">
   {% if w._id %}<input type="hidden" name="_id" value="{{ w._id }}">{% endif %}
   {%- set f = want_form.FIELDS %}
   {{ fkp.text("who", f.who.label, w.who, required=f.who.required, placeholder=f.who.placeholder) }}
   {{ fkp.text("set", f.set.label, w.set, required=f.set.required, placeholder=f.set.placeholder, help=f.set.help) }}
+  {% if w.set == "PKM" %}{{ fkp.select("pokemon_finish", "Pokémon finish for Collectr", want_form.POKEMON_FINISHES, w.pokemon_finish or "", "Unknown") }}{% endif %}
   </div>
   {{ fkp.panel_head('Custom eBay search' if ua else want_form.EBAY) }}
   <div class="pad">
@@ -56,7 +64,9 @@
   {{ fkp.panel_head("Which of these arts do you want?") }}
   <div class="pad"><p class="muted">Untick an art and listings whose photo matches it stop counting as deals. A photo that also matches an art you kept still counts, so use the star ceilings above to choose between near-identical versions.</p></div>
   {% for a in art %}
-  <div class="item"><label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><img class="thumb" loading="lazy" src="/refs/{{ a.name }}" alt=""><span>{{ a.label }}</span></label>
+  <div class="item">
+    {{ fkp.picture("/refs/" ~ a.name, a.label, full="/refs/" ~ a.name, id="choice-" ~ loop.index) }}
+    <label class="item"><input type="checkbox" name="keep" value="{{ a.name }}" {{ 'checked' if a.kept }}><span>{{ a.label }}</span></label>
     <input type="hidden" name="art_all" value="{{ a.name }}"></div>
   {% endfor %}
   {% elif art %}
@@ -71,14 +81,14 @@
   </div>
   {{ fkp.panel_head("Advanced (JSON)") }}
   <div class="pad">
-    {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: match, nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
+    {{ fkp.textarea("extra", "Advanced (JSON)", extra, rows=8, note="Other keys: cardtrader (blueprint ID), match, nostar, needstar, raw_max, pop {term,row}, skip (unticked arts).", label_hidden=true, cls="mono", spellcheck=false) }}
   </div>
   <div class="pad"><div class="row">
     {{ fkp.button(want_form.SUBMIT, "primary") }}
     {% if w._id %}
     {{ fkp.button("Search this card now", formaction="/wants/" ~ w._id ~ "/sweep", novalidate=true) }}
-    {{ fkp.button("Delete want", formaction="/wants/" ~ w._id ~ "/delete", novalidate=true, confirm="Delete this want and its listings?") }}
     {% endif %}
   </div></div>
 </form>
+{% if w._id and not error %}<section class="panel pad"><a href="/wants/{{ w._id }}/delete?version={{ want_form.revision(w) }}">Delete want…</a></section>{% endif %}
 {% endblock %}

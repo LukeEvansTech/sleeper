@@ -1,4 +1,4 @@
-"""The Cards view every list page can switch to: pictures only, a heading per franchise."""
+"""The Cards view every list page can switch to: photos and linked captions, a heading per franchise."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from collections.abc import Iterable
 from fieldkit import pages
 from markupsafe import Markup
 
-from . import find
+from . import pictures
 from .export import MTG_NUMBER, print_set
-from .match import card_numbers
+from .match import MAGIC_SET_CODES, card_numbers
 
 # A franchise, the set tags wants use for it, and words naming it in a grader's description.
 FRANCHISES = (
@@ -29,21 +29,7 @@ FRANCHISES = (
 )
 OTHER = "Other"
 # Magic set tags: their listings say which finish the copy is.
-MTG_SETS = {
-    "FIN",
-    "FIC",
-    "FCA",
-    "TLA",
-    "TLE",
-    "LTR",
-    "LTC",
-    "HOB",
-    "HOC",
-    "SPM",
-    "SLD",
-    "DUNE",
-    "MIKU",
-}
+MTG_SETS = MAGIC_SET_CODES | {"DUNE", "MIKU"}
 VIEW_LABELS = {
     "list": "Table",
     "cards": "Cards",
@@ -112,7 +98,7 @@ def order(items: Iterable[dict]) -> list[str]:
 def grouped(tiles: Iterable[dict]) -> list[tuple[str, list[dict]]]:
     """Tiles for fieldkit's picture_grid under their franchise, Other last, tile order kept.
 
-    A tile is {"id", "href", "name", "pic", "closed", "franchise", "q"}: q is its filter text."""
+    A tile is {"id", "href", "name", "pic", "closed", "franchise"}."""
     return pages.grouped(tiles, lambda t: t["franchise"], [OTHER])
 
 
@@ -141,12 +127,15 @@ def listing_tiles(rows: Iterable[dict], img) -> list[dict]:
             "name": r["want"].get("who", ""),
             # a stored address that is not http(s) is never drawn through the picture macro
             "pic": (
-                img(r, 500) if str(r.get("img") or "").startswith(("https://", "http://")) else ""
+                img(r, 500)
+                if str(r.get("img") or "").startswith(("https://", "http://"))
+                else r.get("card_art", "")
             ),
+            "full": pictures.preview(r),
+            "figure": r.get("figure", ""),
             "closed": False,
             "franchise": of(r["want"]),
             "caption": pills(r.get("mark", ""), finish(r)),
-            "q": find.listing(r),
         }
         for r in rows
     ]

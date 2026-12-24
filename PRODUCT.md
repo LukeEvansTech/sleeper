@@ -20,11 +20,11 @@ deal shows why it is one.
 
 ## Capabilities and Constraints
 
-- Pages: Deals, Ended, Wants and one want, Add card, Export, Summary, Runs.
+- Pages: Deals, Ended, Wants and one want, Add card, Export, Summary, Runs and optional Snipes.
 - Server-rendered FastAPI and Jinja, one CSS file, one small script for search, the theme and the
   price slider; every page works without it.
-- Sleeper never buys on its own: a purchase, an offer or a Gixen snipe starts from the collector's
-  own tap.
+- Only the collector can approve a purchase, offer or Gixen snipe. Each snipe approval covers
+  exactly one auction and the maximum bid shown.
 
 ## Product Principles
 

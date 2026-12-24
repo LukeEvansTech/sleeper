@@ -9,7 +9,43 @@ from pathlib import Path
 from fieldkit import db as fkdb
 from fieldkit import llm_cache, runs
 
+from . import match
+
+REPORT_RUNS = runs.Ledger(prefix="report_")
+
 SCHEMA = """
+-- Retain even if a want is deleted. Its Gixen commitment can outlive the want.
+CREATE TABLE IF NOT EXISTS snipes (
+    item_id TEXT PRIMARY KEY,
+    want_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    printing TEXT NOT NULL,
+    bid INTEGER NOT NULL,
+    delivery INTEGER NOT NULL,
+    median REAL NOT NULL,
+    sales INTEGER NOT NULL,
+    ends TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    ticket TEXT NOT NULL,
+    state TEXT NOT NULL,
+    notified INTEGER NOT NULL DEFAULT 0,
+    updated INTEGER NOT NULL
+);
+-- A result belongs to a Gixen account, even for snipes placed outside Sleeper.
+CREATE TABLE IF NOT EXISTS snipe_results (
+    account TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    result TEXT NOT NULL,
+    observed INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    alert TEXT NOT NULL,
+    PRIMARY KEY (account, item_id)
+);
+CREATE TABLE IF NOT EXISTS catalogue_cache (
+    key TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    expires INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS wants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     spec TEXT NOT NULL,
@@ -22,6 +58,36 @@ CREATE TABLE IF NOT EXISTS owned (
     want_id INTEGER PRIMARY KEY,
     grade TEXT NOT NULL,
     owned_on TEXT NOT NULL DEFAULT (date('now'))
+);
+-- Market reports never write into the sale ledger used for deals or purchases.
+CREATE TABLE IF NOT EXISTS report_data (
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    checked INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (want_id, source)
+);
+CREATE TABLE IF NOT EXISTS report_pop (
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL,
+    source TEXT NOT NULL,
+    star TEXT NOT NULL,
+    day TEXT NOT NULL,
+    gems INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    PRIMARY KEY (want_id, identity, source, star, day)
+);
+CREATE TABLE IF NOT EXISTS report_sales (
+    item_id TEXT PRIMARY KEY,
+    want_id INTEGER NOT NULL REFERENCES wants(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL,
+    source TEXT NOT NULL,
+    star TEXT NOT NULL,
+    usd REAL NOT NULL,
+    date TEXT NOT NULL,
+    title TEXT NOT NULL,
+    product TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS listings (
     item_id TEXT NOT NULL,
@@ -48,7 +114,17 @@ CREATE TABLE IF NOT EXISTS listings (
     ends TEXT,
     PRIMARY KEY (item_id, kind)
 );
+CREATE TABLE IF NOT EXISTS favourites (
+    item_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (item_id, kind),
+    FOREIGN KEY (item_id, kind) REFERENCES listings(item_id, kind) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS listings_want ON listings (want_id);
+-- CardTrader and TCGplayer belong on individual cards only. Keep the same boundary
+-- for every feed, including alerts and the summary of listings that have since ended.
+CREATE VIEW IF NOT EXISTS feed_listings AS
+    SELECT * FROM listings WHERE item_id NOT LIKE 'ct%' AND item_id NOT LIKE 'tcg%';
 CREATE TABLE IF NOT EXISTS sold (
     item_id TEXT PRIMARY KEY,
     want_id INTEGER NOT NULL,
@@ -192,7 +268,39 @@ RETIRE_PAUSED = (
 )
 
 
+def retire_worn_offers(c: sqlite3.Connection) -> None:
+    """Retire older offers once, before the first sweep with condition filters."""
+    if not c.execute(
+        "INSERT OR IGNORE INTO kv (key, value) VALUES ('mint_offers_only', 'true')"
+    ).rowcount:
+        return
+    rows = c.execute(
+        "SELECT item_id, kind, title, seller_info, "
+        "CASE WHEN json_valid(seller_info) THEN json_extract(seller_info, '$.condition') END AS cond "
+        "FROM listings WHERE active AND (item_id LIKE 'ct%' OR item_id LIKE 'tcg%')"
+    ).fetchall()
+    for row in rows:
+        # TCGplayer stored "card: condition, finish, sold by …". Older CardTrader
+        # rows have "market · condition · …" instead of structured seller details.
+        title = row["title"]
+        if row["item_id"].startswith("tcg"):
+            # The card may have been renamed. Ignore punctuation in the seller name.
+            card = title.partition(", sold by ")[0]
+            condition = card.rpartition(": ")[2].partition(",")[0]
+        elif row["seller_info"]:
+            condition = row["cond"]
+        else:
+            condition = title.partition(" · ")[2].partition(" · ")[0]
+        if not match.mint_condition(condition):
+            c.execute(
+                "UPDATE listings SET active = 0 WHERE item_id = ? AND kind = ?",
+                (row["item_id"], row["kind"]),
+            )
+
+
 def migrate(c: sqlite3.Connection) -> None:
+    # A sweep and the approval worker can both see the same unsent result.
+    fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")
@@ -200,6 +308,10 @@ def migrate(c: sqlite3.Connection) -> None:
     # them (JSON list of file names, '' until a sweep downloads them), 2026-12-14
     fkdb.add_column(c, "listings", "gallery", "TEXT NOT NULL DEFAULT ''")
     fkdb.add_column(c, "listings", "gallery_pics", "TEXT NOT NULL DEFAULT ''")
+    # Cached checks are keyed by item number. Never bid on an auction with replaced photos.
+    fkdb.add_column(c, "listings", "changed_photo", "INTEGER NOT NULL DEFAULT 0")
+    # Seller and condition from the same offer as the asking price. Older rows have none.
+    fkdb.add_column(c, "listings", "seller_info", "TEXT")
     # the listing's own currency (API searches only), 2026-11-06
     fkdb.add_column(c, "listings", "cur", "TEXT NOT NULL DEFAULT ''")
     # the slab label as read from the photo (JSON), added 2026-11-06
@@ -207,12 +319,18 @@ def migrate(c: sqlite3.Connection) -> None:
     # an owned card's market price per copy from a price guide (Collectr), and its date, 2026-12-03
     fkdb.add_column(c, "owned", "market_usd", "REAL")
     fkdb.add_column(c, "owned", "market_on", "TEXT")
+    # The actual purchase, independent of price guides and sold listings.
+    fkdb.add_column(c, "owned", "paid_minor", "INTEGER")
+    fkdb.add_column(c, "owned", "paid_currency", "TEXT")
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
+    retire_worn_offers(c)
 
 
 class DB(fkdb.DB):
     def __init__(self, path: Path):
-        super().__init__(path, SCHEMA + llm_cache.SCHEMA + runs.SCHEMA, migrate)
+        super().__init__(
+            path, SCHEMA + llm_cache.SCHEMA + runs.SCHEMA + REPORT_RUNS.schema, migrate
+        )
 
     def defaults(self) -> dict:
         return {**DEFAULTS, **self.get("defaults", {})}
@@ -233,12 +351,21 @@ class DB(fkdb.DB):
         return out
 
     def want(self, want_id: int) -> dict | None:
-        r = self.one("SELECT id, spec, enabled FROM wants WHERE id = ?", want_id)
+        with self.tx() as c:
+            c.execute("BEGIN")
+            return self.read_want(c, want_id)
+
+    @staticmethod
+    def read_want(c: sqlite3.Connection, want_id: int) -> dict | None:
+        """Read the want and its ownership from the same snapshot."""
+        if not 0 < want_id < 2**63:
+            return None
+        r = c.execute("SELECT id, spec, enabled FROM wants WHERE id = ?", (want_id,)).fetchone()
         if not r:
             return None
         w = json.loads(r["spec"])
         w["_id"], w["_enabled"] = r["id"], bool(r["enabled"])
-        w["_owned"] = self.owned().get(want_id)
+        w["_owned"] = DB.holding(c, want_id)
         return w
 
     def save_want(self, spec: dict, want_id: int | None = None, enabled: bool = True) -> int:
@@ -265,17 +392,32 @@ class DB(fkdb.DB):
         return want_id
 
     # --- owned ---
-    def owned(self) -> dict[int, dict]:
-        """{want id: {grade, owned_on, market_usd, market_on}} for wants that still exist."""
-        rows = self.all(
-            "SELECT o.want_id, o.grade, o.owned_on, o.market_usd, o.market_on "
-            "FROM owned o JOIN wants w ON w.id = o.want_id"
-        )
-        return {r["want_id"]: {k: r[k] for k in r.keys() if k != "want_id"} for r in rows}
+    @staticmethod
+    def ownership(row: sqlite3.Row) -> dict:
+        details = dict(row)
+        del details["want_id"]
+        return details
 
-    def mark_owned(self, want_id: int, grade: str) -> None:
+    @staticmethod
+    def holding(c: sqlite3.Connection, want_id: int) -> dict | None:
+        row = c.execute("SELECT * FROM owned WHERE want_id = ?", (want_id,)).fetchone()
+        return DB.ownership(row) if row else None
+
+    def owned(self) -> dict[int, dict]:
+        """Ownership, purchase and valuation details by want id."""
+        rows = self.all("SELECT o.* FROM owned o JOIN wants w ON w.id = o.want_id")
+        return {r["want_id"]: self.ownership(r) for r in rows}
+
+    def mark_owned(self, want_id: int, grade: str) -> bool:
+        """Claim a want once. Only moving another graded copy can amend an existing grade."""
         with self.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM wants WHERE id = ?", (want_id,)).fetchone():
+                raise KeyError(want_id)
+            if c.execute("SELECT 1 FROM owned WHERE want_id = ?", (want_id,)).fetchone():
+                return False
             self.own(c, want_id, grade)
+            return True
 
     @staticmethod
     def own(c: sqlite3.Connection, want_id: int, grade: str) -> None:
@@ -308,13 +450,13 @@ class DB(fkdb.DB):
         )
         return self.wants(enabled_only=True)
 
-    def want_again(self, want_id: int) -> None:
-        with self.tx() as c:
-            c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
-            c.execute(  # an older pause for some days ends here too
-                "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume') WHERE id = ?",
-                (want_id,),
-            )
+    @staticmethod
+    def want_again(c: sqlite3.Connection, want_id: int) -> None:
+        c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
+        c.execute(  # an older pause for some days ends here too
+            "UPDATE wants SET enabled = 1, spec = json_remove(spec, '$.resume') WHERE id = ?",
+            (want_id,),
+        )
 
     def blocked(self) -> set[str]:
         return {r["item_id"] for r in self.all("SELECT item_id FROM blocked")}

@@ -129,6 +129,37 @@ def test_new_view_and_json_api(env, monkeypatch):
     assert db.one("SELECT reason FROM blocked WHERE item_id = '333'")["reason"] == "damaged"
 
 
+def test_auction_rating_and_forecast_on_the_phone_and_web(env, monkeypatch):
+    s, db, client = env
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
+    client.post(
+        "/api/import",
+        json={"wants": [{"set": "DBS", "who": "Vegito", "q": "v", "max": {"any": 40}}]},
+    )
+    for item, price in enumerate((26, 45, 60)):
+        db.run(
+            "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
+            "VALUES (?, ?, 'psa', '-', ?, date('now'), 'Vegito PSA 10')",
+            str(item),
+            db.wants()[0]["_id"],
+            price,
+        )
+    row = {**ROW, "price": "$4.25", "text": "Vegito PSA 10 $4.25 +$5.75 delivery 3 bids 35m left"}
+    sweep.run(db, s, browser=lambda: FakeBrowser([row]))
+
+    tile = client.get("/api/v1/deals").json()["deals"][0]
+    detail = client.get("/api/v1/deals/111/psa").json()
+    assert tile["rating"] == detail["rating"] == "great"
+    assert tile["deal"] and detail["deal"]
+    assert detail["total"] == 10 and detail["expected"] == 45 and detail["max_bid"] == 34.24
+    assert not detail["steal"]
+    assert "$10.00 delivered (78% below market)" in detail["advice"]
+    assert "Expected finish $45 before delivery" in detail["advice"]
+    assert "bid up to $34.24" in detail["advice"]
+    page = plain(client.get("/deal/111/psa").text)
+    assert detail["advice"] in page and "Expected finish $45 before delivery." in page
+
+
 def test_a_sent_alert_is_in_the_notification_history(env, monkeypatch):
     """Once the app is built, an alert sent with no db of its own is kept where the phone reads."""
     _s, _db, client = env

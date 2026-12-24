@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% set base = "/reports/" ~ w._id %}
+{% macro action(key,label,product="",confirm="") %}
+<form method="post" action="{{ base }}/{{ key }}">
+  <input type="hidden" name="stamp" value="{{ stamp }}">
+  {% if product %}<input type="hidden" name="product" value="{{ product }}">{% endif %}
+  {{ fkp.button(label, confirm=confirm) }}
+</form>
+{% endmacro %}
+{% macro percent(number) %}{{ "%+.1f%%" | format(number * 100) if number is not none else "—" }}{% endmacro %}
+{% block title %}{{ w.who }} · Market report{% endblock %}
+{% block foot %}. Prices exclude delivery unless noted.{% endblock %}
+{% block main %}
+{% call fkp.page_head(w.who, level=1, wrap=true, sub=w.set ~ " · " ~ grade ~ " " ~ (star | star),
+  crumbs=[("Reports","/reports?scope=" ~ ("owned" if w._owned else "wants")),("Market report","")]) %}
+  <a class="btn" href="/wants/{{ w._id }}">Card details</a>
+{% endcall %}
+{% if problem %}{{ fkp.notices([("warn",problem)]) }}{% endif %}
+{% if pi.id %}<p><a href="https://www.pokeinvest.io">Prices by PokeInvest</a> · Provider estimates stay separate from observed sales.</p>{% endif %}
+<div class="stats">
+  {{ fkp.stat("90-day median", stats.median | bid or "—") }}
+  {{ fkp.stat("Sales in 90 days", stats.count) }}
+  {{ fkp.stat("Last sold", ("Today" if not stats.age else stats.age ~ "d ago") if stats.age is not none else "—") }}
+  {{ fkp.stat("Evidence", confidence) }}
+</div>
+<section class="panel pad" id="sales">
+  {{ fkp.panel_head("Sales and price movement", lead="One sale per eBay item ID. Each change compares adjacent periods with at least two sales in each.") }}
+  {% if "added" in request.query_params %}<p role="status">{{ request.query_params.get("added") | int }} new {{ "sale" if request.query_params.get("added") == "1" else "sales" }} added to this report.</p>{% endif %}
+  {% if sales_chart %}{{ fkp.chart(sales_chart, desc="Individual sales and the rolling median over 180 days", figures="Inspect sales", value_head="Sold for", label_head="Source and listing") }}{% endif %}
+  <div class="scroll"><table><thead><tr><th>Period</th><th>Sales</th><th>Median</th><th>Previous sales</th><th>Change</th></tr></thead>
+  <tbody>{% for d,r in stats.windows.items() %}<tr><td>{{ d }} days</td><td>{{ r.count }}</td><td>{{ r.median | bid or "—" }}</td><td>{{ r.prior }}</td><td>{{ percent(r.change) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if stats.rows %}<p>Latest sale · {{ stats.rows[0].date }} · {{ stats.rows[0].usd | bid }} · {{ stats.rows[0].source }}</p>{% endif %}
+  {% if guide %}<p>PokeInvest · {{ grade }} · {{ guide.price | bid }} ({{ "last sale" if guide.basis == "last" else "median" }}) · {{ guide.count }} sales · last {{ guide.date }}{% if gap is not none %} · {{ percent(gap) }} against the 90-day median{% endif %}.</p>{% endif %}
+  <details><summary>How to read the evidence</summary>
+    <p>Strong needs five sales in 90 days with one in the last 14. Fair needs three with one in the last 30. A provider estimate over 20% away flags a price check. Sources may share sales or use different date ranges.</p>
+    <p>One listing can sell several copies. Counting it once keeps volume conservative. Existing Sleeper sales take priority. Blocked items and unmatched transactions stay out.</p>
+  </details>
+  {% if extras %}<details><summary>Other grades and printings</summary>{% for item in extras %}<p>{{ item.label }} · {{ item.stats.count }} sales in 90 days · {{ item.stats.median | bid or "—" }}</p>{% endfor %}</details>{% endif %}
+  {% set additions = stats.rows | selectattr("source","eq","PokeInvest") | list %}
+  {% if additions %}<details><summary>Reviewed sales ({{ additions | length }})</summary>
+  {% for row in additions %}<div class="row"><a href="https://www.ebay.com/itm/{{ row.item_id }}">{{ row.date }} · {{ row.usd | bid }} · {{ row.title }}</a>{{ action("remove","Remove",row.item_id) }}</div>{% endfor %}</details>{% endif %}
+</section>
+<section class="panel pad" id="grading">
+  {{ fkp.panel_head("Grade a raw copy", lead="Use the raw sale median or enter a delivered price to model a single submission.") }}
+  <form class="filters" method="get" action="{{ base }}#grading">
+    {{ fkp.text("raw","Raw cost in USD",raw_input,inputmode="decimal",placeholder=(raw.median | bid or "Enter a price"), maxlength=14) }}
+    {{ fkp.button("Calculate") }}{% if raw_input %}<a class="btn" href="{{ base }}#grading">Reset</a>{% endif %}
+  </form>
+  <p>Raw median · {{ raw.median | bid or "—" }} from {{ raw.count }} sales · PSA 10 median · {{ ten.median | bid or "—" }} from {{ ten.count }} sales in 90 days.</p>
+  <p>{{ price | bid or "Raw cost" }} + {{ fees | bid }} grading + {{ shipping | bid }} shipping = <b>{{ model.cost | bid or "—" }}</b></p>
+  <p>PSA 10 rate · <b>{{ model.rate | pct }}</b>{% if model.rate is not none %} · {{ "this printing" if model.own else "set estimate" }}{% endif %}.
+  {% if model.net is not none %}Estimated net per attempt · <b>{{ model.net | bid }} ({{ percent(model.roi) }})</b>.
+  {% else %}A return needs a raw price, a PSA 10 median and a gem rate.{% endif %}
+  {% if model.break_even is not none %}Break-even gem rate · {{ model.break_even | pct }}.{% endif %}</p>
+  <small>Assumes 16% selling costs and zero proceeds below PSA 10. The historical gem rate describes submitted cards. Your copy may grade differently.</small>
+</section>
+<section class="panel pad" id="population">
+  {{ fkp.panel_head("PSA population") }}
+  {% if pop %}<p>{{ pop.source }} · {{ pop.gems }} PSA 10s of {{ pop.total }} graded · {{ (pop.gems / pop.total) | pct }}{% if pop.day %} · updated {{ pop.day }}{% endif %}.</p>{% else %}<p>No matching population yet.</p>{% endif %}
+  {% if growth %}
+    <p>{{ "%+d" | format(history[-1].gems - history[0].gems) }} PSA 10s · {{ "%+d" | format(history[-1].total - history[0].total) }} graded from {{ history[0].day }} to {{ history[-1].day }}.</p>
+    {{ fkp.chart(growth,desc="PSA 10 population by observation date",value_head="PSA 10s") }}
+  {% else %}<p class="muted">Growth needs two dated counts from the same source.</p>{% endif %}
+  {% if pi.id %}{{ action("history","Fetch population history") }}{% endif %}
+</section>
+{% if ct is not none %}{% include "_cardtrader.html" %}{% endif %}
+<section class="panel pad" id="markets">
+  {{ fkp.panel_head("UK and US asking prices",lead="Domestic fixed-price listings only. Prices exclude postage, import charges and taxes. Check the printing in each listing.") }}
+  {% if fx %}<p>$1 = £{{ fx.rate }} · ECB via <a href="https://frankfurter.dev/">Frankfurter</a> · {{ fx.date }}{% if stats.median %} · 90-day sold median in sterling £{{ "%.2f" | format(stats.median * fx.rate) }}{% endif %}.</p>
+  {% else %}<p>No recent exchange rate. Local prices stay in their original currencies.</p>{% endif %}
+  {% if regions %}
+    {% if delta is not none %}<p>The lowest UK ask is <b>£{{ "%.2f" | format(delta | abs) }} {{ "above" if delta >= 0 else "below" }}</b> the lowest US ask.</p>{% endif %}
+    {% for code,country,unit,host in [("GB","UK","£","co.uk"),("US","US","$","com")] %}
+    <details><summary>{{ country }} · {% if regions[code] %}from {{ unit }}{{ "%.2f" | format(regions[code][0].price) }}{% else %}No matching listings{% endif %}</summary>
+    {% for item in regions[code] %}<p><a href="https://www.ebay.{{ host }}/itm/{{ item.item_id }}">{{ unit }}{{ "%.2f" | format(item.price) }} · {{ item.title }}</a></p>{% endfor %}</details>
+    {% endfor %}
+    <p class="muted">Checked {{ ((now - regions.checked) / 60) | int }} minutes ago. Results last six hours.</p>
+  {% endif %}
+  {% if can_compare %}{{ action("compare","Compare eBay UK and US") }}{% else %}<p>This comparison needs an eBay search and a PSA grade.</p>{% endif %}
+</section>
+{% include "_report_sources.html" %}
+{% endblock %}

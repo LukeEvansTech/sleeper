@@ -1,6 +1,6 @@
 """Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain), and
 one of a card few PSA 10s have turned up of. Full sweeps are hours apart, so ``watch`` also reads eBay's newest
-PSA 10 listings five times an hour, a few calls a time, and sweeps at once a want one may belong to.
+PSA 10 listings up to five times an hour, a few calls a time, and sweeps at once a want one may belong to.
 """
 
 import datetime as dt
@@ -32,7 +32,7 @@ QUERIES = (
 # A listing that shows a PSA 10 of its want exists: not a blocked one (another grader's, another
 # finish), one whose photo is another print (once its own photos were read), or one whose label read found a bare card.
 REAL = (
-    "l.kind = 'psa' AND l.star NOT LIKE 'g%' "
+    "l.kind = 'psa' AND l.star NOT LIKE 'g%' AND l.item_id NOT LIKE 'ct%' "
     "AND l.item_id NOT IN (SELECT item_id FROM blocked) "
     "AND (coalesce(json_extract(l.art, '$.verdict'), '') NOT IN ('differs', 'unwanted') "
     "OR l.active AND coalesce(json_extract(l.art, '$.retry'), 0)) "
@@ -40,7 +40,6 @@ REAL = (
     "AND NOT (coalesce(json_extract(l.slab, '$.grader'), '') = 'NONE' "
     "AND coalesce(json_extract(l.slab, '$.sure'), 0))"
 )
-SPARE = 150  # eBay calls kept beyond the next full sweep's: a look and the wants swept after it
 SCARCE = 5  # tell of a new PSA 10 until this many of its card have turned up
 START = "scarce_from"  # kv: the first sweep with that rule
 WANTS = 10  # wants swept after one look, two searches each and up to 25 photo reads in all
@@ -132,8 +131,8 @@ def _label_ok(r, w: dict, s: Settings) -> bool:
 
 def names(q: str, title: str) -> bool:
     """Does a title hold the words of a search: each one, and one of every (a,b) group?"""
-    t = title.lower()
-    terms = re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', q.lower())
+    t = match.unaccent(title.lower()).replace("’", "'")
+    terms = re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', match.unaccent(q.lower()).replace("’", "'"))
     return all(
         any(x.strip(' "') in t for x in term.strip("()").split(","))
         for term in terms
@@ -147,7 +146,7 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     at its price.
     """
     # before the first summary alert, or when the calls left are for the next full sweep
-    if not db.get("baseline_done", False) or quota.short(db, s, SPARE):
+    if not db.get("baseline_done", False) or not quota.optional(db, s):
         return
     wants = [(w, q) for w in db.watched() for kind, q in match.searches(w) if kind == "psa"]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}

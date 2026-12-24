@@ -17,6 +17,15 @@ holds what the code does not say.
 
 - **Mark an alert sent only after the send succeeded.** The alerts table is the ledger; writing it
   first loses the alert for good when the send fails.
+- **Every Gixen snipe needs its own approval.** Only an explicit same-origin POST from the
+  signed-in user with the current ticket can reserve a bid. The passkey session replaces the
+  separate approval key. Enable `SLEEPER_SNIPES=gateway` only after verifying that the gateway
+  protects both web and phone decisions, excludes automation tokens and that network policy
+  restricts direct access. Origin and ticket checks alone cannot authenticate the user.
+  Recheck the auction, exact amount and reservation before Add. Never retry a submission, even
+  after a crash. Scheduled and uncertain bids hold the delivered amount and block the same want
+  or printing until the owner checks Gixen and releases the reservation. Never release a
+  confirmed bid before the end of the auction's final minute.
 - **A crashed sweep says so at once**: `Problem: the sweep crashed`, with the error's name only,
   unless the sweep ran with `--no-notify`. The cluster's alert on the last success is the net
   under it.
@@ -51,8 +60,8 @@ holds what the code does not say.
   number and finish. On a 403 or 429, or an hour of failed reads, it stops for a day and says so once; do not work round that one.
 - **TCGplayer is read with a browser's User-Agent** (owner's decision, 2026-12-10): its listings
   feed answers 403 to any other client, and `tcgplayer.py` sends that one header. Like an eBay
-  search, `listings` returns `None` when every try failed and `[]` only for a product with
-  nothing listed.
+  search, `listings` returns `None` when every try failed and `[]` for a successful read with
+  no matching offers.
 - **A want with `"foil": true` in its spec takes a PSA listing only when the slab label says foil.**
   Titles leave the finish out, so the label read decides; a label whose finish could not be read is
   inconclusive and the listing stays. A raw copy has no label, so its title must say foil. The key
@@ -76,10 +85,20 @@ holds what the code does not say.
   folder's size. A live deal also keeps every photo of its listing at eBay's largest, byte for byte
   (owner's decision, 2026-12-14: raw copies are judged for grading from them), after the alerts and
   for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
-  and leaves a kept gallery as it is). Deals only,
-  until retention and the volume's size are settled.
+  and leaves a kept gallery as it is). Deals only, so the volume holds them.
+- **Never prune `photos/`** (owner's decision, 2026-12-23), even once a listing has ended:
+  when the volume fills, grow it. `pictures.prune` covers `img/` only.
+- **CardTrader and TCGplayer offers belong only on individual cards.** Keep only seller
+  conditions Mint and Near Mint, including on cached offers. Use `feed_listings` for the
+  homepage, search, global counts, deal alerts, baseline and summary, even for price drops
+  and inexpensive PSA 10s. Keep source health and historical alert records intact.
 - **A TCGplayer listing is a raw listing whose item ID starts `tcg`.** eBay's raw search and the
   TCGplayer read each retire only their own rows, and nothing asks eBay about a `tcg` ID.
+- **CardTrader listings start with `ct`.** Worldwide English offers stay on the printing. Only
+  US and UK sellers with USD or convertible GBP asks from snapshots under 26 hours old enter
+  sweeps for comparison before delivery and fees. Keep these out of eBay checks, sales
+  and scarcity counts. Like TCGplayer, record
+  CardTrader after `runs.finish` if eBay is down.
 - **TCGplayer is a source of its own in the run ledger. When eBay is down it is recorded after
   `runs.finish`, not before.** That sweep has failed and says so at once; with a second source read
   by then, fieldkit would also send its alert about a source failing for three days, for the same

@@ -1,0 +1,32 @@
+<section class="panel pad" id="sources">
+  {{ fkp.panel_head("Market references") }}
+  {% if w.set == "PKM" %}
+    <p><a href="https://www.pokeinvest.io">Prices by PokeInvest</a> · {{ pi_quota.ready }}/{{ pi_quota.plan.burst }} requests ready. Cached results last a day. {{ pi_quota.message }}</p>
+    {% if pi.id %}
+      <p><b>{{ pi.name }} · {{ pi.set }}</b> · {{ pi.id }}{% if pi.product %} · <a href="https://www.tcgplayer.com/product/{{ pi.product }}">TCGplayer {{ pi.product }}</a>{% endif %} · checked {{ ((now - pi.checked) / 86400) | int }} days ago.</p>
+      <p>Raw reference · {{ pi.get("raw") | bid or "—" }}{% if not guide %} · No {{ grade }} reference returned{% endif %}.</p>
+      <div class="row">
+        {{ action("poke","Refresh reference") }}
+        {% if can_sales %}{{ action("sales","Review eBay sales") }}{% endif %}
+        {{ action("disconnect","Unlink",confirm="Remove this match, its population history and reviewed sales from reports?") }}
+      </div>
+    {% else %}
+      {% if pi.choices %}
+        <p>Check the name, number, set, language and finish on the linked page before matching. Only link the exact printing.</p>
+        {% for c in pi.choices %}<div class="row">
+          <a href="{{ c.url }}">{{ c.name }} · {{ c.set }}</a>
+          {{ action("poke","Match printing",c.id) }}
+        </div>{% endfor %}
+      {% elif pi.paused %}<p>Automatic lookups for this card are paused until you request a new lookup.</p>
+      {% elif pi %}<p>No matches returned. You can try again after the cache refreshes.</p>{% endif %}
+      {{ action("poke","Look up product" if w.tcgplayer else "Find matches") }}
+    {% endif %}
+  {% elif can_magic %}
+    {% if magic %}<p>Scryfall · {{ magic.name }} · {{ magic.code | upper }} #{{ magic.no }} · checked {{ ((now - magic.checked) / 86400) | int }} days ago.</p>
+    {% for q in magic.quotes %}<p>{{ q.finish }} · {{ q.price | bid }}</p>{% else %}<p>No raw prices reported.</p>{% endfor %}{% endif %}
+    {{ action("magic","Check Scryfall raw prices") }}
+  {% elif arena %}
+    <p>Possible raw match from <a href="https://tcgcsv.com/">TCGCSV</a> · <a href="https://www.tcgplayer.com/product/{{ arena.product }}">{{ arena.name }}</a> · {{ arena.number }} {{ arena.rarity }} · {{ arena.finish }} · {{ arena.price | bid }}.</p>
+    <p class="muted">Checked {{ ((now - arena.checked) / 86400) | int }} days ago. Verify the artwork and parallel before using this price.</p>
+  {% else %}<p>No additional reference available for this printing yet.</p>{% endif %}
+</section>

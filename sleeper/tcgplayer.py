@@ -26,7 +26,12 @@ UA = (
 # more than 50 of them; page with "from" then.
 BODY = {
     "filters": {
-        "term": {"sellerStatus": "Live", "channelId": 0, "language": ["English"]},
+        "term": {
+            "sellerStatus": "Live",
+            "channelId": 0,
+            "language": ["English"],
+            "condition": match.OFFER_CONDITIONS,
+        },
         "range": {"quantity": {"gte": 1}},
         "exclude": {"channelExclusion": 0},
     },
@@ -42,7 +47,10 @@ def product_url(product: int) -> str:
 
 
 def listing_url(item_id: str, w: dict) -> str:
-    """Where to buy a listing: its eBay page, or for a TCGplayer row the product's listings."""
+    """Open the seller's eBay listing or the marketplace page for the exact printing."""
+    if item_id.startswith("ct"):
+        blueprint = item_id[2:].partition("-")[0]
+        return f"https://www.cardtrader.com/en/cards/{int(blueprint)}"
     if not item_id.startswith(PREFIX):
         return f"https://www.ebay.com/itm/{item_id}"
     return product_url(w["tcgplayer"]) if w.get("tcgplayer") else "https://www.tcgplayer.com/"
@@ -61,12 +69,14 @@ def _post(product: int) -> Any:
 def listings(
     product: int, tries: int = 3, wait: float = 20, post: Callable[[int], Any] = _post
 ) -> list[dict] | None:
-    """[{id, usd, ship, foil, title}] for one product; None when every try failed, [] only when the feed
-    itself says nothing is listed (the same contract as an eBay search)."""
+    """Return qualifying offers, [] for no matches or None when every read failed."""
     for attempt in range(tries):
         try:
             res = post(product)["results"][0]
-            out = [
+            rows = res["results"]
+            if res["totalResults"] and not rows:
+                raise ValueError(f"{res['totalResults']} listings counted, none returned")
+            return [
                 {
                     "id": f"{PREFIX}{int(x['listingId'])}",  # the feed sends 679589853.0
                     "usd": float(x["price"]),
@@ -76,11 +86,9 @@ def listings(
                     f"{'non-foil' if x['printing'] == 'Normal' else x['printing']}, "
                     f"sold by {x['sellerName']} on TCGplayer",
                 }
-                for x in res["results"]
+                for x in rows
+                if match.mint_condition(x.get("condition"))
             ]
-            if res["totalResults"] and not out:
-                raise ValueError(f"{res['totalResults']} listings counted, none returned")
-            return out
         except Exception as e:  # pylint: disable=broad-exception-caught
             log.warning(
                 "TCGplayer product %s, try %d: %s: %s", product, attempt + 1, type(e).__name__, e

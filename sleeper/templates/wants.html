@@ -1,33 +1,67 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% import "_find.html" as filter_box %}
 {% import "_views.html" as views with context %}
-{% set cards = views.now("wants") | trim == "cards" %}
-{% block title %}Wants{% endblock %}
+{% set cards = view_now(request.query_params, "wants") == "cards" %}
+{% block title %}Wanted{% endblock %}
 {% block main %}
-{% call fkp.page_head("Wants", wants | length, "want", level=1) %}<a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
+{% call fkp.page_head("Wanted", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
 {% set q = request.query_params %}
-{% set held = q.get("held", "") %}
-<form class="panel filters" method="get" action="/wants" aria-label="Filter wants">
-  {{ fkp.select("set", "Set", sets | select | list, cur_set, "All sets") }}
-  {{ fkp.select("held", "My copies", [("none", "Nothing held"), ("submit", "To submit"), ("grading", "In grading")], held, "All") }}
-  {% if cards and not held %}{{ fkp.select("only", "Show", [("wanted", "Wanted and held")], q.get("only", ""), "Full sets") }}
-  {% elif q.get("only") %}<input type="hidden" name="only" value="{{ q.only }}">{% endif %}
-  {% if cards %}{{ fkp.select("marks", "Held pills", [("off", "Hidden")], q.get("marks", ""), "Shown") }}
-  {% elif q.get("marks") %}<input type="hidden" name="marks" value="{{ q.marks }}">{% endif %}
-  {{ fkp.select("sort", "Sort", [("name", "Name")], "name" if q.get("sort") == "name" else "", "Card number") }}
+<form class="panel filters" method="get" action="/wants" aria-label="Filter wants" data-find="wants">
+  {{ fkp.text("q", "Search", q.get("q", ""), type="search", grow=true, placeholder="Card, set or number", autocomplete="off", spellcheck=false) }}
+  {% if held %}<input type="hidden" name="held" value="{{ held }}">{% endif %}
   {{ views.keep("wants") }}
-  {{ filter_box.box(q.get("q", "")) }}
+  {% if not cards %}
+    {{ fkp.select("group", "Group by", [("held", "My copies")], q.get("group", ""), "Franchise") }}
+  {% elif q.get("group") == "held" %}<input type="hidden" name="group" value="held">{% endif %}
+  <details class="fold-btn"{% if cur_set or q.get("sort") or (cards and (q.get("only") or q.get("marks"))) %} open{% endif %}>
+    <summary class="btn">Sort and filters</summary>
+    {{ fkp.select("set", "Set", sets | select | list, cur_set, "All sets") }}
+    {{ fkp.select("sort", "Sort", [("name", "Name")], "name" if q.get("sort") == "name" else "", "Card number") }}
+    {% if cards and not held %}{{ fkp.select("only", "Show", [("wanted", "Wanted and held")], q.get("only", ""), "Full sets") }}
+    {% elif q.get("only") %}<input type="hidden" name="only" value="{{ q.only }}">{% endif %}
+    {% if cards %}{{ fkp.select("marks", "Held pills", [("off", "Hidden")], q.get("marks", ""), "Shown") }}
+    {% elif q.get("marks") %}<input type="hidden" name="marks" value="{{ q.marks }}">{% endif %}
+  </details>
   {{ fkp.buttons(fk.href("/wants", view=q.get("view"))) }}
 </form>
-{{ views.switch("/wants", "wants") }}
+<div class="page-head">
+  <div>{{ fkp.filter_links("/wants", q, "held", held_choices, held, label="My copies") }}</div>
+  <div>{{ views.switch("/wants", "wants") }}</div>
+</div>
+<div class="stack" id="wants">
 {% if not (tiles if cards else groups) %}
 <div class="panel">{{ fkp.empty("No wants" ~ (" in " ~ cur_set if cur_set) ~ (" match this filter" if held else " yet"), "", "Add card", "/wants/new") }}</div>
 {% elif cards %}
 {% for franchise, subs in tiles %}
 <section class="panel" data-find-group>
   {{ fkp.panel_head(franchise) }}
-  <div class="pad">{{ fkp.picture_grid(subs, "card", level=3) }}</div>
+  <div class="pad">
+  {% set franchise_id = loop.index %}
+  {% for name, items in subs %}
+    {% set prefix = "wants-" ~ franchise_id ~ "-" ~ loop.index ~ "-" %}
+    {{ fkp.page_head(name, items | length, "card", level=3) }}
+    <ul class="grid">
+    {% for t in items %}
+      <li class="cell{{ ' is-closed' if t.closed }}" data-q="{{ t.q }}" id="{{ t.id }}">
+        {% call fkp.picture_tile(t.pic, t.name, t.href, prefix ~ loop.index, pictures.original(t.pic)) %}
+          <span class="t">{{ t.name }}</span>
+          {% if t.caption %}<span>{{ t.caption }}</span>{% endif %}
+          {% if t.want %}
+            {% set live, deals = counts.get(t.want, (0, 0)) %}
+            <span class="row">
+              <small class="muted num">{{ live }} live</small>
+              {% if t.paused %}{{ fkp.badge("Paused") }}
+              {% elif deals %}{{ fkp.badge(fkp.count(deals, "deal"), "ok") }}{% endif %}
+              {% if t.want in never %}{{ fkp.badge("Never matches", "warn") }}{% endif %}
+            </span>
+          {% endif %}
+        {% endcall %}
+        {% if t.want %}<a class="btn" href="/wants/{{ t.want }}/owned" aria-label="Mark {{ t.name }} as owned">{{ own.title }}</a>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  {% endfor %}
+  </div>
 </section>
 {% endfor %}
 {% else %}
@@ -42,16 +76,16 @@
   {% for w in items %}
   {% set c = counts.get(w._id, (0, 0)) %}
   {% set t = thumbs.get(w._id) %}
-  <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }}">
+  <tr id="want-{{ w._id }}" data-q="{{ find.want(w) }} {{ name.partition(' · ')[0] }}">
     <td><div class="item">
-      {% if t %}{{ fkp.picture('/refs/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
-      <div><b><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small>{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %} · <a href="/wants/{{ w._id }}">Edit</a></small></div>
+      {% if t %}{{ fkp.picture('/small/' ~ t.name, w.who, full='/refs/' ~ t.name, id=w._id) }}{% endif %}
+      <div><b><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.who }}</a></b>{% if marks[w._id] %} {{ fkp.badge(marks[w._id], "ok") }}{% endif %} <small><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ w.set }}{% if w.cards %} · {{ w.cards }}{% endif %}{% if t and t.total > 1 %} · {{ t.kept }} of {{ t.total }} arts{% endif %}</a> · <a href="/wants/{{ w._id }}">Edit</a> · <a href="/wants/{{ w._id }}/owned">{{ own.title }}</a></small></div>
     </div></td>
-    <td data-label="PSA 10 ceiling">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</td>
-    <td data-label="Raw ceiling">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</td>
+    <td data-label="PSA 10 ceiling"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% for k, v in (w.max or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% else %}<span class="muted">Default</span>{% endfor %}</a></td>
+    <td data-label="Raw ceiling"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% if w.raw is sameas false %}Off{% else %}{% for k, v in (w.rawmax or {}).items() %}{{ k | star or k }} <span class="num">{{ v | money }}</span> {% endfor %}{% if w.raw_max %}<span class="num">{{ w.raw_max | money }}</span>{% elif not w.rawmax %}<span class="muted">Default</span>{% endif %}{% endif %}</a></td>
     <td class="r num" data-label="Live"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{{ c[0] }}</a></td>
     <td class="r num" data-label="Deals"><a href="/?want={{ w._id }}&amp;show=deals&amp;from=table">{{ c[1] or 0 }}</a></td>
-    <td data-label="State">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused until ' ~ w.resume if w.resume else 'Paused') }}{% endif %}</td>
+    <td data-label="State"><a href="/?want={{ w._id }}&amp;show=all&amp;from=table">{% if w._enabled %}Watching{% else %}{{ fkp.badge('Paused until ' ~ w.resume if w.resume else 'Paused') }}{% endif %}{% if w._id in never %} {{ fkp.badge("Never matches", "warn") }}{% endif %}</a></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -60,7 +94,13 @@
 </section>
 {% endfor %}
 {% endif %}
-{{ filter_box.script(tiles | map(attribute=1) | sum(start=[]) if cards else []) }}
+</div>
+<script>
+  // moving a set, or saving the defaults, comes back to the search in the address, which changes as you type
+  document.addEventListener("submit", (event) => {
+    if (event.target.method === "post") event.target.action = event.target.action.split("?")[0] + location.search;
+  });
+</script>
 {% if sets | length > 1 %}
 <section class="panel">
   {{ fkp.panel_head("Set order", lead="Orders the franchises here, and the sets on Deals and in the Set menu.") }}

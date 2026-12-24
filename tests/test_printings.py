@@ -1,6 +1,7 @@
 """Another printing of a wanted Magic card: told by the title's number or the photo's drawing."""
 
 import json
+import time
 import urllib.error
 
 import pytest
@@ -86,6 +87,47 @@ def test_scryfall_names_the_numbers_and_only_the_other_drawings(env):
     assert [name for name, *_ in got["art"]] == ["print-fic-4.jpg", "print-old-9.jpg"]
     printings.others(db, db.wants()[0])
     assert len(asked) == 2  # kept
+
+
+def test_an_alias_reprinted_with_the_same_number_and_drawing(env, monkeypatch):
+    db, s, asked = env
+    reprint = card("0212", "border", code="mh2") | {"set_name": "Modern Horizons 2"}
+    ambiguous = card("212", "border", code="one")
+    monkeypatch.setattr("test_printings.EVERY", [*EVERY, reprint, ambiguous])
+    db.save_want(
+        TERRA
+        | {
+            "who": "Other name (Terra, Herald of Hope) FIC #212 Surge Foil",
+            "magic_names": ["Other name", "Terra, Herald of Hope"],
+            "magic_set": "Final Fantasy Commander",
+            "catalogue": "mtg|en|fic|212",
+        },
+        1,
+    )
+    listing(db, "1", "Terra #212 MH2", deal=1)
+    listing(db, "2", "Modern Horizons 2 Terra #212", deal=1)
+    listing(db, "3", "Terra #212 one of a kind", deal=1)
+    assert printings.check(db, s, deals=True) == 2
+    assert live(db) == ["3"] and len(asked) == 2
+
+
+@pytest.mark.parametrize("kept", [{"names": ["terra herald of hope"]}, {}])
+def test_an_older_kept_reply_is_asked_again_once_for_other_sets(env, monkeypatch, kept):
+    db, _, asked = env
+    w = db.wants()[0] | {"magic_names": ["Other name", "Terra, Herald of Hope"]}
+    old = {k: v for k, v in printings.NONE.items() if k != "same_number"}
+    db.put("printings:fic:212", old | kept | {"at": time.time()})
+    printings.others(db, db.wants()[0])
+    assert not asked  # a want without two names has no use for it
+
+    def fail(url):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, 404 if not kept else 500, "no", {}, None)
+
+    monkeypatch.setattr(photos, "_get", fail)
+    for _ in range(3):
+        assert printings.others(db, w)["same_number"] == []
+    assert len(asked) == 1
 
 
 def test_a_number_that_is_another_card_tells_nothing(env):
@@ -289,9 +331,9 @@ def test_a_listing_taken_off_is_shown_on_its_card_and_put_back_for_good(env, mon
 def test_only_a_listing_the_want_would_still_take_can_be_put_back(env):
     db, s, _ = env
     now = "2026-12-01T10:00"
-    for n in range(1, 8):
+    for n in range(1, 9):
         listing(db, str(n), "Terra Surge Foil #223")
-    assert printings.check(db, s, deals=False) == 7
+    assert printings.check(db, s, deals=False) == 8
     db.run("UPDATE listings SET art = NULL")  # as saving the want does
     db.run("INSERT INTO blocked (item_id, reason) VALUES ('1', 'fake')")
     db.run(
@@ -299,10 +341,17 @@ def test_only_a_listing_the_want_would_still_take_can_be_put_back(env):
         "VALUES ('2', 'sold', ?, ?)",
         *(now, now),
     )
+    db.run(  # eBay said the listing is gone
+        "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "
+        "VALUES ('8', 'missing', ?, ?)",
+        *(now, now),
+    )
     db.run("UPDATE listings SET auction = 1, ends = ? WHERE item_id = '3'", now)
     db.run("UPDATE listings SET auction = 1, ends = '2999-01-01T10:00' WHERE item_id = '4'")
     assert {r["item_id"] for r in printings.taken_off(db, s, 1)} == {"4", "5", "6", "7"}
-    assert not any(printings.put_back(db, s, 1, n) for n in ("1", "2", "3"))  # an old page's press
+    assert not any(
+        printings.put_back(db, s, 1, n) for n in ("1", "2", "3", "8")
+    )  # an old page's press
     run = sweep.runs.start(db, "schedule")  # its searches skipped the listing, and then Luke
     assert printings.put_back(db, s, 1, "4")
     sweep.store(db, run, [], [], [(1, "raw")])  # it does not retire what Luke put back
@@ -319,3 +368,42 @@ def test_the_reason_names_the_printing_as_its_number_is_written():
     said = printings._why  # pylint: disable=protected-access
     assert said("print-ppro-2025_3.jpg") == "The photo looks like PPRO #2025-3"
     assert said("551b") == "The title says #551b"
+    assert said("Modern Horizons 2") == "The title says Modern Horizons 2"  # another set's reprint
+
+
+@pytest.mark.parametrize("verdict", ["match", "differs"])
+def test_no_photo_or_other_search_takes_a_listing_put_back(env, monkeypatch, verdict):
+    db, s, _ = env
+    two = db.save_want(TERRA | {"family": 1, "who": "Terra, Herald of Hope FIC #212 alternate"})
+    listing(db, "111", "Terra Surge Foil #212", deal=1)
+    monkeypatch.setattr(  # the sibling's art, or neither's
+        photos,
+        "check",
+        lambda w, *_: photos_say(verdict if w["_id"] == two else "differs"),
+    )
+    wants = {w["_id"]: w for w in db.wants()}
+
+    def after_the_check():
+        db.run("UPDATE listings SET art = NULL, want_id = 1")
+        sweep.photo_check(db, s, None, wants, 1)
+        r = db.one("SELECT want_id, art FROM listings")
+        return r["want_id"], r["art"] and json.loads(r["art"])["verdict"]
+
+    assert after_the_check() == ((two, "match") if verdict == "match" else (1, "differs"))
+    db.run(
+        "INSERT INTO printing_checks (item_id, want_id, basis, img, other, made) "
+        "VALUES ('111', 1, ?, '', '', 0)",
+        printings.KEPT,
+    )
+    assert after_the_check() == (1, None)
+    # a search for the other want, begun before Put back
+    row = dict(db.one("SELECT * FROM listings")) | {"want_id": two}
+    sweep.store(db, 2, [row], [], [])
+    assert db.one("SELECT want_id FROM listings")["want_id"] == 1
+    db.run("DELETE FROM wants WHERE id = 1")
+    sweep.store(db, 3, [row], [], [])
+    assert db.one("SELECT want_id FROM listings")["want_id"] == two
+
+
+def photos_say(verdict):
+    return {"verdict": verdict, "score": 1, "ref": None, "photo": "111.jpg"}

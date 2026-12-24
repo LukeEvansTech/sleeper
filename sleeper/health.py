@@ -16,9 +16,10 @@ from typing import Any, Protocol
 
 from fieldkit import notify, runs, scheduler
 
-from . import match, photos, tcgplayer
+from . import match, photos, printings, tcgplayer
 from .config import Settings
 from .db import DB
+from .ebay_api import BrowseAPI
 
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
 KEEP_RUNS = 30  # tallies older than this many runs are deleted
@@ -59,31 +60,35 @@ def ebay_read(  # pylint: disable=too-many-arguments,too-many-positional-argumen
     if down:
         runs.source(db, run_id, "eBay", error=down, seconds=seconds)
         return
-    count = sum(not i.startswith(tcgplayer.PREFIX) for i, _ in items)
+    count = sum(not i.startswith((tcgplayer.PREFIX, "ct")) for i, _ in items)
     lost = any(not x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
     runs.source(db, run_id, "eBay", count, partial=lost or cut, seconds=seconds)
 
 
-def tcgplayer_read(
+def other_reads(
     db: DB,
     run_id: int,
     items: Iterable[tuple[str, str]],
     searched: list[tuple[int, str]],
     failed: list[str],
 ) -> None:
-    """Record TCGplayer as a source of a sweep: ``items`` is the (id, kind) of each listing. A sweep
-    with no want that uses it records nothing."""
+    """Count other marketplaces separately. The daily report tracks CardTrader API failures."""
+    offers = sum(i.startswith("ct") for i, _ in items)
+    if offers:
+        runs.source(db, run_id, "CardTrader", offers)
     lost = any(x.endswith(f"({tcgplayer.PREFIX})") for x in failed)
-    if any(kind == tcgplayer.PREFIX for _, kind in searched):
+    read = any(kind == tcgplayer.PREFIX for _, kind in searched)
+    if read:
         count = sum(i.startswith(tcgplayer.PREFIX) for i, _ in items)
         runs.source(db, run_id, "TCGplayer", count, partial=lost)
+    elif lost:
+        runs.source(db, run_id, "TCGplayer", error="every read failed")
+    if read or offers:
         db.run(  # the total, for a run that was closed before this
             "UPDATE runs SET listings = "
             "(SELECT sum(count) FROM run_sources WHERE run_id = runs.id) WHERE id = ?",
             run_id,
         )
-    elif lost:
-        runs.source(db, run_id, "TCGplayer", error="every read failed")
 
 
 def note(s: Settings, run: Any) -> str:
@@ -212,7 +217,11 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
         dropped = sum(reasons.values())
         if dropped and reasons["words"] * 2 >= dropped:
             w = wants[wid]
-            words = w.get("match") or ("" if "q" in w else w["who"])
+            words = w.get("match") or " or ".join(
+                match.magic_short(name) for name in w.get("magic_names", [])
+            )
+            if not words and "q" not in w:
+                words = w["who"]
             out.append(
                 {
                     "want_id": wid,
@@ -271,6 +280,17 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
 def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The want checks the ops page shows."""
     return {"never": never_matches(db), "dupes": duplicates(db, refs_dir)}
+
+
+def check_searches(db: DB, s: Settings, w: dict) -> dict:
+    """Check the current searches without changing listings or sending alerts."""
+    stored = {
+        (r["item_id"], r["kind"]): r["want_id"]
+        for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
+    }
+    with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
+        off = printings.wrong(db, s).get(w["_id"], set())
+        return explain(w, b, db.blocked() | off, stored)
 
 
 def explain(

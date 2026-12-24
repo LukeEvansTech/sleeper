@@ -143,7 +143,7 @@ class Verdict:
     max_bid: float | None = None  # the limit in whole dollars; the Gixen amount is `snipe`
     snipe: float | None = None
     limit_why: str = ""
-    expected: float | None = None  # a running auction's likely finish, landed
+    expected: float | None = None  # estimated winning bid before delivery, when there are comps
     held: bool = False  # a running auction is never a deal on its bid so far
     buy_to_grade: bool = False
     median: float | None = None  # same kind and star bucket, 90 days
@@ -157,6 +157,7 @@ class Verdict:
     pop: tuple[int, int] | None = None  # (PSA 10s, total graded) for this card
 
     bargain: bool = False  # a PSA 10 under $50: a deal whatever the ceiling and recent sales say
+    alert_rating: str = ""  # rank individual alerts by likely cost, even on a low opening bid
 
     @property
     def steal(self) -> bool:
@@ -180,9 +181,10 @@ class Verdict:
         """Under the ceiling is not enough: the price must also beat recent sales, or grading must pay."""
         if self.held:
             return False
-        if self.snipeable or self.bargain:
+        if self.snipeable or self.bargain or self.buy_to_grade:
             return True
-        return self.rating in ("great", "good", "unknown") or self.buy_to_grade
+        # A low current bid alone cannot qualify an auction with a known market price.
+        return self.expected is None and self.rating in ("great", "good", "unknown")
 
 
 # eBay US bid increments: (current bid at or above, increment), in cents.
@@ -208,6 +210,20 @@ def increment(current: float) -> float:
     return step / 100
 
 
+def bid_cents(limit: float) -> int:
+    """Round down a dollar limit, ignoring floating point noise at whole cents."""
+    return math.floor(round(limit * 100, 6))
+
+
+def minimum_bid(current: float, bids: int) -> int:
+    """Next acceptable bid in cents. The opening price needs no increment."""
+    return max(1, round(current * 100) + (round(increment(current) * 100) if bids else 0))
+
+
+# Shared with the bid editor. Exact amounts entered by hand never use this filter.
+COMMON_ENDINGS = (*range(0, 100, 5), 1, 99)
+
+
 def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> float | None:
     """The amount to enter in Gixen: just under the limit, avoiding the round amounts other bidders use.
 
@@ -216,16 +232,21 @@ def snipe_bid(limit: float, current: float | None = None, bids: int = 1) -> floa
     or the opening price itself while there are no bids), or when nothing positive is left."""
     if not math.isfinite(limit) or limit <= 0:
         return None
-    cents = math.floor(round(limit * 100, 6))
-    while cents > 0 and (cents % 5 == 0 or cents % 100 in (1, 99)):
+    cents = bid_cents(limit)
+    while cents > 0 and cents % 100 in COMMON_ENDINGS:
         cents -= 1
     if cents <= 0:
         return None
-    if current is not None:
-        need = round(current * 100) + (round(increment(current) * 100) if bids else 0)
-        if cents < need:
-            return None
+    if current is not None and cents < minimum_bid(current, bids):
+        return None
     return cents / 100
+
+
+def review_bid(limit: float, current: float, bids: int) -> float | None:
+    """Leave about three 1% taps below the limit if the auction still allows it."""
+    # Once the minimum overtakes that suggestion, use a stable upper bid. Tracking
+    # each price rise here would invalidate tickets and send repeated alerts.
+    return snipe_bid(limit / 1.03, current, bids) or snipe_bid(limit, current, bids)
 
 
 def hours_left(listing: dict, now: dt.datetime | None = None) -> float | None:
@@ -246,6 +267,29 @@ def _pct(a: float, b: float) -> str:
     return f"{a / b:.0%}"
 
 
+def _market_rating(total: float, median: float) -> str:
+    ratio = total / median
+    if ratio <= 0.75:
+        return "great"
+    if ratio <= 0.92:
+        return "good"
+    if ratio <= 1.08:
+        return "fair"
+    return "high"
+
+
+def _auction_outlook(usd: float, ship: float | None, median: float) -> str:
+    if usd >= median:
+        where = "at" if usd == median else "above"
+        return f"The bid is already {where} the ${median:,.0f} sold median"
+    total = usd + (ship or 0)
+    current = f"${total:,.2f} delivered" if ship is not None else f"${usd:,.2f} bid"
+    discount = round(100 * (1 - total / median))
+    if discount:
+        current += f" ({abs(discount)}% {'below' if discount > 0 else 'above'} market)"
+    return f"Now {current}. Expected finish ${median:,.0f} before delivery (sold median)"
+
+
 def assess(
     listing: dict,
     w: dict,
@@ -257,6 +301,9 @@ def assess(
     now: dt.datetime | None = None,
 ) -> Verdict:
     kind, star, usd = listing["kind"], listing["star"], float(listing["usd"])
+    shop = (
+        listing["title"].partition(" · ")[0] if listing.get("item_id", "").startswith("ct") else ""
+    )
     ship = listing.get("ship")
     total = usd + (ship or 0)
     cap = listing.get("cap")
@@ -270,7 +317,8 @@ def assess(
     ship_txt = (
         "free delivery" if ship == 0 else f"${ship:,.2f} delivery" if ship else "delivery not shown"
     )
-    reasons.append(f"${usd:,.2f} + {ship_txt} = ${total:,.2f} landed at the Oregon address")
+    if not shop:
+        reasons.append(f"${usd:,.2f} + {ship_txt} = ${total:,.2f} landed at the Oregon address")
 
     if cap is not None:
         if total <= cap:
@@ -280,31 +328,28 @@ def assess(
 
     same = ten if kind == "psa" else raw
     label = match.label(kind, star)
-    ratio = None
-    expected = total
-    if running and same:
-        # Bids rise, mostly at the end: judge the likely finish, not the bid so far. Sold comps
-        # are item prices, so the finish lands with this listing's delivery on top.
-        expected = max(total, same.median + (ship or 0))
+    # Sold prices exclude delivery. Keep it in the cost for ceilings and grading.
+    expected = max(usd, same.median) if running and same else None
+    expected_total = expected + (ship or 0) if expected is not None else total
     if same:
-        ratio = expected / same.median
+        rating = _market_rating(total, same.median)
         reasons.append(
             f"{_pct(total, same.median)} of the {label} sold median ${same.median:,.0f} "
             f"({same.count} sale{'s' * (same.count != 1)} in 90 days, ${same.low:,.0f}-${same.high:,.0f}, "
             f"last {same.last})"
         )
-        if running and expected > total:
+        if running and usd < same.median and ship:
             reasons.append(
-                f"Auction still running: expected to finish near the ${same.median:,.0f} median, "
-                f"not the ${total:,.2f} bid so far"
+                f"At the sold median, this auction would cost ${expected_total:,.2f} with delivery"
             )
     else:
+        rating = "unknown" if cap is None or total > cap else "good"
         reasons.append(f"No {label} sales of this card recorded in the last 90 days")
 
     grade_cost = None
     buy_to_grade = False
-    if rate:
-        base, what = (expected, "this copy") if kind == "raw" else (None, "")
+    if rate and not shop:
+        base, what = (expected_total, "this copy") if kind == "raw" else (None, "")
         if kind != "raw" and raw:
             base, what = raw.median, f"a raw copy at the ${raw.median:,.0f} median"
         if base is not None:
@@ -314,24 +359,13 @@ def assess(
                 f"÷ {rate:.0%} gem rate ({rate_src}) = ${grade_cost:,.0f} per PSA 10"
             )
 
-    if ratio is None:
-        rating = "unknown" if cap is None or total > cap else "good"
-    elif ratio <= 0.75:
-        rating = "great"
-    elif ratio <= 0.92:
-        rating = "good"
-    elif ratio <= 1.08:
-        rating = "fair"
-    else:
-        rating = "high"
-
     held = False
     if running:
         if not same:  # no comps: the finish is unknowable, so only the last hour counts
             held = left is None or left > FINAL_WINDOW_H
             if held:
                 rating = "unknown"
-        elif cap is not None and expected > cap:
+        elif cap is not None and expected_total > cap:
             held = True  # even the likely finish is over the ceiling
 
     if kind == "psa":
@@ -412,11 +446,7 @@ def assess(
             snipe = snipe_bid(limit, usd, _bid_count(listing))
             limit_why = f"The lower of {why}" + (f", less ${ship:,.2f} delivery" if ship else "")
             if running and same:
-                finish = (
-                    f"Auction: likely to finish near ${expected:,.0f} (sold median)"
-                    if expected > total
-                    else f"Auction: the bid is already at the ${same.median:,.0f} sold median"
-                )
+                finish = _auction_outlook(usd, ship, same.median)
             elif running:
                 finish = "Auction: no sold median to judge the finish by"
             else:
@@ -450,6 +480,13 @@ def assess(
 
     star_txt = f"{match.star_label(star)} ".lstrip()
     headline = f"{w['who']} {star_txt}{label} ${total:,.0f}"
+    if shop:
+        headline = f"{shop} · {w['who']} {star_txt}{label} ${usd:,.2f} before delivery and fees"
+        advice = f"{listing['title']}. Check the condition, delivery and fees on CardTrader."
+        if listing.get("cur") == "GBP":
+            advice += " Converted from GBP."
+        if kind == "psa":
+            advice += " The seller supplied the grade."
     return Verdict(
         rating,
         headline,
@@ -460,7 +497,7 @@ def assess(
         max_bid,
         snipe,
         limit_why,
-        expected if running else None,
+        expected,
         held,
         buy_to_grade,
         median=same.median if same else None,
@@ -472,4 +509,5 @@ def assess(
         gem_own=pop_total >= 10,
         pop=(pop_gems, pop_total) if pop_total else None,
         bargain=cheap,
+        alert_rating=_market_rating(expected_total, same.median) if running and same else rating,
     )

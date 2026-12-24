@@ -17,7 +17,13 @@ h2 { font-size: 20px; margin: 32px 0 12px; }
 .jump a { color: inherit; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; break-inside: avoid; }
-.card img, .card .none { display: block; width: 100%; aspect-ratio: 5 / 7; object-fit: cover; border-radius: 6px; background: var(--line); }
+.card img, .card .none { display: block; width: 100%; aspect-ratio: 5 / 7; object-fit: contain; border-radius: 6px; background: var(--line); }
+button { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+html:has(#photo:popover-open) { overflow: hidden; }
+#photo { padding: 0; border: 0; background: var(--panel); }
+#photo::backdrop { background: rgb(0 0 0 / 75%); }
+#photo button { cursor: zoom-out; }
+#photo img { display: block; width: 94vw; height: 90dvh; object-fit: contain; }
 .card .none { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .name { font-weight: 600; font-size: 13px; margin: 8px 0 2px; overflow-wrap: anywhere; }
 .code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
@@ -44,7 +50,7 @@ h2 .count { font-size: 14px; font-weight: 400; color: var(--muted); }
 <div class="grid">
 {% for c in g.cards %}
 <div class="card">
-  {% if c.img %}<img src="{{ c.img }}" alt="{{ c.who }}">{% else %}<span class="none">No picture</span>{% endif %}
+  {% if c.img %}<button type="button" popovertarget="photo" aria-label="Enlarge {{ c.who }}"><img src="{{ c.img }}" alt="{{ c.who }}"></button>{% else %}<span class="none">No picture</span>{% endif %}
   <p class="name">{{ c.who }}</p>
   {% if c.cards %}<p class="code">{{ c.cards }}</p>{% endif %}
 </div>
@@ -53,5 +59,17 @@ h2 .count { font-size: 14px; font-weight: 400; color: var(--muted); }
 </section>
 {% endfor %}
 </main>
+<div id="photo" popover><button type="button" popovertarget="photo" popovertargetaction="hide" aria-label="Close photo"><img alt=""></button></div>
+<script>
+  // Keep one copy of each embedded JPEG in the offline file.
+  const picture = document.querySelector("#photo img");
+  for (const button of document.querySelectorAll(".card button")) {
+    button.addEventListener("click", () => {
+      const thumb = button.querySelector("img");
+      picture.src = thumb.src;
+      picture.alt = thumb.alt;
+    });
+  }
+</script>
 </body>
 </html>

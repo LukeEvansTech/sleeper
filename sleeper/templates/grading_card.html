@@ -41,9 +41,6 @@
 {% endif %}
 <section class="panel">
   {{ fkp.panel_head("Delete") }}
-  <form class="pad" method="post" action="/grading/cards/{{ c.id }}/delete">
-    <input type="hidden" name="version" value="{{ c.version }}">
-    <div class="row">{{ fkp.button("Delete " ~ (c.name or "this card"), "danger") }}</div>
-  </form>
+  <div class="pad"><a href="/grading/cards/{{ c.id }}/delete?version={{ c.version }}">Delete {{ c.name or "this card" }}…</a></div>
 </section>
 {% endblock %}

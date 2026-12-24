@@ -5,6 +5,9 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     set       short tag for the game or set: FMA, EVA, CSM, AOT (Union Arena), DBS, FIN, TLA, ...
     who       display name; for Union Arena wants also the words a title must contain
     match     words that must all appear in the title, overriding who
+    magic_names  printed and underlying names of a Magic card; either can appear in a title
+    magic_finish  finish of this catalogue printing, to reject conflicting titles
+    magic_set  full set name, since a title may omit the set code
     q / rawq  free-form eBay query for the PSA search / the raw search (anything not Union Arena)
     id        regex the title must match (card number or name)
     need      another regex the title must match
@@ -17,7 +20,7 @@ A want is a dict (stored as JSON in the wants table). Keys, all optional except 
     tcgplayer TCGplayer product id: its listings are read as raw copies, against the raw ceiling
     cards     free-text card numbers ("011, 012 (1★, 2★)") used to find Union Arena refs
     pop       {"term": ..., "row": regex} picks this card's PSA pop rows
-    lang      "japanese" or "chinese": a print in that language, so titles and sellers naming it
+    lang      "japanese", "chinese" or "indonesian": titles and sellers naming that language
               count, and titles naming another language (English included) don't
     raw_caution  a warning shown on every raw listing of the want (e.g. fakes of it are sold)
     resume    a date ("2027-01-11"): the want is paused, and a sweep on or after it switches it on
@@ -28,7 +31,9 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 import urllib.parse
+from collections.abc import Iterable
 
 FOREIGN = re.compile(
     r"japan|\bjp\b|\bjpn\b|japanese|chinese|\bcn\b|\bcsv ?\d|korean|\bfrench\b|german|italian|"
@@ -47,10 +52,15 @@ JP_CODES = r"\buapr\b|\bua\d\d(?:bt|st)?\b|\bex\d\dbt\b"
 LANGS = {
     "english": re.compile(r"english|\beng?\b|\b[u]ex?\d\d(?:bt|st)\b|\b[u]epr\b", re.I),
     "japanese": re.compile(r"japan(?:ese)?|\bjpn?\b|" + JP_CODES, re.I),
+    "indonesian": re.compile(r"\bindonesian\b", re.I),
     "chinese": re.compile(r"chinese|simplified|\bcn\b|\bcsv?\d|\bcsv \d", re.I),
 }
 # Where sellers of each language's cards are, as match.FOREIGN_SELLER names them.
-LANG_PLACES = {"japanese": ("Japan",), "chinese": ("China", "Hong Kong", "Taiwan")}
+LANG_PLACES = {
+    "japanese": ("Japan",),
+    "chinese": ("China", "Hong Kong", "Taiwan"),
+    "indonesian": ("Indonesia",),
+}
 # Graders other than PSA. ACE, TAG and ARS are also words, so they count only before a grade
 # ("TAG 9", "TAG GEM MINT 10"), never before a card number ("Ace 10-131S").
 # A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?".
@@ -231,6 +241,14 @@ def searches(w: dict) -> list[tuple[str, str]]:
     return out
 
 
+OFFER_CONDITIONS = ("Mint", "Near Mint")
+
+
+def mint_condition(condition: object) -> bool:
+    """Require an explicit seller condition, independent of any claimed slab grade."""
+    return isinstance(condition, str) and condition.strip().title() in OFFER_CONDITIONS
+
+
 def tcg_product(w: dict) -> int | None:
     """The TCGplayer product whose listings count as raw copies of this want, unless raw is off.
     The feed is read for English copies only, so a want in another language reads nothing."""
@@ -254,9 +272,75 @@ def search_url(q: str, sold: bool = False, newest: bool = False, under: float = 
     return "https://www.ebay.com/sch/i.html?" + urllib.parse.urlencode(p)
 
 
+def shop_query(w: dict, psa_q: str) -> str:
+    """Keep the printed name when stripping eBay's OR group for other shops."""
+    plain = re.sub(r"\(.*?\)|-\S+|\bpsa 10\b", " ", psa_q)
+    if w.get("magic_names") and psa_q.startswith("("):
+        plain = w["magic_names"][0] + " " + plain
+    return " ".join(plain.split()) or w["who"]
+
+
+MAGIC_SET_CODES = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC", "SPM", "SLD"}
+NONFOIL = re.compile(r"\b(?:non|not|no)\W*foil", re.I)
+
+
 def says_foil(title: str) -> bool:
     """Does a title name a foil finish? "Non-foil", "nonfoil", "not foil" and "no foil" do not."""
-    return "foil" in re.sub(r"\b(non|not|no)\W*foil", " ", title.lower())
+    return "foil" in NONFOIL.sub(" ", title.lower())
+
+
+def unaccent(name: str) -> str:
+    """Sellers often leave accents out of a name."""
+    if name.isascii():
+        return name
+    return "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+
+
+def magic_short(name: str) -> str:
+    """Sellers often stop at the first comma or give just the front face."""
+    front = name.split(" // ")[0]
+    short = front.split(",")[0]
+    return short if len(short) >= 4 else front
+
+
+def other_magic_set(w: dict, title: str, alternatives: Iterable[str]) -> str:
+    """A known conflicting set, unless the seller also names the wanted set."""
+    parts = w.get("catalogue", "").split("|")
+    if not w.get("magic_names") or len(parts) != 4:
+        return ""
+    code = parts[2].upper()
+    # A set code can be an ordinary word, e.g. ONE. Require the seller's capitals, or the number next.
+    flags = 0 if code.isalpha() and code not in MAGIC_SET_CODES else re.I
+    wanted = re.escape(code)
+    if re.search(rf"\b{wanted}(?:\b|(?=\d))", title, flags) or re.search(
+        rf"\b{wanted}\W*0*{re.escape(parts[3])}\b", title, re.I
+    ):
+        return ""
+    # Prefer the more specific set name when one contains another (Modern Horizons 2).
+    ours = w.get("magic_set", "")
+    named = ours and _magic_words(ours) in _magic_words(title)
+    for other in alternatives:
+        if other.upper() == code:
+            continue
+        if named and _magic_words(ours) not in _magic_words(other):
+            continue
+        flags = 0 if len(other) <= 4 and other not in MAGIC_SET_CODES else re.I
+        if re.search(rf"\b{re.escape(other)}\b", title, flags):
+            return other
+    return ""
+
+
+def _magic_name(name: str, title_words: str) -> bool:
+    short = magic_short(name)
+    return _magic_words(short) in title_words or (
+        "-" in short and _magic_words(short.replace("-", "")) in title_words
+    )
+
+
+def _magic_words(name: str) -> str:
+    """Allow seller punctuation and missing apostrophes, keeping word boundaries."""
+    plain = unaccent(name.casefold()).replace("&", " and ").replace("'", "").replace("’", "")
+    return " " + " ".join(re.findall(r"\w+", plain)) + " "
 
 
 def keep(w: dict, kind: str, title: str, text: str) -> bool:
@@ -283,6 +367,8 @@ REASONS = {
     "grade": "not a PSA 10",
     "graded": "a graded card on the raw search",
     "foil": "a raw copy that does not say foil",
+    "finish": "the title names a different finish",
+    "printing": "the collector number names another set",
     "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
@@ -296,13 +382,39 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     words = (w.get("match") or ("" if "q" in w else w["who"])).lower().split()
     if any(x not in t for x in words):
         return "words"
-    for key in ("id", "need"):
-        if w.get(key) and not re.search(w[key], t, re.I):
+    numbered = title
+    if w.get("magic_names"):
+        title_words = _magic_words(t)
+        if not any(_magic_name(name, title_words) for name in w["magic_names"]):
+            return "words"
+        if w.get("magic_finish") == "Nonfoil":
+            if says_foil(t):
+                return "finish"
+        elif w.get("magic_finish") and NONFOIL.search(t):
+            return "finish"
+        # Neither a slab's grade nor its population identifies a collector number.
+        numbered = re.sub(
+            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
+            " ",
+            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
+            flags=re.I,
+        )
+        if other_magic_set(w, numbered, MAGIC_SET_CODES):
+            return "printing"
+    for key, subject in (("id", numbered), ("need", t)):
+        if w.get(key) and not re.search(w[key], subject, re.I):
             return key
     if w.get("set") in SET_HINT and not SET_HINT[w["set"]].search(t):
         if not (w.get("lang") == "japanese" and JP_UA_HINT.search(t)):
             return "set"
-    if w.get("set") in UA_SETS and w.get("cards"):
+    catalogue_ua = str(w.get("catalogue", "")).startswith("ua|")
+    if w.get("cards") and (w.get("set") in UA_SETS or catalogue_ua):
+        if catalogue_ua:
+            # The same collector number can occur in another franchise or parallel.
+            selected = w["cards"].split("/", 1)[-1].split(" ")[0].lower()
+            printed = re.findall(r"\b[a-z]{2,6}-\d+-(?:\d{3}|ap\d{2})(?:_p\d+)?\b", t)
+            if printed and selected not in printed and selected.split("_")[0] not in printed:
+                return "number"
         # A title naming a card number the want doesn't list is another card (083, not 081/082).
         seen = {n.upper() for n in TITLE_NO.findall(title)}
         listed = card_numbers(w["cards"])
@@ -315,9 +427,14 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
                 return "number"
             if one[1] is not None and stated_stars(title) not in ("-", one[1]):
                 return "stars"
+            # "Serialized" or "signature" names a higher tier than this print has.
+            tier, implied = one[1] or "", stars(title)
+            unstated = stated_stars(title) == "-"  # a stated count was checked above and wins
+            if unstated and tier.isdigit() and implied.isdigit() and implied > tier:
+                return "stars"
     t_foreign, text_foreign = t, text
     lang = w.get("lang")
-    if lang in LANG_PLACES:  # a Japanese or Chinese print: its own language is not foreign
+    if lang in LANG_PLACES:  # its own language is allowed
         if any(rx.search(t) for name, rx in LANGS.items() if name != lang):
             return "language"  # names another language: another print
         t_foreign = LANGS[lang].sub(" ", t)
@@ -396,3 +513,23 @@ def left_of(text: str) -> tuple[str, dt.timedelta | None]:
         return "", None
     n = {u: int(v) for v, u in re.findall(r"(\d+)([dhm])", m.group(1))}
     return m.group(0), dt.timedelta(days=n.get("d", 0), hours=n.get("h", 0), minutes=n.get("m", 0))
+
+
+def ebay_id(raw: object) -> str:
+    """One listing key across legacy IDs, Browse IDs and marketplace links."""
+    token = str(raw).strip()
+    if re.fullmatch(r"[0-9]{1,16}", token):
+        return token
+    browse = re.fullmatch(r"v1\|([0-9]{9,16})\|[0-9]+", token)
+    if browse:
+        return browse[1]
+    try:
+        parts = urllib.parse.urlsplit(token)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("https", "http") or not re.fullmatch(
+        r"(?:(?:www|m)\.)?ebay\.(?:com|co\.uk|ca|com\.au|de|fr|it|es)", parts.netloc.lower()
+    ):
+        return ""
+    item = re.fullmatch(r"/itm/(?:[^/]+/)?([0-9]{9,16})/?", parts.path)
+    return item[1] if item else ""

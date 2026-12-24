@@ -25,6 +25,8 @@ from fieldkit import scheduler
 from . import (
     api,
     cards,
+    cardtrader,
+    catalogue_web,
     checklists,
     export,
     find,
@@ -38,26 +40,30 @@ from . import (
     pictures,
     printings,
     quota,
+    reports,
+    snipes,
+    snipes_web,
     summary,
     sweep,
     tcgplayer,
     value,
     views,
     wantform,
+    watchlist,
 )
 from .config import Settings
 from .db import DB
+from .gixen import gixen_link, snipe_bid
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
-from .wantform import remove_want, set_of, spec_from_form
+from .wantform import set_of, spec_from_form
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 RATING_ORDER = api.RATING_ORDER
 SET_ORDER = "set_order"  # kv: set names in the order the pages list them
 # A deal whose photo shows another card stays off the deals list, as it stays out of alerts.
-MAIL_LOOK = design.mail("sleeper")
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 
 
@@ -83,16 +89,12 @@ def bid(v) -> str:
 def buy_links(w: dict) -> list[tuple[str, str]]:
     """Other places to look for this card. eBay first (US view), then the shops Luke uses."""
     psa_q = match.searches(w)[0][1] if match.searches(w) else w["who"]
-    plain = re.sub(r"\(.*?\)|-\S+|\bpsa 10\b", " ", psa_q)
-    plain = re.sub(r"\s+", " ", plain).strip() or w["who"]
+    plain = match.shop_query(w, psa_q)
     enc = urllib.parse.quote_plus
     return [
         ("eBay: live PSA 10s", match.search_url(psa_q)),
         ("eBay: sold PSA 10s", match.search_url(psa_q, sold=True)),
-        (
-            "TCGplayer (raw)",
-            f"https://www.tcgplayer.com/search/all/product?q={enc(plain)}",
-        ),
+        ("TCGplayer (raw)", f"https://www.tcgplayer.com/search/all/product?q={enc(plain)}"),
         (
             "GameStop (PSA slabs)",
             f"https://www.gamestop.com/search/?q={enc(plain + ' psa 10')}",
@@ -135,19 +137,6 @@ SORTS: dict[str, Callable[[dict], Any]] = {
 }
 
 
-def snipe_bid(r: dict) -> float | None:
-    """The bid a Gixen snipe defaults to: the verdict's max bid (value.snipe_bid). None when there is
-    no bid that keeps it a deal, or it is below the next minimum bid."""
-    best = r["v"].snipe
-    return float(best) if best and best > 0 else None
-
-
-def gixen_link(item_id: str, bid: float | None) -> str:
-    """Gixen's add-snipe form with the item (and bid) filled in; Luke signs in and presses Add."""
-    q = {"itemid": item_id} | ({"maxbid": f"{bid:.2f}"} if bid else {})
-    return "https://www.gixen.com/autosnipe.php?" + urllib.parse.urlencode(q)
-
-
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
     app = FastAPI(
@@ -175,13 +164,19 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["listing_url"] = tcgplayer.listing_url
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
     tpl.env.globals.update(version=s.common.version, new_hours=NEW_HOURS, pictures=pictures)
-    tpl.env.globals.update(want_form=wantform, find=find)
+    tpl.env.globals["want_form"] = wantform
+    tpl.env.globals["find"] = find
     tpl.env.globals.update(
+        held_choices=grading_web.HELD_CHOICES,
         own=owned.OWN,
+        paid=owned.paid,
+        currencies=list(owned.CURRENCIES),
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
     )
-    pages.register(tpl.env, "sleeper", TABS, tz=s.common.timezone)
+    tracking = snipes.tracking(db, s)
+    tabs = [tab for tab in TABS if tracking or tab[0] != "snipes"]
+    pages.register(tpl.env, "sleeper", tabs, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
 
     def when(iso: str) -> str:
@@ -235,9 +230,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def render_summary(g: dict, img: Callable[[dict], str]) -> tuple[str, str]:
         """The summary email as (html, plain text)."""
         title = summary.subject(g)
-        html = tpl.get_template("summary_email.html").render(
-            g=g, img=img, link=s.common.link, cap=summary.MAX_CARDS, title=title, d=MAIL_LOOK
-        )
+        count = 0
         lines = [title, ""]
         for head, rows in (
             ("Auctions ending in the next 24 hours", g["ending"]),
@@ -248,6 +241,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             if rows:
                 lines.append(head)
                 for r in rows[: summary.MAX_CARDS]:
+                    count += 1
                     lines.append(
                         f"- {r['want']['who']}: {money(r['v'].total)} {r['v'].rating}"
                         f"{', max bid ' + bid(r['v'].snipe) if r['auction'] and r['v'].snipe else ''} "
@@ -257,6 +251,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         lines.append(f"{g['live']} deals live. All deals: {s.common.link('/')}")
         if g["unread"]:
             lines.append(g["unread"])
+        html = summary.render_html(
+            tpl.get_template("summary_email.html"), g, img, s.common.link, count
+        )
         return html, "\n".join(lines)
 
     if start_scheduler:
@@ -265,6 +262,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start("catch-up")
         fresh.watch(db, s, start)
+        watchlist.start(db, s)
         if s.common.mail_on:
             scheduler.start(
                 s.summary_schedule,
@@ -273,7 +271,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 name="summary email",
             )
 
-    def card_index(show: str, current: int = 0) -> list[tuple[str, list[tuple[int, str]]]]:
+    def card_index(
+        show: str, current: int, current_count: int
+    ) -> list[tuple[str, list[tuple[int, str]]]]:
         """Every enabled want (and the one on screen, paused or not) with its live listing count
         (deals only on the deals view), by set: the card picker on the listings page."""
         where = f"active = 1 AND deal = 1 AND {SHOWN}" if show != "all" else "active = 1"
@@ -282,7 +282,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         live = {
             r["want_id"]: r["n"]
             for r in db.all(
-                f"SELECT want_id, count(*) AS n FROM listings WHERE {where} GROUP BY want_id",
+                f"SELECT want_id, count(*) AS n FROM feed_listings WHERE {where} GROUP BY want_id",
                 *args,
             )
         }
@@ -294,7 +294,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 {
                     "id": w["_id"],
                     "who": w.get("who") or w.get("q", ""),
-                    "n": live.get(w["_id"], 0),
+                    "n": current_count if w["_id"] == current else live.get(w["_id"], 0),
                 }
             )
         out = []
@@ -303,7 +303,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             out.append((k, [(w["id"], f"{w['who']} ({w['n']})") for w in v]))
         return out
 
-    def scored(rows: list[dict]) -> list[dict]:
+    def scored(rows: list[dict], q: str = "") -> list[dict]:
+        """The rows a search finds, with their price verdict: the search first, as scoring is slow."""
         wants = {w["_id"]: w for w in db.wants()}
         have, mine = grading_web.held(db, [])[0], db.owned()
         cmp, pop = sweep.context(db)
@@ -315,13 +316,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         out = []
         for r in rows:
             w = wants.get(r["want_id"])
-            if not w:
+            if not w or not find.matches(q, find.listing({**r, "want": w})):
                 continue
             r = dict(r)
             r["outcome"] = outs.get(r["item_id"])
             r["want"] = w
             r["mark"] = checklists.mark(w["_id"], have, mine)
             r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
+            r["figure"] = (bid if r["item_id"].startswith("ct") else money)(r["v"].total)
             if r["outcome"] and r.get("auction"):
                 if sold_rows is None:
                     sold_rows = [dict(x) for x in db.all("SELECT * FROM sold")]
@@ -331,7 +333,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             # Gixen bids in the listing's own currency, so a dollar figure goes only on USD listings.
             r["gixen_bid"] = r["bid_to"] if r.get("cur") == "USD" else None
             out.append(r)
-        return out
+        if tracking:
+            snipes_web.links(db, s, out)
+        return pictures.with_card_art(out, s.refs_dir)
 
     def seen_before(seen: str | None, end: str | None) -> bool:
         """Was a sighting (sweep's naive local time) before the close (eBay's time, with offset)?"""
@@ -411,7 +415,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def gauges() -> dict:
         live = db.one(
-            f"SELECT count(*) AS n FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
+            f"SELECT count(*) AS n FROM feed_listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
         )
         wants = db.one("SELECT count(*) AS n FROM wants WHERE enabled = 1")
         return {
@@ -438,26 +442,29 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         show: str, want: int, set_: str, kind: str, buy: str, sort: str, max_: str, *more: str
     ) -> dict:
         """The live listings a set of filters shows, for the listings page and the API. more is
-        the phone's: what to find, then how much of the card is held (grading_web.HELD)."""
+        what to find, then how much of the card is held (grading_web.HELD)."""
         q, held = (*more, "", "")[:2]
-        sql = "SELECT * FROM listings WHERE active = 1"
         args: list = []
         cur_want = db.want(want) if want else None
         if want and not cur_want:  # detail as before: the API answers with it too
-            raise pages.not_found("want not found", "Open Wants", "/wants")
+            raise pages.not_found("want not found", "Open Wanted", "/wants")
         if cur_want:
-            sql += " AND want_id = ?"
+            sql = "SELECT * FROM listings WHERE active = 1 AND want_id = ?"
             args.append(want)
+        else:
+            sql = "SELECT * FROM feed_listings WHERE active = 1"
         show = show if show in SHOWS else "all"
         if show != "all":
             sql += f" AND deal = 1 AND {SHOWN}"
         if show == "new":
             sql += " AND first_seen >= ?"
             args.append(new_since())
-        rows = scored([dict(r) for r in db.all(sql, *args)])
+        rows = [dict(r) for r in db.all(sql, *args)]
+        # The picker counts every listing on the selected card before applying further filters.
+        card_count = len(rows)
+        rows = scored(rows, q)
         if set_ and not cur_want:  # a card picked from another set keeps its own listings
             rows = [r for r in rows if r["want"].get("set") == set_]
-        rows = [r for r in rows if find.matches(q, find.listing(r))]
         rows = grading_web.keep(db, rows, held)
         cap = price_cap(max_)
         if cap:
@@ -481,6 +488,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return {
             "rows": rows,
             "counts": counts,
+            "card_count": card_count,
+            "cardtrader": cardtrader.view(db, s, cur_want),
             "want": cur_want,
             "show": show,
             "kind": kind,
@@ -501,14 +510,15 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         max: str = "",  # pylint: disable=redefined-builtin
         group: str = "",
         q: str = "",
+        held: str = "",
     ):
-        got = listed(show, want, set, kind, buy, sort, max, q)
+        got = listed(show, want, set, kind, buy, sort, max, q, held)
         rows, counts, cur_want, cap = got["rows"], got["counts"], got["want"], got["cap"]
         show, kind, buy, sort = got["show"], got["kind"], got["buy"], got["sort"]
         group = group if group in GROUPS else "kind" if cur_want else "rating"
         set_order = db.get(SET_ORDER, [])
         sets = ordered_sets((w.get("set", "") for w in db.wants()), set_order)
-        picker = card_index(show, want)
+        picker = card_index(show, want, got["card_count"])
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
@@ -543,6 +553,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             show=show,
             cur_want=cur_want,
             off=printings.taken_off(db, s, want) if cur_want else [],
+            ct=got["cardtrader"],
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
             cut_note=health.note(s, last),
@@ -551,19 +562,12 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     def ended_rows(q: str = "") -> dict:
         """Deals and alerts whose listing has since ended, newest first, with how each finished."""
-        rows = scored(
-            [
-                dict(r)
-                for r in db.all(
-                    """SELECT l.* FROM listings l JOIN outcomes o ON o.item_id = l.item_id
-                        WHERE o.status IN ('sold', 'unsold') AND coalesce(json_extract(l.art, '$.verdict'), '') != 'differs'
-                          AND (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a
-                                 WHERE a.item_id = l.item_id AND a.kind = l.kind))
-                        ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id"""
-                )
-            ]
-        )
-        rows = [r for r in rows if find.matches(q, find.listing(r))]
+        rows = db.all("""SELECT l.* FROM listings l JOIN outcomes o ON o.item_id = l.item_id
+                    WHERE o.status IN ('sold', 'unsold') AND coalesce(json_extract(l.art, '$.verdict'), '') != 'differs'
+                      AND (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a
+                             WHERE a.item_id = l.item_id AND a.kind = l.kind))
+                    ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id""")
+        rows = scored([dict(r) for r in rows], q)
         sold = sum(1 for r in rows if r["outcome"]["status"] == "sold")
         tally = {
             k: sum(1 for r in rows if (r.get("hindsight") or {}).get("result") == k)
@@ -620,7 +624,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "others": others,
             "pop": value.pop_for(pop, w)[:10],
             "refs": [p.name for p in photos.refs_for(w, s.refs_dir)],
-            "links": buy_links(w),
+            "links": ([(r["snipe_label"], r["review"])] if r.get("review") else []) + buy_links(w),
             "alerted": db.one("SELECT * FROM alerts WHERE item_id = ? AND kind = ?", item_id, kind),
             # first and last seen are the sweep's naive local time: give them its zone
             "seen": [
@@ -652,25 +656,16 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         run = db.one("SELECT * FROM runs WHERE id = ?", run_id)
         if not run:
             raise pages.not_found("Run not found", "Open Runs", "/runs")
-        rows = scored(
-            [
-                dict(r)
-                for r in db.all(
-                    "SELECT l.* FROM listings l JOIN run_alerts a ON a.item_id = l.item_id "
-                    "AND a.kind = l.kind WHERE a.run_id = ?",
-                    run_id,
-                )
-            ]
+        # Old alerts still open the listings they covered, including marketplace offers.
+        alerted = db.all(
+            "SELECT l.* FROM listings l JOIN run_alerts a ON a.item_id = l.item_id "
+            "AND a.kind = l.kind WHERE a.run_id = ?",
+            run_id,
         )
+        rows = scored([dict(r) for r in alerted])
         if not rows:
-            rows = scored(
-                [
-                    dict(r)
-                    for r in db.all(
-                        "SELECT * FROM listings WHERE last_run = ? AND deal = 1", run_id
-                    )
-                ]
-            )
+            deals = db.all("SELECT * FROM feed_listings WHERE last_run = ? AND deal = 1", run_id)
+            rows = scored([dict(r) for r in deals])
         rows.sort(key=lambda r: (RATING_ORDER.get(r["v"].rating, 9), r["v"].total))
         return page(
             request,
@@ -698,59 +693,64 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         gixen_link,
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
-    owned.add_routes(app, db, s.refs_dir, page)
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
-    wantform.add_routes(app, db)
     views.add_routes(app, tpl.env, db, page)
+    catalogue_web.add_routes(app, db, s, page)
+    reports.add_routes(app, db, s, page, start_scheduler)
+    # A delivered stop notice still links to its read-only result after a restart.
+    if tracking or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1"):
+        snipes_web.add_routes(app, db, s, page)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):
-        in_set = [w for w in owned.unowned(db) if not set or w.get("set") == set]
-        have, wants = grading_web.held(db, in_set, held)
-        counts = {
-            (r["want_id"]): (r["n"], r["d"])
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings WHERE active = 1 "
-                "GROUP BY want_id"
-            )
-        }
-        sets = ordered_sets((w.get("set", "") for w in owned.unowned(db)), db.get(SET_ORDER, []))
+        held = held if held in grading_web.HELD else ""
+        holdings, all_wants = db.owned(), db.wants()
+        sets = ordered_sets(
+            (w.get("set", "") for w in all_wants if w["_id"] not in holdings), db.get(SET_ORDER, [])
+        )
         # the sub-sets show what is held as well as wanted, so the owned wants are in, last
-        mine = [w for w in db.wants() if not set or w.get("set") == set]
-        still = {w["_id"] for w in in_set}
+        mine = [w for w in all_wants if not set or w.get("set") == set]
         mine.sort(
             key=lambda w: (
-                w["_id"] not in still,
+                w["_id"] in holdings,
                 sets.index(w.get("set", "")) if w.get("set", "") in sets else len(sets),
                 cards.want_order(w, by=sort),
             )
         )
         thumbs = photos.thumbs(mine, s.refs_dir)
-
         came = "&from=cards" if views.opens(db)["wants"] == "table" else ""  # the way back
 
         def tile(w: dict) -> dict:
             return {
                 "id": f"want-{w['_id']}",
+                "want": None if w["_id"] in holdings else w["_id"],
+                "paused": not w["_enabled"],
                 "href": f"/?want={w['_id']}&show=all{came}",
                 "name": w["who"],
-                "pic": (f"/refs/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
+                "pic": (f"/small/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
                 "franchise": cards.of(w),
                 "q": find.want(w),
             }
 
-        copies = checklists.loose(db)
-        subs = checklists.view(mine, have, db.owned(), tile, request.query_params, copies)
+        have, wants = grading_web.held(db, [w for w in mine if w["_id"] not in holdings], held)
+        query = request.query_params
+        subs = checklists.view(
+            mine, have, holdings, tile, query, checklists.loose(db), s.refs_dir, small=True
+        )
         tiles, groups = checklists.cut(subs, wants, bool(held))
+        if views.now(db, query, "wants") == "table" and query.get("group") == "held":
+            groups = grading_web.by_copy(wants, have)
         return page(
             request,
             "wants.html",
             wants=wants,
+            held=held,
+            never={x["want_id"] for x in health.never_matches(db)},
             groups=groups,
             tiles=tiles,
-            counts=counts,
+            counts=api.want_counts(db),
             sets=sets,
             cur_set=set,
             thumbs=thumbs,
@@ -782,7 +782,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                 raise HTTPException(400, f"{key} must be a number of zero or more")
             cur[key] = val
         db.put("defaults", cur)
-        return RedirectResponse("/wants", status_code=303)
+        return RedirectResponse(pages.href("/wants", request.query_params), status_code=303)
 
     @app.get("/wants/new", response_class=HTMLResponse)
     def want_new(request: Request):
@@ -799,18 +799,23 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     def want_edit(request: Request, want_id: int):
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
-        extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
-        held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
-        extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
+        return editor(request, w)
+
+    def editor(request: Request, w: dict, **context) -> HTMLResponse:
         return page(
             request,
             "want_form.html",
             w=w,
-            extra=json.dumps(extra, indent=1, ensure_ascii=False),
+            extra=wantform.advanced(w),
             error="",
             art=art_choices(w),
+            today=owned.today(s),
+            **context,
         )
+
+    wantform.add_routes(app, db, s, page, editor)
+    owned.add_routes(app, db, s, page, editor)
 
     @app.post("/wants")
     async def want_save(request: Request):
@@ -836,16 +841,11 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         new_id = wantform.save(db, spec, want_id, enabled=form.get("enabled") == "on")
         return RedirectResponse(f"/wants/{new_id}", status_code=303)
 
-    @app.post("/wants/{want_id}/delete")
-    def want_delete(want_id: int):
-        remove_want(db, want_id)
-        return RedirectResponse("/wants", status_code=303)
-
     @app.post("/wants/{want_id}/sweep")
     def want_sweep(want_id: int):
         w = db.want(want_id)
         if not w:
-            raise pages.not_found("Want not found", "Open Wants", "/wants")
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
         start("one card", want_ids=[want_id])
         return RedirectResponse("/runs", status_code=303)
 
@@ -883,6 +883,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return page(
             request,
             "summary.html",
+            cap=summary.MAX_CARDS,
             mail_on=s.common.mail_on,
             to=s.common.mail_to,
             summary_schedule=s.summary_schedule,
@@ -969,7 +970,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     return app
 
 
-def rating_tone(rating: str) -> str:  # shared badge colour; an unrated listing gets none
+def rating_tone(
+    rating: str,
+) -> str:  # shared badge colour; an unrated listing gets none
     return {"great": "ok", "good": "ok", "fair": "warn", "high": "bad"}.get(rating, "")
 
 
@@ -995,6 +998,3 @@ def form_echo(form: dict, want_id: int | None) -> dict:
     if want_id is not None:
         w["_id"] = want_id
     return w
-
-
-FORM_KEYS = set("set who q rawq need id max rawmax refs cards notes skip raw".split())

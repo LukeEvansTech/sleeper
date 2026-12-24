@@ -1,5 +1,7 @@
 """Every card picture opens larger on a click; a row without one stays as it was."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import config, sweep
@@ -99,6 +101,103 @@ def test_a_deal_pages_photo_and_art_are_medium_and_open_larger(env):
     assert 'popovertarget="fk-zoom-art-1"' in page and 'width="280"' not in page
 
 
+@pytest.mark.usefixtures("require_chromium")
+def test_arrows_cycle_only_the_open_listings_photos(env):
+    from playwright.sync_api import sync_playwright
+
+    db, client, _ = env
+    photos = ["front.jpg", "back.jpg", "corner.jpg"]
+    db.run("UPDATE listings SET gallery_pics = ? WHERE item_id = '111'", json.dumps(photos))
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.set_content(client.get("/deal/111/psa").text)
+        enlarged = page.locator(":popover-open .zoom-full")
+        page.get_by_role("button", name="Enlarge Listing photo").click()
+        assert enlarged.get_attribute("src") == BIG
+        for key, name in [
+            ("ArrowRight", "back.jpg"),
+            ("ArrowLeft", "front.jpg"),
+            ("ArrowLeft", "corner.jpg"),
+            ("ArrowRight", "front.jpg"),
+        ]:
+            page.keyboard.press(key)
+            assert enlarged.get_attribute("src") == f"/img/{name}"
+        page.keyboard.press("Escape")
+        page.keyboard.press("ArrowRight")
+        assert enlarged.count() == 0
+
+        page.get_by_role("button", name="Enlarge Photo 3 of 3").click()
+        page.keyboard.press("ArrowLeft")
+        assert enlarged.get_attribute("src") == "/img/back.jpg"
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Enlarge Official art").click()
+        page.keyboard.press("ArrowRight")
+        assert enlarged.get_attribute("src") == "/refs/a.jpg"
+
+        # A match on the second photo, before the gallery has been cached.
+        urls = [f"https://example.org/{name}" for name in photos]
+        db.run(
+            "UPDATE listings SET art = ?, gallery = ?, gallery_pics = '' WHERE item_id = '111'",
+            json.dumps({"photo": "111_1.jpg"}),
+            json.dumps(urls),
+        )
+        page.set_content(client.get("/deal/111/psa").text)
+        page.get_by_role("button", name="Enlarge Listing photo").click()
+        assert enlarged.get_attribute("src") == "/photos/111_1.jpg"
+        page.keyboard.press("ArrowRight")
+        assert enlarged.get_attribute("src") == urls[2]
+        browser.close()
+
+
+@pytest.mark.usefixtures("require_chromium")
+def test_a_click_on_an_enlarged_photo_zooms_in_on_that_corner(env):
+    from playwright.sync_api import sync_playwright
+
+    db, client, _ = env
+    db.run("UPDATE listings SET gallery_pics = ? WHERE item_id = '111'", '["a.jpg", "b.jpg"]')
+    card = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"/>'
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 1000, "height": 800})
+        page.set_default_timeout(5000)
+
+        def serve(route):
+            if route.request.resource_type == "image":
+                route.fulfill(body=card, content_type="image/svg+xml")
+                return
+            got = client.get(route.request.url)
+            route.fulfill(body=got.content, content_type=got.headers["content-type"])
+
+        page.route("**/*", serve)
+        page.goto("https://sleeper.example/deal/111/psa")
+        page.get_by_role("button", name="Enlarge Photo 1 of 2").click()
+        photo = page.locator(":popover-open .zoom-out")
+        whole = photo.bounding_box()
+        corner = {"x": whole["width"] - 5, "y": whole["height"] - 5}
+        photo.click(position=corner)
+        assert photo.get_attribute("aria-pressed") == "true"  # still open, and larger
+        zoomed = photo.bounding_box()
+        assert zoomed["width"] == pytest.approx(3 * whole["width"], abs=3)
+        frame = page.locator(":popover-open").bounding_box()
+        for start, size in (("x", "width"), ("y", "height")):  # the corner clicked is in view
+            assert zoomed[start] + zoomed[size] == pytest.approx(frame[start] + frame[size], abs=3)
+
+        page.mouse.move(500, 400)
+        page.mouse.down()
+        page.mouse.move(560, 500, steps=4)
+        page.mouse.up()
+        assert photo.get_attribute("aria-pressed") == "true"  # a drag moves it, no more
+        assert photo.bounding_box()["y"] == pytest.approx(zoomed["y"] + 100, abs=3)
+
+        page.keyboard.press("ArrowRight")
+        assert photo.get_attribute("aria-label") == "Zoom in on Photo 2 of 2"
+        assert photo.get_attribute("aria-pressed") == "false"  # the next photo opens whole
+        page.keyboard.press("Escape")
+        assert photo.count() == 0
+        browser.close()
+
+
 def test_the_edit_pages_art_is_medium_and_opens_larger(env):
     _, client, _ = env
     page = client.get("/wants/1").text
@@ -135,9 +234,14 @@ def test_an_owned_cards_picture_opens_larger_and_one_without_stays_plain(env):
     page = client.get("/owned").text
     assert (
         '<button class="zoom" type="button" popovertarget="fk-zoom-own-1" '
-        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/refs/a.jpg" alt="Vegito"></button>'
+        'aria-label="Enlarge Vegito"><img class="thumb" loading="lazy" src="/small/a.jpg" alt="Vegito"></button>'
     ) in page
     assert '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in page
+    grid = client.get("/owned?view=cards").text
+    assert (
+        '<img loading="lazy" src="/small/a.jpg" alt="Vegito">' in grid
+        and '<img class="zoom-full" loading="lazy" src="/refs/a.jpg" alt="Vegito">' in grid
+    )
     assert f"fk-zoom-own-{scar}" not in page and "Scar" in page
 
 

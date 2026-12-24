@@ -1,0 +1,110 @@
+<form method="post" action="{{ fk.href("/snipes/" ~ q.item_id, p=p or none, q=search or none) }}" class="stack">
+  <input type="hidden" name="ticket" value="{{ q.ticket }}">
+  {# Enter in the amount field must neither approve nor dismiss an auction. #}
+  <button type="submit" disabled hidden></button>
+  {% if editable %}
+  <div class="{{ 'cols' if p else 'stack' }}">
+    <div class="stack">
+      {% set amount = draft if draft is not none else ("%.2f" | format([q.bid, limits.minimum] | max / 100)) %}
+      {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " or more before delivery. The market limit is " ~ ((limits.maximum / 100) | bid) ~ ".") }}
+      <div class="row" id="bid-steps" hidden>
+        <button type="button" class="btn" id="bid-down" aria-label="−1% Decrease bid">−1%</button>
+        <button type="button" class="btn" id="bid-up" aria-label="+1% Increase bid">+1%</button>
+        <b><output for="fk-bid" id="total" data-delivery="{{ q.delivery }}"></output></b>
+      </div>
+      <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid.{% if limits.allows(q.bid) %} The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.{% endif %}</noscript>
+    </div>
+    <div class="stack">
+      <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
+      <div class="row">
+        {{ fkp.button("Approve bid", "primary", name="decision", value="approve") }}
+        {% if not p %}{{ fkp.button("Dismiss", name="decision", value="skip", novalidate=true) }}{% endif %}
+      </div>
+    </div>
+  </div>
+  {% elif release %}
+    <p>Check in Gixen that this snipe has ended or is absent. Record any win in Owned before releasing the money. Releasing does not cancel a bid.</p>
+    <div class="row">{{ fkp.button("Release reservation", name="decision", value="release") }}</div>
+  {% else %}
+    <div class="row">{{ fkp.button("Dismiss", name="decision", value="skip") }}</div>
+  {% endif %}
+</form>
+{% if editable %}
+<script nonce="{{ nonce }}">
+(() => {
+  const bid = document.getElementById("fk-bid");
+  const total = document.getElementById("total");
+  const approve = bid.form.querySelector('button[value="approve"]');
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const down = document.getElementById("bid-down");
+  const up = document.getElementById("bid-up");
+  const minimum = {{ limits.minimum }};
+  const market = {{ limits.maximum }};
+  const maximum = 999999999;  // the most the field takes, in cents
+  const common = new Set({{ common_endings | tojson }});
+  const previous = [];
+
+  // Reverse a tap exactly, even after rounding or hitting a limit.
+  function step(cents, direction) {
+    const back = previous[previous.length - 1];
+    if ((back - cents) * direction > 0) return back;
+    const change = Math.max(1, Math.round(cents / 100));
+    const target = Math.min(maximum, Math.max(minimum, cents + direction * change));
+    // Prefer a few cents above a round number, staying inside the allowed range.
+    let next = target;
+    while (common.has(next % 100)) next++;
+    if (next > maximum || (direction < 0 && next >= cents)) {
+      next = target;
+      while (common.has(next % 100)) next--;
+    }
+    return next >= minimum && (next - cents) * direction > 0 ? next : null;
+  }
+
+  let displayed;
+  function update() {
+    displayed = bid.value;
+    const amount = displayed.trim();
+    const cents = Math.round(Number(amount) * 100);
+    const valid = /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(amount) &&
+      cents >= minimum && cents <= maximum;
+    bid.setCustomValidity(valid || !amount ? "" : "Enter at least the minimum shown, with up to two decimal places.");
+    approve.textContent = valid ? "Approve bid of " + usd.format(cents / 100) : "Approve bid";
+    total.value = valid ? usd.format((cents + Number(total.dataset.delivery)) / 100) + " with delivery" + (cents > market ? ", above the market limit" : "") : "";
+    for (const [button, direction] of [[down, -1], [up, 1]]) {
+      const next = valid ? step(cents, direction) : null;
+      button.disabled = next === null;
+      button.title = next === null ? "" : usd.format(next / 100);
+      button.onclick = () => {
+        // A browser can restore a different draft without an input event. Show it first.
+        if (bid.value !== displayed) return reset();
+        if (next === null) return;
+        if (next === previous[previous.length - 1]) previous.pop();
+        else previous.push(cents);
+        bid.value = (next / 100).toFixed(2);
+        update();
+      };
+    }
+  }
+
+  function reset() {
+    previous.length = 0;
+    update();
+  }
+  bid.addEventListener("input", reset);
+  // Refresh before native validation, which can otherwise show an old error.
+  approve.addEventListener("click", event => {
+    if (bid.value !== displayed) {
+      event.preventDefault();
+      reset();
+    }
+  });
+  window.addEventListener("pageshow", () => {
+    // Photos can finish loading after the first taps. Only a restored draft resets undo.
+    if (bid.value !== displayed) previous.length = 0;
+    update();
+  });
+  update();
+  document.getElementById("bid-steps").hidden = false;
+})();
+</script>
+{% endif %}

@@ -8,7 +8,8 @@
 {% if failed %}{{ fkp.status_line([("bad", "Searches that failed every try: " ~ failed | join(', '))]) }}{% endif %}
 {% if run.error %}{{ fkp.status_line([("bad", run.error)]) }}{% endif %}
 {% if rows %}
-{{ table(rows, 'Deals in this sweep') }}
+{{ fkp.finder("listings", placeholder="Card, set, number, title or grade") }}
+<div id="listings">{{ table(rows, 'Deals in this sweep') }}</div>
 {% else %}
 <div class="panel">{{ fkp.empty("No deals in this sweep") }}</div>
 {% endif %}

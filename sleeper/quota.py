@@ -2,9 +2,13 @@
 gone every search is refused until its count starts again, so the page says so before a full
 sweep is started by hand and ``/metrics`` carries the number for an alert."""
 
+import datetime as dt
+import math
 import time
 
-from . import match
+from fieldkit import runs, scheduler
+
+from . import match, outcomes
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -34,15 +38,66 @@ def last() -> int:
     return _Seen.got[0]
 
 
-def short(db: DB, s: Settings, spare: int = 0) -> str:
-    """Why a full sweep should not start now, or "" when it may (also when eBay would not say).
-    ``spare`` asks for that many calls more."""
+PHOTO_CALLS = 25
+SPARE = 150  # retries, a stale balance and following up the finds of a newest-first search
+PAGES = 4  # one newest-first page per game
+
+
+def forecast(db: DB, s: Settings, now: dt.datetime, reset: str) -> tuple[int, int, int]:
+    """Estimate a full sweep, the number due before eBay resets, and hours left (rounded up)."""
+    searches = {match.search_url(q) for w in db.watched() for _, q in match.searches(w)}
+    # Shared searches count once. Allow a quarter more for pagination, then every outcome and photo.
+    cost = math.ceil(len(searches) * 1.25) + outcomes.MAX_CHECKS + PHOTO_CALLS
+    try:
+        end = dt.datetime.fromisoformat(reset)
+        if end.tzinfo is None or end <= now:
+            raise ValueError
+    except ValueError:
+        # A missing or stale reset must never be interpreted as zero sweeps left.
+        end = now + dt.timedelta(days=1)
+    hours = math.ceil((end - now).total_seconds() / 3600)
+    when = now
+    for count in range(32):
+        when = scheduler.next_time(s.schedule, s.common.timezone, when)
+        if when >= end:
+            return cost, count, hours
+    return cost, 32, hours
+
+
+def optional(
+    db: DB, s: Settings, *, regional: bool = False, now: dt.datetime | None = None
+) -> bool:
+    """Leave each scheduled sweep room before spending on new slabs or regional offers."""
+    if runs.busy(db):
+        return False
+    calls, reset = left(s)
+    if calls < 0:
+        return not s.ebay_api and not regional
+    now = now or dt.datetime.now(dt.timezone.utc)
+    cost, count, hours = forecast(db, s, now, reset)
+    free = calls - cost * count - SPARE
+    # Keep the higher-priority newest searches at their usual five looks an hour if possible.
+    normal = 5 * PAGES * hours
+    if regional:
+        return free >= normal + 2
+    if free >= normal:
+        return True
+    if free >= 2 * PAGES * hours:
+        return now.minute in (5, 35)
+    return free >= PAGES and now.minute == 5
+
+
+def short(db: DB, s: Settings) -> str:
+    """Explain why an extra manual sweep could crowd out a scheduled one."""
     calls, again = left(s)
-    # prints of one card share a search, and a sweep makes it once
-    need = len({match.search_url(q) for w in db.watched() for _, q in match.searches(w)})
-    if calls < 0 or calls >= need + spare:
+    if calls < 0:
         return ""
+    cost, count, _ = forecast(db, s, dt.datetime.now(dt.timezone.utc), again)
+    need = cost * (count + 1) + SPARE
+    if calls >= need:
+        return ""
+    reset = f" Its count starts again at {again[11:16]} UTC." if len(again) >= 16 else ""
     return (
-        f"Not started: eBay allows {calls:,} more calls today and a full sweep makes at least "
-        f"{need:,}. Its count starts again at {again[11:16]} UTC."
+        f"Not started: eBay allows {calls:,} more calls today. The extra sweep, {count} scheduled "
+        f"sweeps and a safety margin need about {need:,}.{reset}"
     )

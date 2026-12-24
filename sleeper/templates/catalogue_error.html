@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Check the card details{% endblock %}
+{% block main %}
+<div class="panel">{{ fkp.error("Check the card details", message) }}</div>
+<div class="row"><a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/collectr">Import Collectr CSV</a></div>
+{% endblock %}

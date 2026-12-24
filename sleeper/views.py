@@ -3,7 +3,7 @@ on a page (its ``view`` parameter) changes that visit only. The phone keeps its 
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -14,7 +14,7 @@ from .db import DB
 KEY = "views"  # kv: {page: "table" or "cards"}, the pages Luke has chosen for
 CHOICES = (("table", VIEW_LABELS["list"]), ("cards", VIEW_LABELS["cards"]))
 PAGES = (  # its key, its name on the Settings page, and how it opens until Luke chooses
-    ("wants", "Wants", "cards"),
+    ("wants", "Wanted", "cards"),
     ("deals", "Deals", "table"),
     ("card", "A card's page", "table"),
     ("ended", "Ended", "table"),
@@ -29,9 +29,19 @@ def opens(db: DB) -> dict[str, str]:
     return {k: kept[k] if kept.get(k) in dict(CHOICES) else first for k, _, first in PAGES}
 
 
+def now(db: DB, query: Mapping[str, str], name: str) -> str:
+    """ "table" or "cards": how a page is drawn this time."""
+    asked = query.get("view", "")
+    return asked if asked in dict(CHOICES) else opens(db)[name]
+
+
 def add_routes(app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse]) -> None:
     """The Settings page, and what ``_views.html`` asks; ``env`` is the templates' own."""
-    env.globals.update(view_choices=CHOICES, opens=lambda name: opens(db)[name])
+    env.globals.update(
+        view_choices=CHOICES,
+        view_opens=lambda name: opens(db)[name],
+        view_now=lambda query, name: now(db, query, name),
+    )
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings(request: Request, saved: int = 0) -> HTMLResponse:

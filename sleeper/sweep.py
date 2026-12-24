@@ -16,11 +16,25 @@ from typing import Any, Callable, Protocol
 from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
-from . import fresh, health, match, outcomes, photos, pictures, printings, slab, tcgplayer, value
+from . import (
+    fresh,
+    health,
+    match,
+    outcomes,
+    photos,
+    pictures,
+    printings,
+    slab,
+    snipes,
+    tcgplayer,
+    value,
+)
 from .config import Settings
 from .db import DB
 from .ebay import Browser
-from .ebay_api import BrowseAPI
+from .ebay_api import BrowseAPI, full_size, same_gallery
+from .quota import PHOTO_CALLS
+from .report_sources import cardtrader_listings
 
 
 class Source(Protocol):
@@ -36,7 +50,6 @@ class Source(Protocol):
 
 
 log = logging.getLogger(__name__)
-ITEM_PAGES_PER_RUN = 25
 
 
 def collect(
@@ -180,28 +193,34 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
     sold = [x for x in sold if x["want_id"] in live | {match.comp_id(w) for w in wants}]
     searched = [x for x in searched if x[0] in live]
     with db.tx() as c:
+        c.create_function("full_size", 1, full_size)
+        c.create_function("same_gallery", 2, same_gallery)
         for s in sold:
             c.execute(
                 "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "
                 "VALUES (:item_id, :want_id, :kind, :star, :usd, :date, :title)",
                 s,
             )
-        for f in found:
+        for f in printings.free(db, found):
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,
-                       low_usd, active, ends, cur, gallery)
+                       low_usd, active, ends, cur, gallery, seller_info)
                    VALUES (:item_id, :kind, :want_id, :title, :usd, :ship, :star, :auction, :bids,
                        :time_left, :obo, :img, :cap, :deal, :now, :now, :run, :run, :usd,
                        NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = :item_id
-                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery)
+                                   AND o.status IN ('sold', 'unsold')), :ends, :cur, :gallery, :seller_info)
                    ON CONFLICT(item_id, kind) DO UPDATE SET
                        want_id = excluded.want_id, title = excluded.title, usd = excluded.usd,
                        ship = excluded.ship, star = excluded.star, auction = excluded.auction,
                        bids = excluded.bids, time_left = excluded.time_left, obo = excluded.obo,
                        ends = excluded.ends, cur = excluded.cur, img = excluded.img, cap = excluded.cap,
+                       seller_info = excluded.seller_info,
                        gallery = coalesce(nullif(excluded.gallery, ''), gallery),
                        pic = CASE WHEN excluded.img = listings.img THEN listings.pic ELSE '' END,
+                       changed_photo = listings.changed_photo OR full_size(excluded.img) != full_size(listings.img)
+                            OR CASE WHEN '' IN (listings.gallery, excluded.gallery) THEN 0
+                                    ELSE NOT same_gallery(listings.gallery, excluded.gallery) END,
                        -- a browser search reads no gallery: what was kept stays
                        gallery_pics = CASE WHEN excluded.gallery IN (gallery, '') THEN gallery_pics ELSE '' END,
                        deal = CASE WHEN EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
@@ -215,12 +234,13 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                                             AND o.status IN ('sold', 'unsold'))
                                 AND NOT (excluded.ends IS NOT NULL
                                          AND excluded.ends < substr(:now, 1, 16))""",
-                {"gallery": "", **f, "now": now, "run": run_id},
+                {"gallery": "", "seller_info": None, **f, "now": now, "run": run_id},
             )
         for want_id, kind in searched:
-            c.execute(  # a TCGplayer read ('tcg') retires its own raw rows, an eBay search its own
-                "UPDATE listings SET active = 0 WHERE want_id = ?1 AND last_run != ?3 AND kind = "
-                "CASE ?2 WHEN 'tcg' THEN 'raw' ELSE ?2 END AND (item_id LIKE 'tcg%') = (?2 = 'tcg')",
+            c.execute(  # each source retires only its own rows
+                "UPDATE listings SET active = 0 WHERE want_id = ?1 AND last_run != ?3 AND "
+                "CASE WHEN item_id LIKE 'ct%' THEN 'ct' WHEN item_id LIKE 'tcg%' THEN 'tcg' "
+                "ELSE kind END = ?2",
                 (want_id, kind, run_id),
             )
 
@@ -230,7 +250,7 @@ def retire_unsearched(db: DB, w: dict) -> None:
     kinds = sorted({k for k, _ in match.searches(w)})
     marks = ",".join("?" * len(kinds)) or "''"
     db.run(
-        "UPDATE listings SET active = 0 WHERE want_id = ? AND item_id NOT LIKE 'tcg%' "  # nosec B608
+        "UPDATE listings SET active = 0 WHERE want_id = ? AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%' "  # nosec B608
         f"AND kind NOT IN ({marks})",
         w["_id"],
         *kinds,
@@ -239,37 +259,43 @@ def retire_unsearched(db: DB, w: dict) -> None:
 
 
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
-    """Score each live deal's photo against the official art, once per listing."""
+    """Check official art for deals, scarce slabs and otherwise eligible low bids."""
+    scarce = {r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x}
+    extra = scarce | snipes.candidates(db, s, run_id, checked=False).keys()
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
-        "WHERE active = 1 AND last_run = ? "
-        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?)))",
+        "WHERE active = 1 AND last_run = ? AND item_id NOT LIKE 'ct%' "
+        "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?))) "
+        # The gallery call budget goes to deals and fresh alerts before snipe-only listings.
+        "ORDER BY deal DESC, item_id IN (SELECT value FROM json_each(?)) DESC",
         run_id,
-        json.dumps([r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x]),
+        json.dumps(sorted(extra)),
+        json.dumps(sorted(scarce)),
     )
-    pages = ITEM_PAGES_PER_RUN
+    pages = PHOTO_CALLS
     everyone = {x["_id"]: x for x in db.wants(enabled_only=True)}  # siblings outside this sweep too
     todo: dict[int, dict] = {}
     for wid in {r["want_id"] for r in rows}:
         for x in [everyone.get(wid) or wants.get(wid)] + [
-            everyone[i] for i in siblings_of(wid, everyone)
+            everyone[i] for i in photos.siblings_of(wid, everyone)
         ]:
             if x:
                 todo[x["_id"]] = x
+    kept = printings.kept(db)  # Luke said what it is: no photo hides it or moves it
     tried: set[str] = set()
     for x in todo.values():
         photos.fetch_prints(x, s.refs_dir, tried)
     for r in rows:
         w = wants.get(r["want_id"])
         old = json.loads(r["art"]) if r["art"] else {}
-        if not w:
+        if not w or kept.get(r["item_id"]) == r["want_id"]:
             continue
         stale = old.get("verdict") == "differs" and any(  # judged before the small-ref rule
             photos.small(p)
             for p in photos.refs_for(w, s.refs_dir)
             if p.name not in (w.get("skip") or [])
         )
-        refs_now = cache_key(s, w, everyone)
+        refs_now = photos.cache_key(s, w, everyone)
         moved = old.get("verdict") not in (None, "unchecked") and old.get("refs") != refs_now
         if (
             old
@@ -372,7 +398,7 @@ def lang_check(db: DB, s: Settings, run_id: int) -> int:
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal FROM listings WHERE kind = 'raw' "
-        "AND active = 1 AND deal = 1 AND last_run = ? AND item_id NOT LIKE 'tcg%'",  # no photo
+        "AND active = 1 AND deal = 1 AND last_run = ? AND item_id NOT LIKE 'tcg%' AND item_id NOT LIKE 'ct%'",  # no photo
         run_id,
     )
     langs = {w["_id"]: w.get("lang") for w in db.wants()}
@@ -444,7 +470,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     llm = LLM(s.common.llm_url, s.common.llm_key, s.common.llm_model, timeout=90)
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, slab, deal, star FROM listings "
-        "WHERE kind = 'psa' AND active = 1 "
+        "WHERE kind = 'psa' AND active = 1 AND item_id NOT LIKE 'ct%' "
         "AND last_run = ?",
         run_id,
     )
@@ -545,30 +571,6 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
     return dropped
 
 
-def cache_key(s: Settings, w: dict, wants: dict[int, dict]) -> list[str]:
-    """What a photo verdict was judged against: the art and skips of this want and of each sibling print,
-    since a listing that misses its own print may belong to a sibling."""
-    key = photos.ref_key(w, photos.refs_for(w, s.refs_dir), photos.compared(w, s.refs_dir))
-    for sid in sorted(siblings(w, wants)):
-        sib = wants[sid]
-        sib_key = photos.ref_key(
-            sib, photos.refs_for(sib, s.refs_dir), photos.compared(sib, s.refs_dir)
-        )
-        key += [f"sib:{sid}:{x}" for x in sib_key]
-        key.append(f"sib:{sid}:raw={sib.get('raw', True) is not False}")
-    return key
-
-
-def siblings_of(wid: int, wants: dict[int, dict]) -> list[int]:
-    return siblings(wants[wid], wants) if wid in wants else []
-
-
-def siblings(w: dict, wants: dict[int, dict]) -> list[int]:
-    """Other prints split from the same card (the card's own want included, if it still exists)."""
-    fam = match.comp_id(w)
-    return [x["_id"] for x in wants.values() if x["_id"] != w["_id"] and match.comp_id(x) == fam]
-
-
 def move_to_sibling(
     db: DB,
     s: Settings,
@@ -606,7 +608,7 @@ def move_to_sibling(
         )
         if got is None:
             continue
-        got["refs"] = cache_key(s, sib, wants)  # the key photo_check compares next sweep
+        got["refs"] = photos.cache_key(s, sib, wants)  # the key photo_check compares next sweep
         cap = match.ceiling(sib, r["kind"], r["star"], db.defaults())
         db.run(
             "UPDATE listings SET want_id = ?, cap = ?, deal = ?, art = ? WHERE item_id = ? AND kind = ?",
@@ -668,7 +670,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     rows = [
         dict(r)
         for r in db.all(
-            """SELECT l.*, a.usd AS alerted_usd FROM listings l
+            """SELECT l.*, a.usd AS alerted_usd FROM feed_listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
                WHERE l.active = 1 AND l.last_run = ?
                  AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))
@@ -694,7 +696,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         r["why"] = "under $50" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
-    scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].rating, 5), x[1].total))
+    scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].alert_rating, 5), x[1].total))
     alone = max(s.alert_individual, sum(bool(r["why"]) for r, _ in scored))
     results, sent = [], 0
     for r, v in scored[:alone]:
@@ -707,7 +709,6 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             v.advice,
             r["time_left"] and f"auction {r['bids']} {r['time_left']}",
             tag,
-            r["item_id"].startswith(tcgplayer.PREFIX) and "on TCGplayer",
         ]
         title, body, button = notify.compose(
             (r["why"] or v.rating).upper(), f"{v.headline}{drop}", [x for x in facts if x], "deal"
@@ -756,7 +757,7 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     res = _tell(db, s, words, f"/run/{run_id}", "deals")
     if res == "sent":
         for r in db.all(
-            "SELECT item_id, kind, usd, ship, art FROM listings WHERE last_run = ? AND deal = 1",
+            "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
             run_id,
         ):
             # A provisional photo mismatch stays out of the ledger so a later match can alert.
@@ -773,7 +774,7 @@ def _mark(db: DB, r: dict, run_id: int) -> None:
         "sent = datetime('now')",
         r["item_id"],
         r["kind"],
-        r["usd"] + (r.get("ship") or 0),  # landed price, as deals are judged
+        r["usd"] + (r.get("ship") or 0),
         run_id,
     )
     db.run(
@@ -833,20 +834,12 @@ def import_sold(db: DB, sold: dict) -> int:
         if w.get("family") and w.get("match"):
             ids.setdefault((w.get("set"), w["match"]), match.comp_id(w))
     rows = []
-    for item_id, x in sold.items():
+    for raw_id, x in sold.items():
+        item_id = match.ebay_id(raw_id)
         want_id = ids.get((x.get("set"), x.get("who")))
-        if want_id and x.get("usd"):
-            rows.append(
-                (
-                    item_id,
-                    want_id,
-                    x["kind"],
-                    x["star"],
-                    float(x["usd"]),
-                    x["date"],
-                    x["title"][:200],
-                )
-            )
+        if item_id and want_id and x.get("usd"):
+            sale = (x["kind"], x["star"], float(x["usd"]), x["date"], x["title"][:200])
+            rows.append((item_id, want_id, *sale))
     with db.tx() as c:
         before = c.total_changes
         c.executemany(
@@ -924,10 +917,13 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 searched += [(w["_id"], k) for k in ok]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
+            ct = [] if trigger == fresh.TRIGGER else wants
+            offers, ct_reads = cardtrader_listings(db, s, ct, defaults)
+            found += offers
             for x in (found, sold):  # a tie between two prints goes to the first
                 x.sort(key=lambda f: f["want_id"])
             uniq = assign(db, found, by_id)
-            store(db, run_id, list(uniq.values()), sold, searched)
+            store(db, run_id, list(uniq.values()), sold, searched + ct_reads)
             for w in wants:
                 retire_unsearched(db, w)
             health.prune(db, run_id)
@@ -948,17 +944,21 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             )
             say(f"slab check: {slab_check(db, s, run_id)} not a PSA 10 slab")
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
-        row = db.one("SELECT count(*) AS n FROM listings WHERE last_run = ? AND deal = 1", run_id)
+        if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
+            snipes.update(db, s, run_id)
+        row = db.one("SELECT count(*) AS n FROM feed_listings WHERE last_run = ? AND deal", run_id)
         deals = row["n"] if row else 0
-        first = not db.get("baseline_done", False)
-        if not searched:
+        first = not db.get("baseline_done", False) and not only and not want_ids
+        if not answered:
             sent, status = 0, "nothing searched"
-        elif notify_on and first and not only and not want_ids:
+        elif notify_on and first:
             sent, status = baseline(db, s, run_id, deals)
         elif notify_on:
             sent, status = alert(db, s, run_id, by_id)
         else:
             sent, status = 0, "off for this run"
+        if tracking and notify_on:
+            status = snipes.alerts(db, s, run_id if answered and not first else None, status)
         why = getattr(b, "why", "")  # set when eBay cut the sweep off
         cut = health.cut_short(why, n, len(failed), len(uniq)) if answered and why else ""
         # The sweep's own counts first: a crash before finish then reads as interrupted.
@@ -969,7 +969,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         down = "" if answered else why or ("every search failed" if n else "nothing searched")
         health.ebay_read(db, run_id, uniq, failed, down, bool(cut), time.monotonic() - began)
         if answered:
-            health.tcgplayer_read(db, run_id, uniq, searched, failed)
+            health.other_reads(db, run_id, uniq, searched, failed)
         full = not only and not want_ids
         runs.finish(
             db,
@@ -982,19 +982,19 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             open="runs",
         )
         if not answered:  # only now: a failed run that read something alerts twice for eBay
-            health.tcgplayer_read(db, run_id, uniq, searched, failed)
+            health.other_reads(db, run_id, uniq, searched, failed)
         if full and answered:
             health.tell_cut(db, s, cut, notify_on)
         say(f"done: {len(uniq)} listings, {deals} deals, {sent} alerted ({status})")
         say(f"photos kept: {pictures.keep(db, s.img_dir)}")  # last: it never holds an alert
         say(f"printing check: {printings.check(db, s, deals=False)} more are another printing")
     except Exception as e:
-        log.exception("sweep failed")
+        log.error("Sweep %s failed (%s)", run_id, type(e).__name__)
         # Says why at once, before the ledger is touched: a full disk must not silence it. The
         # cluster's alert on the last success is the net under it.
         if notify_on:
             notify.crashed(db, s.common, e, noun="sweep", open="runs")
         if not run_id:
             raise
-        runs.finish(db, run_id, status="failed", error=f"{type(e).__name__}: {e}"[:500])
+        runs.finish(db, run_id, status="failed", error=f"{type(e).__name__} (run {run_id})")
     return run_id

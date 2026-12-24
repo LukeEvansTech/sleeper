@@ -5,8 +5,10 @@ import time
 import urllib.error
 
 import pytest
+from fastapi.testclient import TestClient
 from sleeper import config, photos, pricecharting, printings, sweep
 from sleeper.db import DB
+from sleeper.web import create_app
 from test_ledger import Browser
 
 TERRA = {
@@ -292,3 +294,116 @@ def test_a_letter_is_part_of_the_number_and_the_id_pattern_names_wanted_ones():
     assert printings.named(chocobo, "Traveling Chocobo #551A", ["551", "551b"]) == ""
     both = TERRA | {"id": "terra.*(204|212)"}
     assert printings.named(both, "Terra #204", ["204"]) == ""
+
+
+def test_a_listing_taken_off_is_shown_on_its_card_and_put_back_for_good(env, monkeypatch):
+    db, s, _ = env
+    page = TestClient(create_app(s, db), base_url="https://sleeper.example")
+    listing(db, "111", "Terra Surge Foil #223")
+    listing(db, "222", "Terra Surge Foil")
+    listing(db, "333", "Terra Surge Foil #204")
+    shows(monkeypatch, {"own.jpg": 5, "print-fic-4.jpg": 385})
+    assert "Taken off" not in page.get("/?want=1&show=all").text
+    assert printings.check(db, s, deals=False) == 3 and live(db) == []
+    db.run("INSERT INTO blocked (item_id, reason) VALUES ('333', 'fake')")
+    why = {r["item_id"]: r["why"] for r in printings.taken_off(db, s, 1)}
+    assert why == {"111": "The title says #223", "222": "The photo looks like FIC #4"}
+    html = page.get("/?want=1&show=all").text
+    assert "Taken off as the wrong version" in html and "/wants/1/put-back/111" in html
+    for item in ("111", "222"):
+        press = f"/wants/1/put-back/{item}?want=1&show=all&view=cards"
+        got = page.post(press, follow_redirects=False)
+        assert got.status_code == 303 and got.headers["location"] == "/?want=1&show=all&view=cards"
+    assert live(db) == ["111", "222"] and printings.taken_off(db, s, 1) == []
+    assert printings.wrong(db, s) == {1: {"333"}}  # the searches keep the other two again
+    two = db.save_want(TERRA | {"who": "Terra, Herald of Hope FIC #223 Surge Foil"})
+    assert printings.wrong(db, s) == {
+        1: {"333"},
+        two: {"111", "222"},
+    }  # and no other want takes them
+    db.run("DELETE FROM wants WHERE id = ?", two)
+    db.run("UPDATE printing_checks SET made = made - 99 * 86400")
+    db.run("UPDATE listings SET img = 'https://i.example/new/s-l225.jpg'")
+    assert printings.check(db, s, deals=False) == 0 and live(db) == ["111", "222"]
+    assert page.post("/wants/1/put-back/111").status_code == 404  # pressed twice
+
+
+def test_only_a_listing_the_want_would_still_take_can_be_put_back(env):
+    db, s, _ = env
+    now = "2026-12-01T10:00"
+    for n in range(1, 9):
+        listing(db, str(n), "Terra Surge Foil #223")
+    assert printings.check(db, s, deals=False) == 8
+    db.run("UPDATE listings SET art = NULL")  # as saving the want does
+    db.run("INSERT INTO blocked (item_id, reason) VALUES ('1', 'fake')")
+    db.run(
+        "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "
+        "VALUES ('2', 'sold', ?, ?)",
+        *(now, now),
+    )
+    db.run(  # eBay said the listing is gone
+        "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "
+        "VALUES ('8', 'missing', ?, ?)",
+        *(now, now),
+    )
+    db.run("UPDATE listings SET auction = 1, ends = ? WHERE item_id = '3'", now)
+    db.run("UPDATE listings SET auction = 1, ends = '2999-01-01T10:00' WHERE item_id = '4'")
+    assert {r["item_id"] for r in printings.taken_off(db, s, 1)} == {"4", "5", "6", "7"}
+    assert not any(
+        printings.put_back(db, s, 1, n) for n in ("1", "2", "3", "8")
+    )  # an old page's press
+    run = sweep.runs.start(db, "schedule")  # its searches skipped the listing, and then Luke
+    assert printings.put_back(db, s, 1, "4")
+    sweep.store(db, run, [], [], [(1, "raw")])  # it does not retire what Luke put back
+    assert live(db) == ["4"]
+    db.save_want(db.want(1) | {"raw": False}, 1)
+    assert printings.taken_off(db, s, 1) == [] and not printings.put_back(db, s, 1, "5")
+    db.save_want(db.want(1) | {"raw": True}, 1)
+    assert len(printings.taken_off(db, s, 1)) == 3
+    db.mark_owned(1, "PSA 10")
+    assert printings.taken_off(db, s, 1) == [] and not printings.put_back(db, s, 1, "5")
+
+
+def test_the_reason_names_the_printing_as_its_number_is_written():
+    said = printings._why  # pylint: disable=protected-access
+    assert said("print-ppro-2025_3.jpg") == "The photo looks like PPRO #2025-3"
+    assert said("551b") == "The title says #551b"
+    assert said("Modern Horizons 2") == "The title says Modern Horizons 2"  # another set's reprint
+
+
+@pytest.mark.parametrize("verdict", ["match", "differs"])
+def test_no_photo_or_other_search_takes_a_listing_put_back(env, monkeypatch, verdict):
+    db, s, _ = env
+    two = db.save_want(TERRA | {"family": 1, "who": "Terra, Herald of Hope FIC #212 alternate"})
+    listing(db, "111", "Terra Surge Foil #212", deal=1)
+    monkeypatch.setattr(  # the sibling's art, or neither's
+        photos,
+        "check",
+        lambda w, *_: photos_say(verdict if w["_id"] == two else "differs"),
+    )
+    wants = {w["_id"]: w for w in db.wants()}
+
+    def after_the_check():
+        db.run("UPDATE listings SET art = NULL, want_id = 1")
+        sweep.photo_check(db, s, None, wants, 1)
+        r = db.one("SELECT want_id, art FROM listings")
+        return r["want_id"], r["art"] and json.loads(r["art"])["verdict"]
+
+    assert after_the_check() == ((two, "match") if verdict == "match" else (1, "differs"))
+    db.run(
+        "INSERT INTO printing_checks (item_id, want_id, basis, img, other, made) "
+        "VALUES ('111', 1, ?, '', '', 0)",
+        printings.KEPT,
+    )
+    assert after_the_check() == (1, None)
+    # a search for the other want, begun before Put back
+    row = dict(db.one("SELECT * FROM listings")) | {"want_id": two}
+    sweep.store(db, 2, [row], [], [])
+    assert db.one("SELECT want_id FROM listings")["want_id"] == 1
+    db.run("DELETE FROM wants WHERE id = 1")
+    sweep.store(db, 3, [row], [], [])
+    assert db.one("SELECT want_id FROM listings")["want_id"] == two
+
+
+def photos_say(verdict):
+    return {"verdict": verdict, "score": 1, "ref": None, "photo": "111.jpg"}

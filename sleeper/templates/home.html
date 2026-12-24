@@ -84,5 +84,25 @@
 </div>
 {% endif %}
 </div>
+{% if off %}
+{% call fkp.fold("Taken off as the wrong version", off | length) %}
+<div class="scroll" tabindex="0" role="region" aria-label="Taken off as the wrong version"><table class="wide-table">
+  <thead><tr><th>Listing</th><th class="r">Price</th><th>Why</th><th></th></tr></thead>
+  <tbody>
+  {% for r in off %}
+  <tr>
+    <td><div class="item">
+      {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r | pic(300), r.title, full=r.img | ebay_img(1600), id="off-" ~ r.item_id ~ "-" ~ r.kind) }}{% endif %}
+      <div><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.title }}</a></div>
+    </div></td>
+    <td class="r num" data-label="Price">{{ landed(r, r.usd) | money }}</td>
+    <td data-label="Why">{{ r.why }}</td>
+    <td><form method="post" action="{{ fk.href("/wants/%s/put-back/%s" % (cur_want._id, r.item_id), request.query_params) }}">{{ fkp.button("Put back", aria_label="Put back " ~ r.title) }}</form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endcall %}
+{% endif %}
 {% if ct and ct.checked %}{% include "_cardtrader.html" %}{% endif %}
 {% endblock %}

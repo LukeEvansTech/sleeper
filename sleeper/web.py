@@ -38,6 +38,7 @@ from . import (
     owned,
     photos,
     pictures,
+    printings,
     quota,
     reports,
     snipes,
@@ -551,6 +552,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
+            off=printings.taken_off(db, s, want) if cur_want else [],
             ct=got["cardtrader"],
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
@@ -692,6 +694,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     grading_web.add_routes(app, db, s.refs_dir, page)
+    printings.add_routes(app, db, s)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
     # A delivered stop notice still links to its read-only result after a restart.

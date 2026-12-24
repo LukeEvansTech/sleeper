@@ -201,7 +201,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                 "VALUES (:item_id, :want_id, :kind, :star, :usd, :date, :title)",
                 s,
             )
-        for f in found:
+        for f in printings.free(db, found):
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,
@@ -281,13 +281,14 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
         ]:
             if x:
                 todo[x["_id"]] = x
+    kept = printings.kept(db)  # Luke said what it is: no photo hides it or moves it
     tried: set[str] = set()
     for x in todo.values():
         photos.fetch_prints(x, s.refs_dir, tried)
     for r in rows:
         w = wants.get(r["want_id"])
         old = json.loads(r["art"]) if r["art"] else {}
-        if not w:
+        if not w or kept.get(r["item_id"]) == r["want_id"]:
             continue
         stale = old.get("verdict") == "differs" and any(  # judged before the small-ref rule
             photos.small(p)

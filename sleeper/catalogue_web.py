@@ -10,7 +10,8 @@ from collections.abc import Callable
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fieldkit import api
 
 from . import catalogue, catalogue_quota, collectr, grading, owned, pokemon_sources
 from .config import Settings
@@ -19,6 +20,16 @@ from .db import DB
 SOURCE_ERRORS = pokemon_sources.ERRORS
 STALE = "The collection changed or this preview expired. Start again to see the current records."
 PREVIEW = 1800
+UNFINISHED = "The catalogue could not complete this search. Check the terms or try again later."
+LIMITED = (
+    "Showing matches from the first 100 PokeWallet results. Add the collector number to narrow "
+    "the search."
+)
+ADDED = {
+    "want": "Added to Wanted.",
+    "own": "Added to Owned.",
+    "submit": "Added to Grading, to submit.",
+}
 
 
 def valid(c: sqlite3.Connection, key: str) -> bool:
@@ -55,6 +66,54 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         resp.headers.update(exc.headers)
         return resp
 
+    def searched(  # pylint: disable=too-many-arguments
+        *, game: str, name: str, code: str, no: str, lang: str, source: str = "auto", start: int = 0
+    ) -> tuple[list[dict], bool]:
+        """The printings a search finds, or api.Problem in the page's words."""
+        if start < 0 or start > 10000:
+            raise api.Problem(400, "Check the page number.")
+        if source not in dict(sources):
+            raise api.Problem(400, "This source is unavailable. Choose another catalogue.")
+        if game == "pokemon" and any((name, code, no)):
+            if source == "data" and (lang != "en" or not code):
+                raise api.Problem(400, "Pokémon TCG Data needs an exact English set name or code.")
+            if source == "wallet" and (
+                lang not in pokemon_sources.WALLET_LANGS or not (name or no)
+            ):
+                raise api.Problem(400, "PokeWallet needs a name or number and English or Japanese.")
+        try:
+            return pokemon_sources.search(db, wallet_key, source, game, name, code, no, lang, start)
+        except catalogue_quota.Limited:
+            raise
+        except SOURCE_ERRORS as exc:
+            raise api.Problem(502, UNFINISHED) from exc
+
+    def chosen(token: str, index: int) -> tuple[dict, dict, list[dict], str, str]:
+        """(printing, its want's fields, wants already naming it, version, why its art must wait)"""
+        rows = catalogue.recall(db, "search:" + token)
+        if not rows or not 0 <= index < len(rows):
+            raise api.Problem(409, STALE)
+        try:
+            row = catalogue.details(db, rows[index])
+            fields = catalogue.spec(row)
+        except SOURCE_ERRORS as exc:
+            raise api.Problem(502, "Could not verify this printing. Try again later.") from exc
+        with db.tx() as c:
+            c.execute("BEGIN")
+            wants, version = collectr.snapshot(c)
+        art_wait = ""
+        if row.get("image_id"):
+            pause = catalogue_quota.status(db, "pokewallet").message
+            if pause and not catalogue.recall(db, "wallet:art:" + row["image_id"]):
+                art_wait = pause
+        return row, fields, catalogue.matching(wants, row), version, art_wait
+
+    def offer(row: dict, version: str) -> str:
+        """The one-use token that lets this printing be added."""
+        key = secrets.token_hex(16)
+        catalogue.remember(db, "print:" + key, [row, version], PREVIEW)
+        return key
+
     @app.get("/catalogue")
     def lookup(
         request: Request,
@@ -67,31 +126,14 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         start: int = 0,
     ):
         name, code, no = name.strip(), code.strip(), no.strip()
-        if start < 0 or start > 10000:
-            return problem(request, "Check the page number.")
-        if source not in dict(sources):
-            return problem(request, "This source is unavailable. Choose another catalogue.")
-        if game == "pokemon" and any((name, code, no)):
-            if source == "data" and (lang != "en" or not code):
-                return problem(request, "Pokémon TCG Data needs an exact English set name or code.")
-            if source == "wallet" and (
-                lang not in pokemon_sources.WALLET_LANGS or not (name or no)
-            ):
-                return problem(
-                    request, "PokeWallet needs a name or number and English or Japanese."
-                )
         try:
-            result, limited = pokemon_sources.search(
-                db, wallet_key, source, game, name, code, no, lang, start
+            result, limited = searched(
+                game=game, name=name, code=code, no=no, lang=lang, source=source, start=start
             )
         except catalogue_quota.Limited as exc:
             return exhausted(request, exc, "You can still search TCGdex or use cached results.")
-        except SOURCE_ERRORS:
-            return problem(
-                request,
-                "The catalogue could not complete this search. Check the terms or try again later.",
-                502,
-            )
+        except api.Problem as exc:
+            return problem(request, exc.error, exc.status)
         rows = result[start : start + catalogue.LIMIT]
         token = secrets.token_hex(16)
         if rows:
@@ -140,26 +182,13 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
 
     @app.get("/catalogue/print/{token}/{index}")
     def detail(request: Request, token: str, index: int, compare: bool = False):
-        rows = catalogue.recall(db, "search:" + token)
-        if not rows or not 0 <= index < len(rows):
-            return problem(request, STALE, 409)
         try:
-            row = catalogue.details(db, rows[index])
-            fields = catalogue.spec(row)
-        except SOURCE_ERRORS:
-            return problem(request, "Could not verify this printing. Try again later.", 502)
-        with db.tx() as c:
-            c.execute("BEGIN")
-            wants, version = collectr.snapshot(c)
-        hits = catalogue.matching(wants, row)
+            row, fields, hits, version, art_wait = chosen(token, index)
+        except api.Problem as exc:
+            return problem(request, exc.error, exc.status)
         can_compare = bool(settings.justtcg_key and fields.get("tcgplayer"))
         quotes = None
         comparison_wait = ""
-        art_wait = ""
-        if row.get("image_id"):
-            pause = catalogue_quota.status(db, "pokewallet").message
-            if pause and not catalogue.recall(db, "wallet:art:" + row["image_id"]):
-                art_wait = pause
         if can_compare and compare:
             try:
                 quotes = catalogue.just_quotes(db, settings.justtcg_key, fields["tcgplayer"])
@@ -167,52 +196,47 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
                 comparison_wait = str(exc)
             except SOURCE_ERRORS:
                 pass
-        key = secrets.token_hex(16)
-        if not hits and not art_wait:
-            catalogue.remember(db, "print:" + key, [row, version], PREVIEW)
         return page(
             request,
             "catalogue_print.html",
             row=row,
             fields=fields,
-            art=f"/catalogue/art/{token}/{index}" if row.get("image_id") else row["art"],
+            art=picture(row, token, index),
             hits=hits,
             can_compare=can_compare,
             compare=compare,
             just_quotes=quotes,
             comparison_wait=comparison_wait,
             art_wait=art_wait,
-            token=key,
+            token="" if hits or art_wait else offer(row, version),
             grades=owned.OWN["grades"],
         )
 
-    @app.post("/catalogue/add")
-    def add(request: Request, token: str = Form(), action: str = Form(), grade: str = Form("")):
+    def store(token: str, action: str, grade: str) -> str:
+        """Add the printing a token offers to Wanted, Owned or Grading; the page it is now on."""
         key = "print:" + token
         cached = catalogue.recall(db, key)
         if not cached:
-            return problem(request, STALE, 409)
-        if action not in ("want", "own", "submit") or (
-            action == "own" and grade not in owned.OWN["grades"]
-        ):
-            return problem(request, "Choose an action and a valid grade.")
+            raise api.Problem(409, STALE)
+        if action not in ADDED or (action == "own" and grade not in owned.OWN["grades"]):
+            raise api.Problem(400, "Choose an action and a valid grade.")
         row, version = cached
         fields = catalogue.spec(row)
         try:
             ref = reference(row)
-        except catalogue_quota.Limited as exc:
-            return exhausted(request, exc, "Nothing was added.")
-        except SOURCE_ERRORS:
-            return problem(
-                request, "The artwork could not be saved. Nothing was added. Try again later.", 502
-            )
+        except catalogue_quota.Limited:
+            raise
+        except SOURCE_ERRORS as exc:
+            raise api.Problem(
+                502, "The artwork could not be saved. Nothing was added. Try again later."
+            ) from exc
         if ref:
             fields["refs"] = [ref]
         with db.tx() as c:
             c.execute("BEGIN IMMEDIATE")
             wants, current = collectr.snapshot(c)
             if current != version or catalogue.matching(wants, row) or not valid(c, key):
-                return problem(request, STALE, 409)
+                raise api.Problem(409, STALE)
             wid = catalogue.insert(c, fields, action == "want")
             dest = f"/wants/{wid}"
             if action == "own":
@@ -222,7 +246,122 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
                 gid = grading.insert_submission_card(c, fields | {"_id": wid})
                 dest = f"/grading/cards/{gid}?done=tosubmit"
             c.execute("DELETE FROM catalogue_cache WHERE key=?", (key,))
+        return dest
+
+    @app.post("/catalogue/add")
+    def add(request: Request, token: str = Form(), action: str = Form(), grade: str = Form("")):
+        try:
+            dest = store(token, action, grade)
+        except catalogue_quota.Limited as exc:
+            return exhausted(request, exc, "Nothing was added.")
+        except api.Problem as exc:
+            return problem(request, exc.error, exc.status)
         return RedirectResponse(dest, status_code=303)
+
+    def waiting(exc: catalogue_quota.Limited, explanation: str = "") -> JSONResponse:
+        """A card service's own limit, as the phone reads a refusal."""
+        resp = api.problem(429, f"{exc} {explanation}".strip())
+        resp.headers.update(exc.headers)
+        return resp
+
+    def picture(row: dict, token: str, index: int) -> str:
+        return f"/catalogue/art/{token}/{index}" if row.get("image_id") else row["art"]
+
+    @app.get("/api/v1/catalogue")
+    def phone_search(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        game: str = "pokemon",
+        name: str = "",
+        code: str = "",
+        no: str = "",
+        lang: str = "en",
+        start: int = 0,
+    ):
+        """The Catalogue page's automatic search. Blank terms ask no one: only the choices come."""
+        name, code, no = name.strip(), code.strip(), no.strip()
+        result: list[dict] = []
+        limited = False
+        if any((name, code, no)):
+            try:
+                result, limited = searched(
+                    game=game, name=name, code=code, no=no, lang=lang, start=start
+                )
+            except catalogue_quota.Limited as exc:
+                return waiting(exc)
+        rows = result[start : start + catalogue.LIMIT]
+        token = secrets.token_hex(16) if rows else ""
+        if rows:
+            catalogue.remember(db, "search:" + token, rows, PREVIEW)
+        return {
+            "games": [{"value": k, "label": v} for k, v in catalogue.GAMES],
+            "langs": [{"value": k, "label": v} for k, v in catalogue.LANGS.items()],
+            "token": token,
+            "note": LIMITED if limited else None,
+            "next": start + len(rows) if len(result) > start + len(rows) else None,
+            "rows": [
+                {
+                    "index": i,
+                    "name": row["name"],
+                    "detail": " · ".join(
+                        filter(
+                            None,
+                            (row["set_name"], f"{row['code']} #{row['no']}", row.get("finish")),
+                        )
+                    ),
+                    "image": row["art"],
+                }
+                for i, row in enumerate(rows)
+            ],
+        }
+
+    @app.get("/api/v1/catalogue/{token}/{index}")
+    def phone_print(token: str, index: int) -> dict:
+        """One printing: its facts, the wants that already name it, and what adding it needs."""
+        row, _, hits, version, art_wait = chosen(token, index)
+        art = picture(row, token, index)
+        facts = [("Set", row["set_name"]), ("Number", f"{row['code']} #{row['no']}")]
+        finish = row.get("finish")
+        if row["game"] == "pokemon" and not finish:
+            finish = " · ".join(["Unverified", *(row.get("variants") or [])])
+        facts += [("Finish", finish), ("Rarity", row.get("rarity"))]
+        facts += [
+            (f"TCGplayer raw market, {kind}", f"${amount:,.2f}")
+            for kind, amount in row.get("quotes") or []
+        ]
+        return {
+            "name": row["name"],
+            "image": "" if art_wait else art,
+            "facts": [{"label": k, "value": v} for k, v in facts if v],
+            "note": (
+                f"{art_wait} Artwork is required before adding this printing."
+                if art_wait
+                else None if art else "No official artwork available for this printing."
+            ),
+            "have": [
+                {
+                    "id": w["_id"],
+                    "name": w["who"],
+                    "state": (
+                        w["_owned"]["grade"]
+                        if w.get("_owned")
+                        # the snapshot leaves out whether a want is on
+                        else "Watching" if (db.want(w["_id"]) or {}).get("_enabled") else "Paused"
+                    ),
+                }
+                for w in hits
+            ],
+            # null while there is nothing to add: it is in Sleeper already, or its art must wait
+            "token": None if hits or art_wait else offer(row, version),
+            "grades": list(owned.OWN["grades"]),
+        }
+
+    @app.post("/api/v1/catalogue/add", status_code=201)
+    def phone_add(body: dict[str, str]):
+        action = body.get("action", "")
+        try:
+            store(body.get("token", ""), action, body.get("grade", ""))
+        except catalogue_quota.Limited as exc:
+            return waiting(exc, "Nothing was added.")
+        return {"message": ADDED[action]}
 
     @app.get("/collectr/preview")
     def expired():

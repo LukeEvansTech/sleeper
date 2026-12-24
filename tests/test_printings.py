@@ -349,7 +349,9 @@ def test_only_a_listing_the_want_would_still_take_can_be_put_back(env):
     db.run("UPDATE listings SET auction = 1, ends = ? WHERE item_id = '3'", now)
     db.run("UPDATE listings SET auction = 1, ends = '2999-01-01T10:00' WHERE item_id = '4'")
     assert {r["item_id"] for r in printings.taken_off(db, s, 1)} == {"4", "5", "6", "7"}
-    assert not any(printings.put_back(db, s, 1, n) for n in ("1", "2", "3", "8"))  # an old page's press
+    assert not any(
+        printings.put_back(db, s, 1, n) for n in ("1", "2", "3", "8")
+    )  # an old page's press
     run = sweep.runs.start(db, "schedule")  # its searches skipped the listing, and then Luke
     assert printings.put_back(db, s, 1, "4")
     sweep.store(db, run, [], [], [(1, "raw")])  # it does not retire what Luke put back
@@ -394,7 +396,7 @@ def test_no_photo_or_other_search_takes_a_listing_put_back(env, monkeypatch, ver
         printings.KEPT,
     )
     assert after_the_check() == (1, None)
-    # another want's search that began before Put back
+    # a search for the other want, begun before Put back
     row = dict(db.one("SELECT * FROM listings")) | {"want_id": two}
     sweep.store(db, 2, [row], [], [])
     assert db.one("SELECT want_id FROM listings")["want_id"] == 1

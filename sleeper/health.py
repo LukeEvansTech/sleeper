@@ -99,6 +99,7 @@ def note(s: Settings, run: Any) -> str:
 
 
 def next_sweep(s: Settings) -> str:
+    """All the home page adds for a sweep cut short: its status line says why."""
     return f"Next sweep {scheduler.next_time(s.schedule, s.common.timezone):%H:%M}."
 
 

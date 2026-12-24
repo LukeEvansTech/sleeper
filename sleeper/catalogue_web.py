@@ -89,7 +89,7 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
             raise api.Problem(502, UNFINISHED) from exc
 
     def chosen(token: str, index: int) -> tuple[dict, dict, list[dict], str, str]:
-        """(printing, its want's fields, wants already naming it, version, why its art must wait)"""
+        """(printing, the fields of its want, wants already naming it, version, why its art must wait)"""
         rows = catalogue.recall(db, "search:" + token)
         if not rows or not 0 <= index < len(rows):
             raise api.Problem(409, STALE)

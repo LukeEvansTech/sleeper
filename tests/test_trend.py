@@ -89,12 +89,17 @@ def test_the_page_draws_a_chart_with_many_sales(env):
     client, db = env
     sell(
         db,
-        [(f"s{i}", 1, "psa", "-", 500 - i * 5, ago(i * 4), f"Cloud sale {i}") for i in range(20)],
+        [
+            (f"2060000000{i:02}", 1, "psa", "-", 500 - i * 5, ago(i * 4), f"Cloud sale {i}")
+            for i in range(20)
+        ],
     )
     page = client.get("/?want=1&show=all").text
     assert "Price trend: PSA 10" in page and '<figure class="chart">' in page
     assert "Median sold price over the last 30 days is $" in plain(page)
     assert "Show the figures" in page and "Cloud sale 7" in page
+    # the dot and its row of the figures: an old sale's plain address leads to similar items instead
+    assert page.count("https://www.ebay.com/itm/206000000007?nordt=true&amp;orig_cvip=true") == 2
     assert page.index('<figure class="chart">') < page.index(
         "No live listings yet"
     )  # above the table

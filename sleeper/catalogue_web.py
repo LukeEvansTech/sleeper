@@ -322,10 +322,16 @@ def add_routes(app: FastAPI, db: DB, settings: Settings, page: Callable) -> None
         finish = row.get("finish")
         if row["game"] == "pokemon" and not finish:
             finish = " · ".join(["Unverified", *(row.get("variants") or [])])
-        facts += [("Finish", finish), ("Rarity", row.get("rarity"))]
+        # a Pokémon row keeps its rarity as its treatment
+        kind = "Rarity" if row["game"] == "pokemon" else "Treatment"
         facts += [
-            (f"TCGplayer raw market, {kind}", f"${amount:,.2f}")
-            for kind, amount in row.get("quotes") or []
+            ("Finish", finish),
+            ("Rarity", row.get("rarity")),
+            (kind, row.get("treatments")),
+        ]
+        facts += [
+            (f"TCGplayer raw market, {sold_as}", f"${amount:,.2f}")
+            for sold_as, amount in row.get("quotes") or []
         ]
         return {
             "name": row["name"],

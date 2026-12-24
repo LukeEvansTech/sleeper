@@ -14,14 +14,17 @@ def values(form):
 def test_a_submission_is_added_changed_and_kept_when_the_save_is_stale(env):
     db, client = env
     form = client.get(SUBS + "/form").json()
-    assert form["title"] == "New submission" and form["seen"] is None
+    assert form["title"] == "New submission" and form["seen"].isdigit()
     assert values(form)["grader"] == "PSA" and values(form)["status"] == "Preparing"
     # the same fields as the website's form
     page = client.get("/grading/submissions/new").text
     assert all(f'name="{name}"' in page for name in values(form))
 
-    got = client.post(SUBS, json={"grader": "PSA", "ref": "90000001", "status": "Sent"})
+    new = {"grader": "PSA", "ref": "90000001", "status": "Sent", "seen": form["seen"]}
+    got = client.post(SUBS, json=new)
     assert got.status_code == 201 and got.json() == {"message": "Submission added."}
+    # the answer was lost and Save was pressed again
+    assert client.post(SUBS, json=new).status_code == 409 and len(grading.submissions(db)) == 1
     form = client.get(SUBS + "/1/form").json()
     assert form["title"] == "PSA 90000001" and values(form)["status"] == "Sent"
 

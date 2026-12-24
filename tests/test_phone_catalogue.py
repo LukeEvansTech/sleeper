@@ -97,8 +97,10 @@ def test_a_printing_with_no_one_finish_says_so(env, monkeypatch):
 
     def request(method, url, **kwargs):
         if url.endswith("/sv02-203"):
-            return net.Response(200, {}, b'{"id":"sv02-203"}', 17, 1, 0)
+            return net.Response(200, {}, b'{"id":"sv02-203","rarity":"Rare"}', 34, 1, 0)
         return known(method, url, **kwargs)
 
     monkeypatch.setattr(net, "request", request)
-    assert {"label": "Finish", "value": "Unverified"} in open_first(client)["facts"]
+    facts = open_first(client)["facts"]
+    assert {"label": "Finish", "value": "Unverified"} in facts
+    assert {"label": "Rarity", "value": "Rare"} in facts

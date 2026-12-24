@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,7 @@ SORTS: dict[str, Callable[[dict], Any]] = {
     "grade": lambda r: -_grade(r["grade"]),  # the best grade first, the ungraded last
 }
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
+LAST_ADDED = "submission_added"  # kv: the number of the last form that added a submission
 GONE = ("Card not found", "Open Grading", "/grading")
 
 
@@ -157,7 +159,8 @@ def submission_form(sub: dict | None) -> dict:
     return {
         "title": grading.label(s) if sub else "New submission",
         "submit_label": "Save",
-        "seen": str(sub["version"]) if sub else None,
+        # a new one gets a number of its own, so a save sent again after a lost answer is refused
+        "seen": str(sub["version"] if sub else secrets.randbelow(10**18)),
         "groups": [
             {
                 "title": None,
@@ -268,10 +271,14 @@ def add_phone_routes(app: FastAPI, db: DB) -> None:
 
     @app.post("/api/v1/grading/submissions", status_code=201)
     async def add_submission(request: Request):
+        form = await sent(request, submission_form(None))
+        if form.get("seen") and form["seen"] == db.get(LAST_ADDED, ""):
+            raise api.Problem(409, "This submission was already added. Close the form to see it.")
         try:
-            grading.save_submission(db, await sent(request, submission_form(None)), None, None)
+            grading.save_submission(db, form, None, None)
         except Refused as e:
             return JSONResponse({"error": str(e)}, status_code=400)
+        db.put(LAST_ADDED, form.get("seen", ""))
         return {"message": "Submission added."}
 
     @app.post("/api/v1/grading/submissions/{sub_id}")

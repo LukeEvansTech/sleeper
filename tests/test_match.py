@@ -380,3 +380,13 @@ def test_a_slab_titled_with_a_grade_but_no_grader_is_not_a_raw_copy():
     assert match.why_dropped(w, "raw", slab, "") == "graded"
     assert match.why_dropped(w, "raw", "Cloud Midgar Mercenary GEM MINT 10 slab", "") == "graded"
     assert match.why_dropped(w, "raw", "Cloud, Midgar Mercenary pristine, pack fresh", "") is None
+
+
+def test_serialized_listing_is_not_a_lower_star_print():
+    w = {"set": "AOT", "who": "Eren Jaeger", "match": "eren", "cards": "UE10BT/AOT-1-092_p1 SR★★"}
+    serial = "2026 UNION ARENA ATTACK ON TITAN EREN JAEGER SIGNED SERIALIZED AP 25/25 PSA 10"
+    assert match.why_dropped(w, "psa", serial, "") == "stars"
+    ok = "Union Arena Attack on Titan Eren Jaeger Signature Parallel PSA 10"
+    assert match.why_dropped(w, "psa", ok, "") is None
+    stated = "Union Arena Attack on Titan Eren Jaeger SR★★ Signature non-serial PSA 10"
+    assert match.why_dropped(w, "psa", stated, "") is None

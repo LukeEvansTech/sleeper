@@ -427,6 +427,11 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
                 return "number"
             if one[1] is not None and stated_stars(title) not in ("-", one[1]):
                 return "stars"
+            # "Serialized" or "signature" names a higher tier than this print has.
+            tier, implied = one[1] or "", stars(title)
+            unstated = stated_stars(title) == "-"  # a stated count was checked above and wins
+            if unstated and tier.isdigit() and implied.isdigit() and implied > tier:
+                return "stars"
     t_foreign, text_foreign = t, text
     lang = w.get("lang")
     if lang in LANG_PLACES:  # its own language is allowed

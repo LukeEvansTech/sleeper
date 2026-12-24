@@ -14,6 +14,7 @@ TABS = [
     ("summary", "Summary", "/summary"),
     ("runs", "Runs", "/runs"),
     ("notifications", "Notifications", "/notifications"),
+    ("settings", "Settings", "/settings"),
 ]
 # A page's tab from the first part of its path, where the two differ.
 NAV = {"": "deals", "deal": "deals", "run": "runs"}

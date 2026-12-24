@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_views.html" as views with context %}
 {% import "_purchase.html" as purchase %}
 {% block title %}Owned{% endblock %}
 {% set buying = request.query_params.get("view") == "purchases" %}
-{% set grid = request.query_params.get("view") == "cards" %}
+{% set grid = not buying and view_now(request.query_params, "owned") == "cards" %}
 {% block main %}
 <div class="stack" id="head">
 {% if conflict %}<p role="alert">This card is already owned. Its grade has not changed.</p>{% endif %}
@@ -14,7 +15,7 @@
 </div>
 {% if not buying %}
 <form class="panel filters" method="get" action="/owned" role="search" data-live="head results">
-  {% if grid %}<input type="hidden" name="view" value="cards">{% endif %}
+  {{ views.keep("owned") }}
   {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, set, number or grade", autocomplete="off", spellcheck=false) }}
   {{ fkp.buttons() }}
 </form>
@@ -25,7 +26,7 @@
 </div>
 {% endif %}
 <div class="stack" id="results">
-{{ fkp.view_switch("/owned", request.query_params, [("cards", view_labels.cards), ("purchases", "Purchases")], view_labels.list) }}
+{{ views.switch("/owned", "owned", [("purchases", "Purchases")]) }}
 {% if buying and cards %}<p id="purchase-progress" class="muted" role="status"></p>{% endif %}
 {% if not cards and not buying and request.query_params.get("q") %}
 <div class="panel">{{ fkp.empty("Nothing matches “" ~ request.query_params.q ~ "”", "", "Clear search", fk.href("/owned", request.query_params, q=none)) }}</div>

@@ -47,6 +47,7 @@ from . import (
     sweep,
     tcgplayer,
     value,
+    views,
     wantform,
     watchlist,
 )
@@ -166,7 +167,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["want_form"] = wantform
     tpl.env.globals["find"] = find
     tpl.env.globals.update(
-        view_labels=cards.VIEW_LABELS,
         held_choices=grading_web.HELD_CHOICES,
         own=owned.OWN,
         paid=owned.paid,
@@ -695,6 +695,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
+    views.add_routes(app, tpl.env, db, page)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
     # A delivered stop notice still links to its read-only result after a restart.
@@ -718,13 +719,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             )
         )
         thumbs = photos.thumbs(mine, s.refs_dir)
+        came = "&from=cards" if views.opens(db)["wants"] == "table" else ""  # the way back
 
         def tile(w: dict) -> dict:
             return {
                 "id": f"want-{w['_id']}",
                 "want": None if w["_id"] in holdings else w["_id"],
                 "paused": not w["_enabled"],
-                "href": f"/?want={w['_id']}&show=all",
+                "href": f"/?want={w['_id']}&show=all{came}",
                 "name": w["who"],
                 "pic": (f"/small/{thumbs[w['_id']]['name']}" if w["_id"] in thumbs else ""),
                 "closed": not w.get("_enabled"),
@@ -738,7 +740,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             mine, have, holdings, tile, query, checklists.loose(db), s.refs_dir, small=True
         )
         tiles, groups = checklists.cut(subs, wants, bool(held))
-        if query.get("view") == "table" and query.get("group") == "held":
+        if views.now(db, query, "wants") == "table" and query.get("group") == "held":
             groups = grading_web.by_copy(wants, have)
         return page(
             request,

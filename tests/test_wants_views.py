@@ -472,3 +472,44 @@ def test_marking_owned_stops_the_card_actions_and_stale_removal(client):
     assert client.post("/wants/1/explain").status_code == 409
     assert client.get("/api/v1/wants/1/explain").status_code == 409
     assert db.owned()[1]["grade"] == "PSA 9" and "raw" not in db.want(1)
+
+
+def test_settings_say_how_each_page_opens_and_the_switch_changes_one_visit(client):
+    pages = {"wants": "/wants", "deals": "/", "card": "/?want=1&show=all", "ended": "/ended"}
+    pages |= {"owned": "/owned", "grading": "/grading"}
+
+    def current(path):
+        return re.search(
+            r'aria-label="View".*?aria-current="true">(\w+)<', client.get(path).text, re.S
+        )[1]
+
+    assert {k: current(p) for k, p in pages.items()} == {k: "Table" for k in pages} | {
+        "wants": "Cards"
+    }
+    flipped = {k: "cards" for k in pages} | {"wants": "table"}
+    got = client.post("/settings", data=flipped | {"deals": "nonsense"}, follow_redirects=False)
+    assert got.headers["location"] == "/settings?saved=1"
+    assert current("/") == "Table"  # a view that does not exist is not kept
+    client.post("/settings", data={"deals": "cards"})  # and the rest stand
+    assert {k: current(p) for k, p in pages.items()} == {k: "Cards" for k in pages} | {
+        "wants": "Table"
+    }
+    for path in pages.values():
+        for view in ("table", "cards"):
+            asked = client.get(path + ("&" if "?" in path else "?") + f"view={view}").text
+            assert f'aria-current="true">{view.capitalize()}<' in asked
+    # a view picked with the switch stays when the filters are sent
+    hidden = '<input type="hidden" name="view" value="{}">'
+    assert hidden.format("table") in client.get("/grading?view=table").text
+    assert 'name="view"' not in client.get("/grading").text
+    assert hidden.format("cards") in client.get("/?want=1&view=cards").text  # Deals may differ
+    # Purchases is a view of its own, whichever way Owned opens
+    bought = client.get("/owned?view=purchases").text
+    assert 'aria-current="true">Purchases<' in bought and ">Table</a>" in bought
+    # the table's grouping works though the address does not say table
+    assert 'name="group"' in client.get("/wants").text
+    # opened from a tile while Wants opens as a table, a card leads back to the tiles
+    assert 'href="/?want=1&amp;show=all&amp;from=cards"' in client.get("/wants?view=cards").text
+    assert "/wants?view=cards#want-1" in client.get("/?want=1&show=all&from=cards").text
+    page = client.get("/settings?saved=1").text
+    assert "Saved." in page and '<option value="cards" selected>' in page

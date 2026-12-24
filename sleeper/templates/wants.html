@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% set cards = request.query_params.get("view") != "table" %}
+{% import "_views.html" as views with context %}
+{% set cards = view_now(request.query_params, "wants") == "cards" %}
 {% block title %}Wanted{% endblock %}
 {% block main %}
 {% call fkp.page_head("Wanted", wants | length, "want", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn primary" href="/wants/new">Add card</a>{% endcall %}
@@ -8,8 +9,8 @@
 <form class="panel filters" method="get" action="/wants" aria-label="Filter wants" data-find="wants">
   {{ fkp.text("q", "Search", q.get("q", ""), type="search", grow=true, placeholder="Card, set or number", autocomplete="off", spellcheck=false) }}
   {% if held %}<input type="hidden" name="held" value="{{ held }}">{% endif %}
+  {{ views.keep("wants") }}
   {% if not cards %}
-    <input type="hidden" name="view" value="table">
     {{ fkp.select("group", "Group by", [("held", "My copies")], q.get("group", ""), "Franchise") }}
   {% elif q.get("group") == "held" %}<input type="hidden" name="group" value="held">{% endif %}
   <details class="fold-btn"{% if cur_set or q.get("sort") or (cards and (q.get("only") or q.get("marks"))) %} open{% endif %}>
@@ -21,11 +22,11 @@
     {% if cards %}{{ fkp.select("marks", "Held pills", [("off", "Hidden")], q.get("marks", ""), "Shown") }}
     {% elif q.get("marks") %}<input type="hidden" name="marks" value="{{ q.marks }}">{% endif %}
   </details>
-  {{ fkp.buttons("/wants" if cards else "/wants?view=table") }}
+  {{ fkp.buttons(fk.href("/wants", view=q.get("view"))) }}
 </form>
 <div class="page-head">
   <div>{{ fkp.filter_links("/wants", q, "held", held_choices, held, label="My copies") }}</div>
-  <div>{{ fkp.view_switch("/wants", q, [("table", view_labels.list)], view_labels.cards) }}</div>
+  <div>{{ views.switch("/wants", "wants") }}</div>
 </div>
 <div class="stack" id="wants">
 {% if not (tiles if cards else groups) %}

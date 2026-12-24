@@ -1,21 +1,22 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
+{% import "_views.html" as views with context %}
 {% block title %}Grading{% endblock %}
 {% block main %}
 <div class="stack" id="head">
 {% call fkp.page_head("Grading", rows | length, "card", level=1, wrap=true) %}<a class="btn" href="/catalogue">Catalogue</a><a class="btn" href="/grading/submissions/new">New submission</a>{% endcall %}
 </div>
-{% set grid = request.query_params.get("view") == "cards" %}
+{% set grid = view_now(request.query_params, "grading") == "cards" %}
 <form class="panel filters" method="get" action="/grading" aria-label="Filter cards" data-live="head results{% for t in tables %} cards-{{ loop.index }}{% endfor %}">
   {{ fkp.select("owner", "Owner", owners, cur_owner, "Everyone") }}
   {{ fkp.select("state", "State", states, cur_state, "Every state") }}
   {{ fkp.select("sort", "Sort", [("name", "Name"), ("set", "Set"), ("grade", "Grade")], sort, "Added") }}
-  {% if grid %}<input type="hidden" name="view" value="cards">{% endif %}
+  {{ views.keep("grading") }}
   {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, PSA line, grade or submission", autocomplete="off", spellcheck=false) }}
   {{ fkp.buttons("/grading") }}
 </form>
 <div class="stack" id="results">
-{{ fkp.view_switch("/grading", request.query_params, [("cards", view_labels.cards)], view_labels.list) }}
+{{ views.switch("/grading", "grading") }}
 {% if not rows %}
 <div class="panel">{% if request.query_params.get("q") %}{{ fkp.empty("Nothing matches “" ~ request.query_params.q ~ "”", "", "Clear search", fk.href("/grading", request.query_params, q=none)) }}{% else %}{{ fkp.empty("No cards" ~ (" match these filters" if cur_owner or cur_state else " in grading yet"), "Paste PSA's card lines below to add them.") }}{% endif %}</div>
 {% elif grid %}

@@ -663,6 +663,38 @@ def test_numbered_and_unnumbered_wants_share_the_reservation(env):
     assert env.post().status_code == 409 and not env.calls
 
 
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("who", ["Vegito DBS #12", "Vegito #12", "Vegito"])
+def test_a_set_code_in_one_name_does_not_hide_the_same_card(env, who, held):
+    """The want under review is "Vegito DBS #12" here, the other one is spelt each way."""
+    env.db.save_want(env.w | {"set": "Dragon Ball", "who": "Vegito DBS #12"}, env.q()["want_id"])
+    env.run()
+    same = env.w | {"set": "Dragon Ball", "who": who}
+    assert env.q()["state"] == "review" and "Approve bid" in env.client.get(PATH).text
+    if held:
+        env.db.mark_owned(env.db.save_want(same), "PSA 10")
+    else:
+        env.db.run(
+            """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
+                   sales,ends,revision,'other','scheduled',1,updated,0 FROM snipes""",
+            snipes.printing(same),
+        )
+    assert env.post().status_code == 409 and not env.calls
+
+
+def test_the_same_number_on_another_name_or_printing_is_another_card(env):
+    def card(who, **more):
+        return snipes.printing(env.w | {"set": "Dragon Ball", "who": who} | more)
+
+    mine = card("Vegito DBS #12")
+    for other in ("Vegito #13", "Goku #12", "Goku", "Vegito Foil"):
+        assert not snipes.overlaps(mine, {card(other)}), other
+    assert not snipes.overlaps(mine, {card("Vegito #12", lang="japanese")})
+    # the code in brackets, and one in a want without a number
+    assert snipes.overlaps(mine, {card("Vegito (DBS) #12")})
+    assert snipes.overlaps(card("Vegito DBS", set="DBS"), {card("Vegito", set="DBS")})
+
+
 def test_recording_a_win_also_blocks_a_duplicate_want(env):
     other = env.db.save_want(env.w | {"who": "Vegito #12"})
     env.db.mark_owned(other, "PSA 10")

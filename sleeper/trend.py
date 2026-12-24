@@ -24,6 +24,12 @@ def _name(kind: str, star: str) -> str:
     return f"{match.star_label(star)} {grade}".lstrip()
 
 
+def sold_url(item_id: str) -> str:
+    """The sale's own eBay page: without these, eBay sends an old one to a page of similar items."""
+    item = match.ebay_id(item_id)
+    return f"https://www.ebay.com/itm/{item}?nordt=true&orig_cvip=true" if item else ""
+
+
 def ref_label(low: float) -> str:
     return f"Cheapest listed now {chart.amount(low, '$')}"
 
@@ -35,10 +41,10 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
     watched auctions that ended with a bid, each once by item id, at the item price without
     postage. Each panel has a title, its trend sentence and a chart; with under two sales it has
     neither, and with no sales at all there is one such panel with no title. ``heading`` and
-    ``empty_text`` are the words the page and the phone show; ``sales`` (date, usd, title) and
+    ``empty_text`` are the words the page and the phone show; ``sales`` (date, usd, title, url) and
     ``low`` (cheapest listed now) are what the chart was drawn from, for the phone."""
     rows = db.all(
-        "SELECT kind, star, usd, date, title FROM sold WHERE want_id = ? AND usd > 0 "
+        "SELECT item_id, kind, star, usd, date, title FROM sold WHERE want_id = ? AND usd > 0 "
         "AND (? = '' OR kind = ?) ORDER BY kind, star, date",
         match.comp_id(w),
         kind,
@@ -52,9 +58,11 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
             w["_id"],
         )
     }
-    by: dict[tuple[str, str], list[tuple[str, float, str]]] = {}
+    by: dict[tuple[str, str], list[tuple[str, float, str, str]]] = {}
     for r in rows:
-        by.setdefault((r["kind"], r["star"]), []).append((r["date"], r["usd"], r["title"]))
+        by.setdefault((r["kind"], r["star"]), []).append(
+            (r["date"], r["usd"], r["title"], sold_url(r["item_id"]))
+        )
     out = []
     for (k, star), pts in sorted(by.items(), key=lambda kv: (kv[0][0] != "psa", kv[0][1])):
         said = chart.trend(pts, days=DAYS, now=now, money="$")

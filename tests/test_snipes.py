@@ -690,6 +690,9 @@ def test_the_same_number_on_another_name_or_printing_is_another_card(env):
     for other in ("Vegito #13", "Goku #12", "Goku", "Vegito Foil"):
         assert not snipes.overlaps(mine, {card(other)}), other
     assert not snipes.overlaps(mine, {card("Vegito #12", lang="japanese")})
+    # the code in brackets, and one in a want without a number
+    assert snipes.overlaps(mine, {card("Vegito (DBS) #12")})
+    assert snipes.overlaps(card("Vegito DBS", set="DBS"), {card("Vegito", set="DBS")})
 
 
 def test_recording_a_win_also_blocks_a_duplicate_want(env):

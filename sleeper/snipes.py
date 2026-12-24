@@ -189,15 +189,17 @@ def overlaps(candidate: str, held: set[str]) -> bool:
             return True
         if key and other_key and key[1] != other_key[1]:
             continue
-        # "Cloud FIN #551" and "Cloud" are one card: the set code is no part of its name.
-        codes = {k[0].casefold() for k in (key, other_key) if k}
+        # "Cloud FIN #551" and "Cloud" are one card: the set code is no part of its name. Two codes
+        # that share a name and number would also match, and a refused bid is the safe mistake.
+        codes = {name[0]} | {k[0].casefold() for k in (key, other_key) if k}
         if name[0] == other_name[0] and _bare(name[1], codes) == _bare(other_name[1], codes):
             return True
     return False
 
 
 def _bare(name: str, codes: set[str]) -> list[str]:
-    return [word for word in name.split() if word not in codes]
+    words = (word.strip("(),") for word in name.split())
+    return [word for word in words if word and word not in codes]
 
 
 def proposal(s: Settings, r: dict, w: dict, market: dict) -> dict | None:

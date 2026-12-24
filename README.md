@@ -66,6 +66,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   PokeWallet. The set, name, number and finish must match one unambiguous printing. Partial
   results or a conflicting TCGdex finish stop the import. CSV previews make no provider calls.
   The preview expires after 30 minutes. A changed collection or failed lookup cancels the selection.
+- **Settings** (`/settings`) says which pages open as a table and which as cards. The switch on a page
+  changes that visit only.
+- **Put back** on a card's page returns a listing taken off as another printing. It then stays until
+  it ends: no later check takes it off.
 - **Sub-sets.** The Wanted page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
   ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a

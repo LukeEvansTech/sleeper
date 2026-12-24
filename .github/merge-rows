@@ -1,4 +1,4 @@
-# Check rows pr-merge-when-green waits for when none are passed (one per line).
+# Check rows that must be green before a merge, one per line.
 lint / lint
 test
 build-and-push

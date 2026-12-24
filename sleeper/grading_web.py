@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
-from fieldkit import pages
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fieldkit import api, pages
 
 from . import cards as cardview
 from . import checklists, find, grading, photos
@@ -46,6 +47,7 @@ SORTS: dict[str, Callable[[dict], Any]] = {
     "grade": lambda r: -_grade(r["grade"]),  # the best grade first, the ungraded last
 }
 NO_SUBMISSION = "Not in a submission"  # the heading of cards in none, on the page and the phone
+LAST_ADDED = "submission_added"  # kv: the number of the last form that added a submission
 GONE = ("Card not found", "Open Grading", "/grading")
 
 
@@ -145,7 +147,169 @@ def keep(db: DB, rows: list[dict], key: str) -> list[dict]:
     return [r for r in rows if HELD[key](have.get(r["want_id"], ""))]
 
 
+def _field(name: str, label: str, value: Any = "", kind: str = "text", **more: Any) -> dict:
+    """One field of a form the phone draws."""
+    value = "" if value is None else str(value)
+    return {"name": name, "label": label, "value": value, "kind": kind} | more
+
+
+def submission_form(sub: dict | None) -> dict:
+    """The submission page's form for the phone. ``seen`` comes back with the save."""
+    s = sub or {"grader": grading.GRADER, "status": grading.STATUSES[0]}
+    return {
+        "title": grading.label(s) if sub else "New submission",
+        "submit_label": "Save",
+        # a new one gets a number of its own, so a save sent again after a lost answer is refused
+        "seen": str(sub["version"] if sub else secrets.randbelow(10**18)),
+        "groups": [
+            {
+                "title": None,
+                "note": None,
+                "fields": [
+                    _field("grader", "Grader", s["grader"]),
+                    _field("ref", "Submission number", s.get("ref")),
+                    _field("service", "Service level", s.get("service")),
+                    _field(
+                        "status",
+                        "Status",
+                        s["status"],
+                        "choice",
+                        required=True,
+                        choices=list(grading.STATUSES),
+                    ),
+                    _field("sent_on", "Sent", s.get("sent_on"), placeholder="2026-12-24"),
+                    _field("cost", "Cost", s.get("cost"), "decimal"),
+                    _field("notes", "Notes", s.get("notes"), "long"),
+                ],
+            }
+        ],
+    }
+
+
+def card_form(db: DB, card: dict) -> dict:
+    """The card page's form for the phone, without its want: too many to pick from there."""
+    subs = [{"value": str(s["id"]), "label": grading.label(s)} for s in grading.submissions(db)]
+    return {
+        "title": card["name"] or "Card not read",
+        "submit_label": "Save",
+        "seen": str(card["version"]),
+        "groups": [
+            {
+                "title": None,
+                "note": None,
+                "fields": [
+                    _field(
+                        "submission_id",
+                        "Submission",
+                        card["submission_id"],
+                        "choice",
+                        choices=subs,
+                        help="A card to submit is in grading once it is in a submission.",
+                    ),
+                    _field("grade", "Grade", card["grade"]),
+                    _field("cert", "Cert number", card["cert"]),
+                    _field("declared", "Declared value", card["declared"], "decimal"),
+                    _field(
+                        "owner",
+                        "Owner",
+                        card["owner"],
+                        help="me for your own cards, else whose card it is.",
+                    ),
+                    _field(
+                        "returned",
+                        "Returned ungraded",
+                        "on" if card["state"] == grading.RETURNED else "",
+                        "check",
+                    ),
+                ],
+            }
+        ],
+    }
+
+
+async def sent(request: Request, form: dict) -> dict[str, str]:
+    """What the phone typed into ``form``: its own fields as text, and nothing else."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    names = {f["name"] for g in form["groups"] for f in g["fields"]} | {"seen"}
+    if not isinstance(body, dict) or not all(
+        k in names and isinstance(v, str) for k, v in body.items()
+    ):
+        raise api.Problem(400, "Send the fields of the form as text.")
+    ids = (body.get("seen"), body.get("submission_id"))
+    if any(v and not re.fullmatch(r"[0-9]{1,18}", v) for v in ids) or any(
+        re.search("[\ud800-\udfff]", v) for v in body.values()  # half a character
+    ):
+        raise api.Problem(400, "The form holds a value that cannot be saved.")
+    return body
+
+
+def add_phone_routes(app: FastAPI, db: DB) -> None:
+    """The submission and card forms of the Grading pages, for the phone."""
+
+    def stored(table: str, row_id: int) -> dict:
+        row = db.one(f"SELECT * FROM {table} WHERE id = ?", row_id) if 0 < row_id < 2**63 else None
+        if not row:
+            raise api.Problem(404, "This is no longer in Grading.")
+        return dict(row)
+
+    def refused(error: Refused, newest: Callable[[], dict]) -> JSONResponse:
+        """A stale save carries the form again, so what was typed is kept over the newest copy."""
+        if str(error) != grading.STALE:
+            return JSONResponse({"error": str(error)}, status_code=400)
+        return JSONResponse({"error": str(error), "form": newest()}, status_code=409)
+
+    @app.get("/api/v1/grading/submissions/form")
+    def new_submission_form() -> dict:
+        return submission_form(None)
+
+    @app.get("/api/v1/grading/submissions/{sub_id}/form")
+    def change_submission_form(sub_id: int) -> dict:
+        return submission_form(stored("submissions", sub_id))
+
+    @app.post("/api/v1/grading/submissions", status_code=201)
+    async def add_submission(request: Request):
+        form = await sent(request, submission_form(None))
+        if form.get("seen") and form["seen"] == db.get(LAST_ADDED, ""):
+            raise api.Problem(409, "This submission was already added. Close the form to see it.")
+        try:
+            grading.save_submission(db, form, None, None)
+        except Refused as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        db.put(LAST_ADDED, form.get("seen", ""))
+        return {"message": "Submission added."}
+
+    @app.post("/api/v1/grading/submissions/{sub_id}")
+    async def change_submission(request: Request, sub_id: int):
+        form = await sent(request, submission_form(stored("submissions", sub_id)))
+        try:
+            grading.save_submission(db, form, sub_id, _int(form.get("seen")))
+        except Refused as e:
+            return refused(e, lambda: submission_form(stored("submissions", sub_id)))
+        return {"message": DONE["submission"]}
+
+    @app.get("/api/v1/grading/cards/{card_id}/form")
+    def change_card_form(card_id: int) -> dict:
+        return card_form(db, stored("grading_cards", card_id))
+
+    @app.post("/api/v1/grading/cards/{card_id}")
+    async def change_card(request: Request, card_id: int):
+        card = stored("grading_cards", card_id)
+        form = await sent(request, card_form(db, card))
+        try:
+            # the want is not on the phone's form, so it stays as it is, unless it was deleted
+            want = card["want_id"] if db.want(card["want_id"] or 0) else None
+            grading.save_card(db, card_id, _int(form.get("seen")) or 0, form | {"want_id": want})
+        except Refused as e:
+            return refused(e, lambda: card_form(db, stored("grading_cards", card_id)))
+        return {"message": DONE["saved"]}
+
+
 def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLResponse]) -> None:
+    add_phone_routes(app, db)
+
     def want_choices() -> list:
         wants = db.wants()
         sets = ordered_sets((w.get("set", "") for w in wants), db.get("set_order", []))

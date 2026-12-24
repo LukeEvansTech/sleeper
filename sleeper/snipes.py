@@ -178,13 +178,26 @@ def owned_prints(c: sqlite3.Connection) -> set[str]:
 
 
 def overlaps(candidate: str, held: set[str]) -> bool:
-    """Prefer collector numbers. When one is absent, compare names within the set and language."""
+    """Prefer collector numbers. When one is absent, or only one want names its set code, compare
+    names within the set and language."""
     lang, key, name = json.loads(candidate)
     for other in held:
         other_lang, other_key, other_name = json.loads(other)
-        if lang == other_lang and (key == other_key if key and other_key else name == other_name):
+        if lang != other_lang:
+            continue
+        if key and key == other_key:
+            return True
+        if key and other_key and key[1] != other_key[1]:
+            continue
+        # "Cloud FIN #551" and "Cloud" are one card: the set code is no part of its name.
+        codes = {k[0].casefold() for k in (key, other_key) if k}
+        if name[0] == other_name[0] and _bare(name[1], codes) == _bare(other_name[1], codes):
             return True
     return False
+
+
+def _bare(name: str, codes: set[str]) -> list[str]:
+    return [word for word in name.split() if word not in codes]
 
 
 def proposal(s: Settings, r: dict, w: dict, market: dict) -> dict | None:

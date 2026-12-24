@@ -88,7 +88,7 @@ def test_the_english_data_matches_a_number_with_its_total(monkeypatch, number, f
 
 def test_the_english_data_never_guesses_between_sets(monkeypatch):
     data_source(monkeypatch, SETS)
-    assert pokemon_sources.dataset(None, "Fish", "Unknown", "") == []
+    assert not pokemon_sources.dataset(None, "Fish", "Unknown", "")
     for sets in (SETS + [SETS[0] | {"id": "sv9"}], [SETS[0] | {"id": "../secrets"}]):
         data_source(monkeypatch, sets)
         with pytest.raises(ValueError):

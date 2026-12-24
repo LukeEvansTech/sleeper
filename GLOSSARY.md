@@ -37,8 +37,8 @@ The highest bid on an auction that still leaves it a deal.
 _Avoid_: Limit, snipe amount
 
 **Snipe**:
-A bid placed for the collector in an auction's last seconds by Gixen, at the max bid. The
-collector adds each one; Sleeper never places it.
+Gixen bids in the last seconds of an auction. The collector adds a snipe manually or approves
+one specific auction and amount in Sleeper. Each low bid needs its own approval.
 _Avoid_: Autobid, proxy bid
 
 **Block**:

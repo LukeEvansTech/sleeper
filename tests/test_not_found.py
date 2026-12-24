@@ -20,8 +20,8 @@ def env(tmp_path, monkeypatch):
     ("path", "said", "label", "to"),
     [
         ("/run/999999", "Run not found.", "Open Runs", "/runs"),
-        ("/wants/999999", "Want not found.", "Open Wants", "/wants"),
-        ("/?want=999999", "Want not found.", "Open Wants", "/wants"),
+        ("/wants/999999", "Want not found.", "Open Wanted", "/wants"),
+        ("/?want=999999", "Want not found.", "Open Wanted", "/wants"),
         ("/deal/999/psa", "Listing not found.", "Open Deals", "/"),
         ("/summary/last", "No summary has been sent yet.", "Open Summary", "/summary"),
         (

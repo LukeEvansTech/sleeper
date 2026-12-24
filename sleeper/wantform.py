@@ -10,12 +10,16 @@ import datetime as dt
 import json
 import math
 import re
+import sqlite3
+from collections.abc import Callable
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from fieldkit import api
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fieldkit import api, pages
+from fieldkit.db import fingerprint, matches_fingerprint
 
-from . import match, sweep
+from . import cardtrader, catalogue, health, match, sweep
+from .config import Settings
 from .db import DB
 
 BUCKETS = ("1", "2", "3", "any")
@@ -25,6 +29,10 @@ EBAY = "eBay search"
 PSA_CEILING = "PSA 10 ceiling (USD, landed)"
 RAW_CEILING = "Raw ceiling (USD, landed)"
 ADDED = "Want added."
+FORM_KEYS = set(
+    "set who q rawq need id max rawmax refs cards notes skip raw pokemon_finish".split()
+)
+POKEMON_FINISHES = list(catalogue.POKEMON_FINISHES.values())
 PAUSE_MAX = 3650  # days
 
 FIELDS: dict[str, dict] = {
@@ -82,6 +90,10 @@ def spec_from_form(form: dict) -> dict:
         raise ValueError(f"Advanced JSON is not valid JSON: {e}") from e
     if not isinstance(spec, dict):
         raise ValueError("Advanced JSON must be an object")
+    if "cardtrader" in spec and (
+        not cardtrader.integer(spec["cardtrader"]) or spec["cardtrader"] <= 0
+    ):
+        raise FormError("Enter the CardTrader blueprint ID as a positive whole number.")
     for key in ("set", "who", "q", "rawq", "need", "id", "cards", "notes"):
         v = str(form.get(key, "")).strip()
         if v:
@@ -91,6 +103,14 @@ def spec_from_form(form: dict) -> dict:
     missing = [k for k in ("who", "set") if not spec.get(k)]
     if missing:
         raise FormError("Card name and set are required", missing[0] if len(missing) == 1 else None)
+    if "pokemon_finish" in form:
+        finish = form["pokemon_finish"]
+        if finish and finish not in POKEMON_FINISHES:
+            raise FormError("Choose a Pokémon finish.")
+        if finish and spec["set"] == "PKM":
+            spec["pokemon_finish"] = finish
+        else:
+            spec.pop("pokemon_finish", None)
     if form.get("slab_only") == "on":
         spec["raw"] = False  # match.searches leaves the raw search out
     else:
@@ -167,25 +187,113 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
     return new_id
 
 
-def remove_want(db: DB, want_id: int) -> None:
-    """Delete a want with its listings and their alerts. The website's Delete and the phone's."""
-    gone = db.want(want_id)
-    rest = [x for x in db.wants() if x["_id"] != want_id]
-    # sold comps live under the card's family id; drop them once no remaining print uses them
-    orphans = {
-        cid
-        for cid in (want_id, match.comp_id(gone) if gone else want_id)
-        if not any(match.comp_id(x) == cid for x in rest)
-    }
+def advanced(w: dict) -> str:
+    """Settings without a dedicated field in the web editor."""
+    extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
+    held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
+    extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
+    return json.dumps(extra, indent=1, ensure_ascii=False)
+
+
+def revision(want: dict) -> str:
+    """Identify the card, settings and ownership displayed on the edit page."""
+    spec = {key: value for key, value in want.items() if not key.startswith("_")}
+    state = (want["_id"], spec, bool(want["_enabled"]), want["_owned"])
+    return fingerprint(json.dumps(state, sort_keys=True))
+
+
+def set_raw(db: DB, want_id: int, on: bool, version: str | None = None) -> str:
+    """Change only the raw switch. Keep searches and ceilings for when it is turned back on."""
     with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        w = db.read_want(c, want_id)
+        if not w:
+            return "missing"
+        if w["_owned"] or (
+            version is not None and not matches_fingerprint(c, version, revision(w))
+        ):
+            return "changed"
+        change = "json_remove(spec, '$.raw')" if on else "json_set(spec, '$.raw', json('false'))"
         c.execute(
-            "DELETE FROM alerts WHERE item_id IN (SELECT item_id FROM listings WHERE want_id = ?)",
+            f"UPDATE wants SET spec = {change}, updated = datetime('now') WHERE id = ?",  # nosec B608
+            (want_id,),
+        )
+        if not on:
+            # All sources, including already collected CardTrader offers. Keep graded rows live.
+            c.execute(
+                "UPDATE listings SET active = 0 WHERE want_id = ? AND kind = 'raw'", (want_id,)
+            )
+    return "saved"
+
+
+def deletion(c: sqlite3.Connection, want_id: int) -> dict | None:
+    """Show exactly what deletion takes. A sibling print keeps the family's sale prices."""
+    if not 0 < want_id < 2**63:
+        return None
+    row = c.execute("SELECT * FROM wants WHERE id = ?", (want_id,)).fetchone()
+    if row is None:
+        return None
+    want = json.loads(row["spec"]) | {"_id": want_id}
+    used = {
+        match.comp_id(json.loads(r["spec"]) | {"_id": r["id"]})
+        for r in c.execute("SELECT id, spec FROM wants WHERE id != ?", (want_id,))
+    }
+    orphans = sorted({want_id, match.comp_id(want)} - used)
+
+    def records(sql, *args):
+        # Only fixed-size digests of the affected rows are held, never listing descriptions.
+        return [fingerprint(json.dumps(tuple(r))) for r in c.execute(sql, args)]
+
+    owned = DB.holding(c, want_id)
+    listings = records("SELECT * FROM listings WHERE want_id = ? ORDER BY item_id, kind", want_id)
+    alerts = records(
+        "SELECT a.* FROM alerts a JOIN listings l USING(item_id, kind)"
+        " WHERE l.want_id = ? ORDER BY a.item_id, a.kind",
+        want_id,
+    )
+    sales = []
+    for cid in orphans:
+        sales.extend(records("SELECT * FROM sold WHERE want_id = ? ORDER BY item_id", cid))
+    return {
+        "id": want_id,
+        "who": want.get("who") or "this want",
+        "set": want.get("set"),
+        "cards": want.get("cards"),
+        "version": revision(want | {"_enabled": row["enabled"], "_owned": owned}),
+        "q": want.get("q"),
+        "rawq": want.get("rawq"),
+        "owned": owned,
+        "listings": len(listings),
+        "alerts": len(alerts),
+        "sales": len(sales),
+        "orphans": orphans,
+        "proof": fingerprint(json.dumps((tuple(row), owned, listings, alerts, sales, orphans))),
+    }
+
+
+def remove_want(db: DB, want_id: int, proof: str | None = None) -> str:
+    """The web page confirms the displayed records. The phone retains its own confirmation."""
+    with db.tx() as c:
+        c.execute("BEGIN IMMEDIATE")
+        current = deletion(c, want_id)
+        if not current:
+            return "missing"
+        # A phone confirms removal of a want, never removal of an owned card.
+        if proof is None and current["owned"]:
+            return "owned"
+        if proof is not None and not matches_fingerprint(c, proof, current["proof"]):
+            return "changed"
+        c.execute(
+            "DELETE FROM alerts WHERE (item_id, kind) IN "
+            "(SELECT item_id, kind FROM listings WHERE want_id = ?)",
             (want_id,),
         )
         c.execute("DELETE FROM listings WHERE want_id = ?", (want_id,))
+        c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))
         c.execute("DELETE FROM wants WHERE id = ?", (want_id,))
-        for cid in orphans:
+        for cid in current["orphans"]:
             c.execute("DELETE FROM sold WHERE want_id = ?", (cid,))
+    return "deleted"
 
 
 def phone_form() -> dict:
@@ -216,7 +324,73 @@ def refused(text: str, field: str | None = None) -> JSONResponse:
     return JSONResponse({"error": text, "field": field}, status_code=400)
 
 
-def add_routes(app: FastAPI, db: DB) -> None:
+def add_routes(
+    app: FastAPI,
+    db: DB,
+    s: Settings,
+    page: Callable[..., HTMLResponse],
+    editor: Callable[..., HTMLResponse],
+) -> None:
+    @app.post("/wants/{want_id}/raw")
+    def want_raw(request: Request, want_id: int, raw: str = Form(), version: str = Form()):
+        if raw not in ("on", "off"):
+            raise HTTPException(400, "Choose graded only or raw copies too")
+        result = set_raw(db, want_id, raw == "on", version)
+        if result == "missing":
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
+        if result == "changed":
+            w = db.want(want_id)
+            if not w:
+                raise pages.not_found("Want not found", "Open Wanted", "/wants")
+            response = editor(request, w, stale=True)
+            response.status_code = 409
+            return response
+        query = request.query_params
+        # A raw-only filter would leave a newly graded-only card looking empty.
+        kind = "" if raw == "off" and query.get("kind") == "raw" else query.get("kind")
+        return RedirectResponse(pages.href("/", query, want=want_id, kind=kind), status_code=303)
+
+    @app.get("/wants/{want_id}/explain")
+    def want_explained(want_id: int):
+        """A search puts itself in the address, so a reload asks for this without running it."""
+        return RedirectResponse(f"/?want={want_id}&show=all", status_code=303)
+
+    @app.post("/wants/{want_id}/explain", response_class=HTMLResponse)
+    def want_explain(request: Request, want_id: int):
+        w = db.want(want_id)
+        if not w:
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
+        result = health.check_searches(db, s, w) if s.ebay_api and not w["_owned"] else None
+        response = page(request, "explain.html", w=w, result=result)
+        if result is None:
+            response.status_code = 409 if w["_owned"] else 503
+        return response
+
+    def confirmation(request: Request, want_id: int, seen: str | None):
+        with db.tx() as c:
+            c.execute("BEGIN")
+            target = deletion(c, want_id)
+        if target is None:
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
+        stale = seen is not None and seen != target["version"]
+        response = page(request, "delete.html", target=target, stale=stale)
+        if stale or request.method == "POST":
+            response.status_code = 409
+        return response
+
+    @app.get("/wants/{want_id}/delete", response_class=HTMLResponse)
+    def confirm_deletion(request: Request, want_id: int):
+        return confirmation(request, want_id, request.query_params.get("version"))
+
+    @app.post("/wants/{want_id}/delete")
+    def want_delete(request: Request, want_id: int, proof: str = Form(""), version: str = Form("")):
+        result = remove_want(db, want_id, proof)
+        if result == "missing":
+            raise pages.not_found("Want not found", "Open Wanted", "/wants")
+        if result == "changed":
+            return confirmation(request, want_id, version)
+        return RedirectResponse("/wants", status_code=303)
+
     @app.get("/api/v1/wants/form")
     def want_form() -> dict:
         return phone_form()
@@ -225,17 +399,16 @@ def add_routes(app: FastAPI, db: DB) -> None:
     def delete(want_id: int):
         """Stop watching a card: the want, its listings and their alerts go."""
         gone = db.want(want_id)
-        if gone is None:
+        result = remove_want(db, want_id) if gone else "missing"
+        if gone is None or result == "missing":
             raise api.Problem(404, "no such want")
-        remove_want(db, want_id)
+        if result == "owned":
+            raise api.Problem(409, "The card is now in Owned. Nothing was deleted.")
         return {"message": f"Removed {gone.get('who') or 'the want'}."}
 
     @app.post("/api/v1/wants/{want_id}/raw")
     async def raw_copies(want_id: int, request: Request) -> dict:
         """Graded only, or raw copies too. Body: {"raw": false} for graded only."""
-        w = db.want(want_id)
-        if w is None:
-            raise api.Problem(404, "no such want")
         try:
             body = await request.json()
         except ValueError:
@@ -243,11 +416,11 @@ def add_routes(app: FastAPI, db: DB) -> None:
         on = body.get("raw") if isinstance(body, dict) else None
         if not isinstance(on, bool):
             raise api.Problem(400, 'send {"raw": true} or {"raw": false} as JSON')
-        change = "json_remove(spec, '$.raw')" if on else "json_set(spec, '$.raw', json('false'))"
-        db.run(
-            f"UPDATE wants SET spec = {change}, updated = datetime('now') WHERE id = ?", want_id
-        )  # nosec B608
-        sweep.retire_unsearched(db, db.want(want_id) or w)  # its raw listings go at once
+        result = set_raw(db, want_id, on)
+        if result == "missing":
+            raise api.Problem(404, "no such want")
+        if result == "changed":
+            raise api.Problem(409, "The card is now in Owned. Nothing was changed.")
         return {
             "raw": on,
             "message": "Raw copies too." if on else "Graded only: raw copies are off.",

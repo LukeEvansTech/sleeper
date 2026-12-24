@@ -7,6 +7,7 @@ disagree. Like the pages it has no login: reach is limited by where the app is s
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -26,13 +27,12 @@ from . import (
     owned,
     photos,
     pictures,
-    printings,
     tcgplayer,
     trend,
+    watchlist,
 )
 from .config import Settings
 from .db import DB
-from .ebay_api import BrowseAPI
 from .groups import SECTIONS, ordered_sets, section
 
 # The same two things web.py names: a deal whose photo shows another card stays off the lists,
@@ -97,12 +97,20 @@ def outcome_json(r: dict) -> dict | None:
 def listing_json(
     r: dict, since: str, gixen: Callable[[str, float | None], str], owned_now: dict[int, dict]
 ) -> dict[str, Any]:
-    """One listing as a tile shows it. Prices are US dollars; `total` is the landed price.
+    """One listing as a tile shows it. USD totals include known delivery. CardTrader quotes exclude fees and delivery.
     ``owned_now`` is db.owned(), read once per request, for the Owned button of its want."""
     v, w = r["v"], r["want"]
     live = bool(r.get("active")) and not r.get("outcome")
+    shop = "TCGplayer" if r["item_id"].startswith(tcgplayer.PREFIX) else "eBay"
+    if r["item_id"].startswith("ct"):
+        shop = "CardTrader"
+    label = "Raw" if r["kind"] == "raw" else match.label(r["kind"], r["star"])
     return {
         "item_id": r["item_id"],
+        "shop": shop,
+        "seller_info": json.loads(r["seller_info"]) if r.get("seller_info") else None,
+        "quote_currency": r.get("cur") if shop == "CardTrader" else None,
+        "kind_label": f"{label} {match.star_label(r['star'])}".strip(),
         "kind": r["kind"],
         "title": r["title"],
         "want": {
@@ -117,6 +125,7 @@ def listing_json(
         "mark": r.get("mark", ""),
         "star": r.get("star") or "",
         "image": pictures.url(r),
+        "image_full": pictures.preview(r),
         "price": r["usd"],
         "delivery": r.get("ship"),
         "total": v.total,
@@ -145,11 +154,24 @@ def listing_json(
         "last_seen": stamp(r.get("last_seen")),
         "new": str(r.get("first_seen") or "") >= since,
         "active": bool(r.get("active")),
-        "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone's buy link, either shop
+        "ebay_url": tcgplayer.listing_url(r["item_id"], w),  # the phone’s buy link for all shops
         "gixen_url": (
-            gixen(r["item_id"], r.get("gixen_bid")) if r.get("auction") and live else None
+            r.get("review") or gixen(r["item_id"], r.get("gixen_bid"))
+            if r.get("auction") and live
+            else None
         ),
         "outcome": outcome_json(r),
+    }
+
+
+def want_counts(db: DB) -> dict[int, tuple[int, int]]:
+    """Live listings and deals on Wants, in quick search and on the phone."""
+    return {
+        r["want_id"]: (r["n"], r["d"] or 0)
+        for r in db.all(
+            f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM feed_listings WHERE active = 1 "
+            "GROUP BY want_id"
+        )
     }
 
 
@@ -266,21 +288,34 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         db=db,
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
+        common=s.common,
     )
 
-    def tile(r: dict, since: str, owned_now: dict[int, dict]) -> dict:
-        return listing_json(r, since, gixen, owned_now)
+    watchlist.add_routes(app, db)
+
+    def make_tile(index: watchlist.Index | None = None) -> Callable[[dict], dict]:
+        marks = index or watchlist.Index(db, s)
+        since, mine = new_since(), db.owned()
+        return lambda r: marks.mark(listing_json(r, since, gixen, mine))
+
+    @app.get("/api/v1/watchlist")
+    def watching() -> dict:
+        index = watchlist.Index(db, s)
+        rows = db.all(
+            """SELECT l.* FROM listings l JOIN favourites f USING (item_id,kind)
+               UNION SELECT * FROM listings WHERE item_id IN (SELECT value FROM json_each(?))
+               ORDER BY ends, item_id, kind""",
+            json.dumps(list(index.bids)),
+        )
+        data = index.page(s, [dict(row) for row in rows])
+        tile = make_tile(index)
+        data["favourites"] = [tile(r) for r in views.scored(data["favourites"])]
+        return data
 
     @app.get("/api/search")
     def search() -> dict:
         """What the Cmd-K search filters in the browser: every want and every live deal."""
-        counts = {
-            r["want_id"]: (r["n"], r["d"] or 0)
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings WHERE active = 1 "
-                "GROUP BY want_id"
-            )
-        }
+        counts = want_counts(db)
         wants_out = []
         for w in db.wants():
             refs = photos.refs_for(w, s.refs_dir)
@@ -298,7 +333,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         deals = views.scored(
             [
                 dict(r)
-                for r in db.all(f"SELECT * FROM listings WHERE active = 1 AND deal = 1 AND {SHOWN}")
+                for r in db.all(
+                    f"SELECT * FROM feed_listings WHERE active = 1 AND deal = 1 AND {SHOWN}"
+                )
             ]
         )
         deals.sort(key=lambda r: (RATING_ORDER.get(r["v"].rating, 9), r["v"].total))
@@ -308,7 +345,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "set": r["want"].get("set", ""),
                 "kind": match.label(r["kind"], r["star"]).lower(),
                 "href": f"/deal/{r['item_id']}/{r['kind']}",
-                "img": image(r["img"], 140),
+                "img": image(r["img"], 140) or r.get("card_art", ""),
                 "side": f"${r['v'].total:,.2f} {r['v'].rating}",
             }
             for r in deals
@@ -334,9 +371,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         got = views.listed(
             show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q, held
         )
-        since = new_since()
+        tile = make_tile()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
-        rows, mine = got["rows"], db.owned()
+        rows = got["rows"]
         return {
             "version": s.common.version,
             "show": got["show"],
@@ -359,9 +396,10 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            "deals": (shown := [tile(r, since, mine) for r in rows[:400]]),
+            "deals": (shown := [tile(r) for r in rows[:400]]),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
+            "cardtrader": got["cardtrader"],
             # one card's foil treatment, for a word under its picture; empty for none
             "finish": groups.finish(got["want"]) if got["want"] else "",
         } | views_json(shown)
@@ -370,14 +408,14 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     def deal(item_id: str, kind: str) -> dict:
         """One listing with its reasons, photos, sold prices and the card's other live listings."""
         c = views.deal(item_id, kind)
-        r, since = c["r"], new_since()
+        r = c["r"]
         artd = r.get("artd") or {}
         refs = ([artd["ref"]] if artd.get("ref") in c["refs"] else []) + [
             x for x in c["refs"] if x != artd.get("ref")
         ]
         alerted = c["alerted"]
-        mine = db.owned()
-        return tile(r, since, mine) | {
+        tile = make_tile()
+        return tile(r) | {
             "reasons": list(r["v"].reasons),
             "limit_why": r["v"].limit_why,
             "expected": r["v"].expected,
@@ -409,7 +447,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 }
                 for x in c["recent"]
             ],
-            "others": [tile(x, since, mine) for x in c["others"]],
+            "others": [tile(x) for x in c["others"]],
             "links": [{"label": label, "url": url} for label, url in c["links"]],
             "alerted": (
                 {"sent": utc(alerted["sent"]), "price": alerted["usd"]} if alerted else None
@@ -432,24 +470,18 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     def ended(q: str = "") -> dict:
         """Deals and alerts whose listing has ended, newest first, with how each finished."""
         got = views.ended(q)
-        since, mine = new_since(), db.owned()
+        tile = make_tile()
         return {
             "total": got["total"],
             "sold": got["sold"],
             "tally": got["tally"],
-            "deals": (shown := [tile(r, since, mine) for r in got["rows"]]),
+            "deals": (shown := [tile(r) for r in got["rows"]]),
         } | views_json(shown)
 
     @app.get("/api/v1/wants")
     def wants(q: str = "") -> dict:
         """Every want with its live listing and deal counts, by set; q keeps those it matches."""
-        counts = {
-            r["want_id"]: (r["n"], r["d"] or 0)
-            for r in db.all(
-                f"SELECT want_id, count(*) AS n, sum(deal AND {SHOWN}) AS d FROM listings "
-                "WHERE active = 1 GROUP BY want_id"
-            )
-        }
+        counts = want_counts(db)
         by_set: dict[str, list[dict]] = {}
         owned_now = db.owned()
         have = grading_web.held(db, [])[0]
@@ -476,6 +508,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                     "owned": (owned_now.get(w["_id"]) or {}).get("grade"),
                     # shrunk: the phone draws hundreds of these at once
                     "image": f"/small/{kept[0].name}" if kept else "",
+                    "image_full": f"/refs/{kept[0].name}" if kept else "",
                     "franchise": cards.of(w),
                     "own": owned.own_button(w["_id"], owned_now),
                     "live": n,
@@ -543,6 +576,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 "id": t["id"] if isinstance(t["id"], int) else None,
                 "name": t["name"],
                 "image": t["pic"],
+                "image_full": pictures.original(t["pic"]),
                 # Have raw, In grading or Have slab: my copy furthest along; empty for none
                 "mark": t["caption"],
                 "faded": t["closed"],
@@ -550,7 +584,14 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             }
 
         view = checklists.view(
-            mine, grading_web.held(db, mine)[0], db.owned(), tile, {}, checklists.loose(db)
+            mine,
+            grading_web.held(db, mine)[0],
+            db.owned(),
+            tile,
+            {},
+            checklists.loose(db),
+            s.refs_dir,
+            small=True,
         )
         out = []
         for fr, subs in view:
@@ -629,8 +670,6 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     @app.post("/api/v1/wants/{want_id}/owned")
     async def mark_owned(want_id: int, request: Request) -> dict:
         """The Owned button of a want. Body: {"grade": "PSA 10"}; a blank grade is PSA 10."""
-        if db.want(want_id) is None:
-            raise api.Problem(404, "no such want")
         try:
             body = await request.json()
         except ValueError:
@@ -638,9 +677,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         grade = body.get("grade", "") if isinstance(body, dict) else None
         if not isinstance(grade, str):
             raise api.Problem(400, 'send {"grade": "..."} as JSON')
-        if want_id in db.owned():  # the page offers Want again here, not Owned
-            raise api.Problem(409, "this card is already owned")
-        got = owned.mark(db, want_id, grade)
+        try:
+            got = owned.mark(db, want_id, grade)
+        except KeyError as exc:
+            raise api.Problem(404, "no such want") from exc
+        if got is None:
+            raise api.Problem(409, "This card is already owned. Reload to see its grade.")
         return {"message": f"Marked owned, {got}.", "owned": got}
 
     @app.get("/api/v1/wants/{want_id}/explain")
@@ -650,12 +692,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         w = db.want(want_id)
         if w is None:
             raise HTTPException(404, "no such want")
+        if w["_owned"]:
+            raise api.Problem(409, "This card is now in Owned. No searches ran.")
         if not s.ebay_api:
             raise HTTPException(503, "explain needs the eBay Browse API keys")
-        stored = {
-            (r["item_id"], r["kind"]): r["want_id"]
-            for r in db.all("SELECT item_id, kind, want_id FROM listings WHERE active = 1")
-        }
-        with BrowseAPI(s.ebay_client_id, s.ebay_client_secret) as b:
-            off = printings.wrong(db, s).get(want_id, set())
-            return health.explain(w, b, db.blocked() | off, stored)
+        return health.check_searches(db, s, w)

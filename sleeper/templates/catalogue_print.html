@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}{{ row.name }}{% endblock %}
+{% block main %}
+{{ fkp.page_head(row.name, level=1, crumbs=[("Catalogue","/catalogue"), (row.code ~ " #" ~ row.no, "")]) }}
+<section class="panel pad">
+  <div class="item">
+    {% if art and not art_wait %}{{ fkp.picture(art, row.name, full=art, id="printing", cls="medium", noreferrer=true) }}{% endif %}
+    <div><b>{{ row.set_name }} · {{ row.code }} #{{ row.no }}</b>
+      {% if row.game == "pokemon" %}<small>{{ row.source or "TCGdex" }}</small>{% endif %}
+      {% if row.finish %}<p>{{ row.finish }}{% if row.rarity %} · {{ row.rarity }}{% endif %}</p>{% endif %}
+      {% if row.game == "pokemon" and not row.finish %}<p>Finish unverified{% if row.variants %} · {{ row.variants | join(", ") }}{% endif %}</p>{% endif %}
+      {% if row.treatments %}<small>{{ row.treatments }}</small>{% endif %}
+      {% if fields.tcgplayer %}<p><a href="https://www.tcgplayer.com/product/{{ fields.tcgplayer }}">TCGplayer {{ fields.tcgplayer }}</a></p>{% endif %}
+      {% for finish, amount in row.quotes %}<small>TCGplayer raw market · {{ finish }} · ${{ "%.2f" | format(amount) }}</small>{% endfor %}
+      {% if fields.cardmarket %}<p>Cardmarket {{ fields.cardmarket }}</p>{% endif %}
+      {% if row.cardmarket_url %}<p><a href="{{ row.cardmarket_url }}" rel="noreferrer">Cardmarket</a></p>{% endif %}
+      {% if can_compare %}
+        {% if not compare %}<a class="btn" href="?compare=true">Check JustTCG prices</a>
+        {% elif comparison_wait %}<small>{{ comparison_wait }}</small>
+        {% elif just_quotes is none %}<small>JustTCG is unavailable. Try again later.</small>
+        {% else %}
+          {% for finish, amount in just_quotes %}<small>JustTCG · Near Mint · {{ finish }} · ${{ "%.2f" | format(amount) }}</small>
+          {% else %}<small>JustTCG has no current Near Mint prices for this product.</small>{% endfor %}
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% if art_wait %}<p>{{ art_wait }} Artwork is required before adding this printing.</p>
+  {% elif not art %}<p>No official artwork available for this printing.</p>{% endif %}
+</section>
+{% if hits %}
+<section class="panel">
+  {{ fkp.panel_head("Already in Sleeper", lead="Check the existing record before adding another copy.") }}
+  {% for w in hits %}
+  <a class="item pad" href="/wants/{{ w._id }}"><b>{{ w.who }}</b><small>{{ w._owned.grade if w._owned else ("Watching" if w._enabled else "Paused") }}</small></a>
+  {% endfor %}
+</section>
+{% elif not art_wait %}
+<form class="panel" action="/catalogue/add" method="post">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div class="pad">
+    <p>Watch for a PSA 10. You can edit the search and price ceiling after adding it.</p>
+    {{ fkp.button("Add to Wanted", "primary", name="action", value="want") }}
+  </div>
+  <div class="pad">
+    <p>Already have this card? These actions leave its search off.</p>
+    <div class="row">{{ fkp.select("grade", "Grade", grades, "PSA 10") }}
+    {{ fkp.button("Add to Owned", name="action", value="own") }}
+    {{ fkp.button("Add to Grading · To submit", name="action", value="submit") }}</div>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

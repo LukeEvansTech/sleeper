@@ -192,7 +192,7 @@ def keep(w: dict, page_name: str, rows: list[dict], kind: str = "psa") -> list[d
     unsure = w.get("foil") and "foil" not in page_name.lower()
     drop = "|".join(map(re.escape, split_query(dict(match.searches(w)).get(kind, ""))[1]))
     plain = NOT_FOIL.search(w["who"])
-    out = [
+    out: list[dict] = [
         r | {"star": match.bucket(w, kind, r["title"])}
         for r in rows
         if match.keep(w, kind, r["title"], "")

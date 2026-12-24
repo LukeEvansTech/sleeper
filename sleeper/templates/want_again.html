@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Want again{% endblock %}
+{% block main %}
+{% set path = "/wants/" ~ w._id %}
+{% set text %}Move <strong>{{ w.who }} · {{ w._owned.grade }}</strong> back to Wanted and resume searches? This removes the purchase recorded on {{ fkp.day(w._owned.owned_on) }} for {{ paid(w._owned) }}.{% endset %}
+{{ fkp.confirm("Remove this purchase?", text, path ~ "/want-again", "Want again", path, fields={"confirm_remove": want_form.revision(w)}) }}
+{% endblock %}

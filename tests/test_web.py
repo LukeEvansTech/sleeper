@@ -6,7 +6,7 @@ import re
 
 import pytest
 from fastapi.testclient import TestClient
-from pagetext import plain
+from pagetext import delete_want, plain
 from sleeper import config, photos, sweep
 from sleeper.db import DB
 from sleeper.export import print_set as export_print_set
@@ -218,7 +218,7 @@ def test_unticked_watching_pauses_and_delete_clears_sales(env):
             }
         },
     )
-    client.post(f"/wants/{want_id}/delete")
+    delete_want(client, want_id)
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 0
     r = client.post(
         "/wants",
@@ -373,7 +373,7 @@ def test_wants_cards_view_art_picker_and_defaults(env):
     assert db.want(1)["skip"] == ["b.jpg"]
     assert "1 of 2 arts" in client.get("/wants?view=table").text
     # a card's own listings page shows the card it looks for, leaving out unticked art
-    assert 'src="/refs/a.jpg"' in client.get("/?want=1&show=all").text
+    assert 'thumb" loading="lazy" src="/small/a.jpg"' in client.get("/?want=1&show=all").text
     r = client.post(
         "/wants/defaults",
         data={"psa_1star_max": "70", "raw_1star_max": "$12"},
@@ -659,9 +659,9 @@ def test_deleting_a_family_want_keeps_comps_its_siblings_use(env):
         "VALUES ('s1', ?, 'psa', '2', 900, '2026-11-01', 'x')",
         fam,
     )
-    client.post(f"/wants/{fam}/delete")
+    delete_want(client, fam)
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
-    client.post(f"/wants/{db.wants()[0]['_id']}/delete")  # the last print of the card
+    delete_want(client, db.wants()[0]["_id"])
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 0
 
 
@@ -912,7 +912,7 @@ def test_export_checklist(env, monkeypatch):
         assert f'name="code" value="{"EVA" if code == "UE15BT" else "FIN"}:{code}"' in page
     assert 'name="kind" value="Surge foil"' in page and 'name="kind" value="SR★★"' in page
     r = client.get("/export/download?code=EVA:UE15BT")
-    assert r.status_code == 200
+    assert r.status_code == 200 and 'popovertarget="photo" aria-label="Enlarge ' in r.text
     assert 'filename="card-wants-UE15BT-' in r.headers["content-disposition"]
     assert "data:image/jpeg;base64," in r.text and "UE15BT/EVA-1-005_p1 SR★★" in r.text
     every = client.get("/export/download").text

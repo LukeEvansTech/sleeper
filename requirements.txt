@@ -27,15 +27,15 @@ click==8.5.1
     # via
     #   apprise
     #   uvicorn
-croniter==8.0.0
+croniter==8.0.1
     # via fieldkit
 cryptography==51.0.1
     # via fieldkit
-fastapi==0.168.1
+fastapi==0.168.4
     # via
     #   -r requirements.in
     #   fieldkit
-fieldkit @ git+https://github.com/LukeEvansTech/fieldkit@v0.74.0
+fieldkit @ git+https://github.com/LukeEvansTech/fieldkit@9b4b7c243ed9934f17fccc10e1a11273e8d0dfd6
     # via -r requirements.in
 greenlet==3.5.6
     # via playwright
@@ -51,7 +51,7 @@ httpcore==1.0.9
     # via httpx
 httpx==0.29.0
     # via fieldkit
-hyperframe==6.1.0
+hyperframe==6.2.1
     # via h2
 idna==3.22
     # via
@@ -74,11 +74,11 @@ oauthlib==4.0.1
     # via requests-oauthlib
 opencv-python-headless==5.1.0.95
     # via -r requirements.in
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
     # via fastapi
 pillow==13.0.0
     # via fieldkit
-playwright==1.66.0
+playwright==1.66.1
     # via -r requirements.in
 pycparser==3.12
     # via cffi
@@ -88,9 +88,9 @@ pydantic-core==2.50.5
     # via pydantic
 python-dateutil==4.0.0
     # via croniter
-python-multipart==0.0.34
+python-multipart==0.0.37
     # via -r requirements.in
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via apprise
 requests==2.34.2
     # via
@@ -98,7 +98,7 @@ requests==2.34.2
     #   requests-oauthlib
 requests-oauthlib==2.0.0
     # via apprise
-starlette==1.10.0
+starlette==1.11.2
     # via fastapi
 typing-extensions==4.16.0
     # via
@@ -113,9 +113,9 @@ typing-inspection==0.4.5
     #   pydantic
 tzdata==2026.6
     # via python-dateutil
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   apprise
     #   requests
-uvicorn==0.57.0
+uvicorn==0.58.0
     # via -r requirements.in

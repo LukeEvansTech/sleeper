@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Snipes{% endblock %}
+{% block main %}
+{{ fkp.page_head("Snipes", level=1) }}
+<div id="reserved">
+{% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved including delivery, before taxes and fees.</p>
+{% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Check Gixen for active bids and results.</p>{% endif %}
+</div>
+{% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
+{#- an open bid editor would lose its entry to the swap, so there the form is a plain one #}
+<form class="panel filters" method="get" action="/snipes" role="search"{% if not review %} data-live="reserved results"{% endif %}>
+  {{ fkp.text("q", "Search", search, type="search", grow=true, placeholder="Title or state", autocomplete="off", spellcheck=false) }}
+  {{ fkp.buttons() }}
+</form>
+<div class="stack" id="results">
+{% if rows %}
+<section class="panel">
+  <div class="scroll">
+    <table>
+      <thead><tr><th>PSA 10 auction</th><th class="r">Bid</th><th class="r">Actions</th></tr></thead>
+      <tbody>
+      {% for q in rows %}
+        {% set pending = enabled and q.state == "review" %}
+        {% set expanded = pending and q.ends and q.item_id == review %}
+        <tr id="snipe-{{ q.item_id }}"{% if expanded %} aria-selected="true"{% endif %}>
+          <td>
+            <div class="item">
+              {% if q.pic or (q.img and q.img.startswith("https://")) %}
+                {{ fkp.picture(q | pic(300), q.title, full=pictures.preview(q), id="snipe-" ~ q.item_id) }}
+              {% else %}<span class="thumb row no-ph">No photo</span>{% endif %}
+              <div>
+                <a class="title" href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
+                <div class="row">
+                  {% if pending %}{{ fkp.badge(labels[q.state], "warn") }}
+                  {% elif q.state == "uncertain" %}<strong>{{ labels[q.state] }}</strong>
+                  {% else %}<small>{{ labels[q.state] }}</small>{% endif %}
+                  <small>{{ q.ends | when if q.ends else "End unknown" }}</small>
+                  {% if pending %}<a href="/snipes/{{ q.item_id }}">Details</a>{% endif %}
+                </div>
+              </div>
+            </div>
+          </td>
+          <td class="r wide">
+            {% if q.passed %}
+            <small class="muted">Next bid</small> <strong class="num">{{ (q.passed / 100) | bid }}</strong>
+            <div><small class="muted">No suggested bid</small></div>
+            {% else %}
+            <small class="muted">{{ "Suggested" if pending else "Max bid" }}</small> <strong class="num">{{ (q.bid / 100) | bid }}</strong>
+            <div><small class="muted">{{ ((q.bid + q.delivery) / 100) | bid }} <span class="nowrap">with delivery</span></small></div>
+            {% endif %}
+          </td>
+          <td>
+            {% if pending %}
+            <form class="acts" method="post" action="{{ fk.href("/snipes/" ~ q.item_id, p=p - 1 if p > 1 and rows | length == 1 and not more else p, q=search) }}">
+              <input type="hidden" name="ticket" value="{{ q.ticket }}">
+              {% if not q.ends %}<small>Wait for a new sweep</small>
+              {% elif not expanded %}
+                <a class="btn primary" href="{{ fk.href("/snipes", p=p, review=q.item_id, q=search) }}#snipe-{{ q.item_id }}">Approve</a>
+              {% else %}<a class="btn" href="{{ fk.href("/snipes", p=p, q=search) }}#snipe-{{ q.item_id }}">Cancel</a>{% endif %}
+              {{ fkp.button("Dismiss", name="decision", value="skip") }}
+            </form>
+            {% else %}
+              <div class="acts"><a class="btn" href="/snipes/{{ q.item_id }}">Details</a></div>
+            {% endif %}
+          </td>
+        </tr>
+        {% if expanded %}
+        <tr aria-selected="true">
+          <td colspan="3">
+            {% if why %}<p role="alert">{{ why }}</p>
+            {% else %}
+              {% set editable = true %}
+              <div class="stack">
+                <div class="row">
+                  <a href="/deal/{{ q.item_id }}/psa" target="_blank" rel="noopener">Check the slab</a>
+                  <a href="/snipes/{{ q.item_id }}" target="_blank" rel="noopener">Compare sales and Buy It Now</a>
+                  <span class="muted">Last seen bid {{ q.usd | bid }} · Delivery {{ (q.delivery / 100) | bid }} · {{ limits.market.days }}-day median {{ limits.market.median | bid }} from {{ limits.market.sales }} sales</span>
+                </div>
+                {% include "_snipe_form.html" %}
+              </div>
+            {% endif %}
+          </td>
+        </tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% elif search %}<section class="panel">{{ fkp.empty("Nothing matches “" ~ search ~ "”", "", "Clear search", "/snipes") }}</section>
+{% elif p == 1 %}<section class="panel">{{ fkp.empty("No snipes to show", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
+{% if p > 1 or more %}
+<nav class="row" aria-label="Snipe pages">
+  {% if p > 1 %}<a rel="prev" href="{{ fk.href("/snipes", p=p - 1, q=search) }}">Previous page</a>{% endif %}
+  {% if more %}<a rel="next" href="{{ fk.href("/snipes", p=p + 1, q=search) }}">Next page</a>{% endif %}
+</nav>
+{% endif %}
+</div>
+{% if moving %}
+<script nonce="{{ nonce }}">
+  // A Refresh header would load the address the page came with, dropping what was searched since.
+  let timer;
+  function later() {
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => (document.activeElement?.name === "q" ? later() : location.reload()), // never while typing
+      5000,
+    );
+  }
+  addEventListener("pageshow", later); // on Back too
+  addEventListener("input", later); // the search's own answer comes first
+  addEventListener("beforeunload", () => clearTimeout(timer)); // a link or button pressed meanwhile wins
+</script>
+{% endif %}
+{% endblock %}

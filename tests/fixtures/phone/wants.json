@@ -24,6 +24,7 @@
           "held": "none",
           "owned": null,
           "image": "",
+          "image_full": "",
           "franchise": "Final Fantasy",
           "own": {
             "label": "Owned",
@@ -55,6 +56,7 @@
               "id": 1,
               "name": "Quillfern Lantern Moth",
               "image": "",
+              "image_full": "",
               "mark": "",
               "faded": false,
               "href": null
@@ -73,6 +75,7 @@
               "id": 2,
               "name": "Brassle the Tin Heron",
               "image": "",
+              "image_full": "",
               "mark": "Have slab",
               "faded": true,
               "href": null

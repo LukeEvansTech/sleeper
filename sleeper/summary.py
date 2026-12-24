@@ -28,7 +28,7 @@ FIRST_FROM = "summary_first_from"  # kv: where the first summary starts, until o
 LAST_HTML = "summary_last_html"  # kv: the last sent email, with web photos
 MAX_PHOTOS = 60  # download attempts per email
 LOCK = threading.Lock()  # one gather-send-save at a time
-MAX_CARDS = 40  # per email; the rest are a link to the Deals page
+MAX_CARDS = 40  # per section. The rest are a link to the Deals page.
 
 
 def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
@@ -54,7 +54,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
     wants = {w["_id"]: w for w in db.wants()}
     cmp, pop = sweep.context(db)
     live: list[dict] = []
-    for row in db.all("SELECT * FROM listings WHERE active = 1 AND deal = 1"):
+    for row in db.all("SELECT * FROM feed_listings WHERE active = 1 AND deal = 1"):
         w = wants.get(row["want_id"])
         if not w:
             continue
@@ -77,7 +77,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
     blocked = db.blocked()
     others: list[dict] = []
     for row in db.all(
-        "SELECT * FROM listings WHERE first_run > ? AND first_run <= ?", after, last_run
+        "SELECT * FROM feed_listings WHERE first_run > ? AND first_run <= ?", after, last_run
     ):
         w = wants.get(row["want_id"])
         if (
@@ -160,6 +160,15 @@ def _thumb(url: str) -> bytes | None:
         return mail.thumb(images.fetch(re.sub(r"s-l\d+\.", "s-l225.", url)), 225)
     except (OSError, ValueError):
         return None
+
+
+def render_html(template, g: dict, img, link, count: int) -> str:
+    """Keep the full preview and saved web copy even when the inbox needs compact rows."""
+    context = {"g": g, "img": img, "link": link, "cap": MAX_CARDS, "title": subject(g)}
+    look = design.mail("sleeper")
+    if img is web_img:
+        return template.render(d=look, **context)
+    return mail.render(template, count=count, d=look, **context)
 
 
 def send(s: Settings, g: dict, render) -> str:

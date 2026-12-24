@@ -50,20 +50,22 @@
   <tr data-q="{{ find.listing(r) }}">
     <td><div class="item">
       {#- a stored address that is not http(s) cannot go through the picture macro: drawn plain as before -#}
-      {% if r.img and r.img.startswith(("https://", "http://")) %}{{ fkp.picture(r | pic(300), r.want.who, full=r.img | ebay_img(1600), id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}
+      {% set detail = "/deal/" ~ r.item_id ~ "/" ~ r.kind %}
+      {% set full = pictures.preview(r) %}
+      {% if full %}{{ fkp.picture(r | pic(300), "Official art" if r.card_art else r.want.who, full=full, id="deal-" ~ r.item_id ~ "-" ~ r.kind) }}
       {%- elif r.img %}<img class="thumb" loading="lazy" src="{{ r.img | ebay_img(300) }}" alt="">{% endif %}
-      <div><b><a href="/deal/{{ r.item_id }}/{{ r.kind }}">{{ r.want.who }}</a></b>{% if r.mark %} {{ fkp.badge(r.mark, "ok") }}{% endif %}
-      <small>{{ r.want.set }} · {{ kind_label(r.kind, r.star) }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}{% if r | finish %} · {{ r | finish }}{% endif %}</small></div>
+      <div><a href="{{ detail }}"><b>{{ r.want.who }}</b>{% if r.mark %} {{ fkp.badge(r.mark, "ok") }}{% endif %}
+      <small>{{ r.want.set }} · {{ kind_label(r.kind, r.star) }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %}{% if r | finish %} · {{ r | finish }}{% endif %}</small></a></div>
     </div></td>
-    <td class="r num" data-label="Price">{{ r.v.total | money }}</td>
+    <td class="r num" data-label="Price"><a href="{{ detail }}">{% if r.item_id.startswith('ct') %}{{ r.v.total | bid }}<br><small>{{ r.title.partition(' · ')[0] }} · before delivery and fees</small>{% else %}{{ r.v.total | money }}{% endif %}</a></td>
     {% if ended %}
-    <td data-label="How it ended">{{ outcome(r) }}{% if r.hindsight %}{{ hindsight(r) }}{% endif %}</td>
+    <td data-label="How it ended"><a href="{{ detail }}">{{ outcome(r) }}{% if r.hindsight %}{{ hindsight(r) }}{% endif %}</a></td>
     {% else %}
-    <td data-label="Rating">{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }}{% if r.v.steal %} {{ fkp.badge('Steal') }}{% endif %}<br><small class="muted">{{ market(r.v) }}</small></td>
+    <td data-label="Rating"><a href="{{ detail }}">{{ fkp.badge(r.v.rating | capitalize, r.v.rating | rating_tone) }}{% if r.v.steal %} {{ fkp.badge('Steal') }}{% endif %}<br><small class="muted">{{ market(r.v) }}</small></a></td>
     {% endif %}
-    <td data-label="Format">{{ fkp.badge('Auction' if r.auction else 'Buy it now') }}{% if r.obo %} {{ fkp.badge('Offers') }}{% endif %}</td>
+    <td data-label="Format"><a href="{{ detail }}">{{ fkp.badge('Auction' if r.auction else 'Buy it now') }}{% if r.obo %} {{ fkp.badge('Offers') }}{% endif %}</a></td>
     <td data-label="Details">
-      <small class="muted">
+      <a href="{{ detail }}"><small class="muted">
       {% if r.cap %}Ceiling <span class="num">{{ r.cap | money }}</span>. {% endif %}
       {% if r.auction %}{{ r.bids or 'No bids' }}{% if r.time_left and not r.outcome %}, {{ r.time_left }}{% endif %}. {% endif %}
       {% if r.auction and r.v.snipe and not r.outcome %}Max bid <span class="num">{{ r.v.snipe | bid }}</span>. {% endif %}
@@ -71,8 +73,8 @@
       {% if r.artd.verdict == 'match' %}Art matches.{% elif r.artd.verdict == 'differs' %}Art differs.{% elif r.artd.verdict == 'unclear' %}Art unclear.{% endif %}
       </small>
       {% set fake_risk = caution(r.want, r.kind) %}
-      {% if fake_risk %}<br>{{ fkp.badge('Fake risk', 'warn') }} <small>{{ fake_risk }}</small>{% endif %}
-      {% if r.auction and r.active and not r.outcome %}<br><a href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %}, max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
+      {% if fake_risk %}<br>{{ fkp.badge('Fake risk', 'warn') }} <small>{{ fake_risk }}</small>{% endif %}</a>
+      {% if r.review %}<br><a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<br><a href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %}, max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
     </td>
   </tr>
   {% endfor %}

@@ -41,3 +41,4 @@ def test_old_database_opens_and_works(tmp_path):
     assert db.get("baseline_done", False) is True and db.want(wid)["name"] == "x"
     db.run("UPDATE listings SET slab = ?, cur = 'USD' WHERE item_id = '1'", "{}")
     assert db.one("SELECT cur FROM listings")["cur"] == "USD"
+    assert db.one("SELECT cur, seller_info FROM feed_listings")["cur"] == "USD"

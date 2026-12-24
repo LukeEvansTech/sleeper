@@ -8,22 +8,27 @@ picture from Scryfall and writes the file; DEFS.json is the same shape with set,
 
 from __future__ import annotations
 
+import argparse
 import functools
+import hashlib
 import json
 import re
-import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
 
-from . import grading
+from fieldkit import images
+
+from . import config, grading
 from .cards import pills
 from .db import DB
 from .export import print_set
 
 FILE = Path(__file__).with_name("checklists.json")
+ART = "https://cards.scryfall.io/"
 # the collector number a want names: "FIN #0543", "#551a", "RFIN #J2", "PPRO #2025-1"
 NUMBER = re.compile(r"#\s*0*([0-9]+(?:-\d+|[a-z])?|[a-z]\d+)\b", re.I)
 # a held copy's words on its card; "Raw" alone would read as the listing's own kind on Deals
@@ -34,6 +39,45 @@ WORDS = {"To submit": RAW, "In grading": AWAY, "Graded": SLAB}
 @functools.cache
 def load() -> list[dict]:
     return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else []
+
+
+def art_name(url: str) -> str:
+    """A new revision in Scryfall's query string gets a new file and phone cache entry."""
+    return f"checklist-{hashlib.sha256(url.encode()).hexdigest()[:24]}.jpg"
+
+
+def cache_art(refs_dir: Path) -> None:
+    """Keep the bundled checklist pictures once, outside page requests and sweeps."""
+
+    def valid(raw: bytes) -> bool:
+        return raw.startswith(b"\xff\xd8\xff") and images.as_jpeg(raw) is not None
+
+    refs_dir.mkdir(parents=True, exist_ok=True)
+    missing_art = []
+    for sub in load():
+        for card in sub["cards"]:
+            url = card.get("img", "")
+            if not url.startswith(ART):
+                continue
+            dest = refs_dir / art_name(url)
+            if dest.is_file() and valid(dest.read_bytes()):
+                continue
+            time.sleep(1)
+            try:
+                raw = images.fetch(url)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                raw = b""
+            if not valid(raw):
+                missing_art.append(f"{card['set']} #{card['n']}")
+                continue
+            with tempfile.TemporaryDirectory(dir=refs_dir) as folder:
+                tmp = Path(folder) / dest.name
+                tmp.write_bytes(raw)
+                tmp.replace(dest)
+    if missing_art:
+        raise ValueError(f"Missing or invalid checklist art for {', '.join(missing_art)}")
 
 
 def key(w: dict) -> tuple[str, str] | None:
@@ -73,7 +117,10 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     owned: Mapping[int, dict],
     tile,
     ask: Mapping[str, str],
-    copies: Mapping[tuple[str, str], str] | None = None,
+    copies: Mapping[tuple[str, str], str],
+    refs_dir: Path,
+    *,
+    small: bool = False,
 ) -> list[tuple[str, list[tuple[str, list[dict]]]]]:
     """The Wants page's Cards view: (franchise, [(sub-set title, tiles)]) in the order the wants
     come. A sub-set shows whole once one of its cards is wanted or held; ``ask`` (the page's
@@ -85,7 +132,6 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
     its mark: Have raw, In grading or Have slab. Faded (closed) are the cards not to look for: one
     held as a slab, while the marks show, and one that is no want with no copy in ``copies`` (from
     ``loose``)."""
-    copies = copies or {}
     full, marks = not ask.get("only"), ask.get("marks") != "off"
     # a set picked: copies mark the cards of a sub-set its wants open, and open none themselves
     opens = not ask.get("set")
@@ -122,6 +168,12 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
                 )
             elif not ws and full:
                 tiles.append(missing(c))
+        # Only the checklist fallback is remote. Keep the picture selected for each want.
+        for t in tiles:
+            if t["pic"].startswith(ART):
+                name = art_name(t["pic"])
+                if (refs_dir / name).is_file():
+                    t["pic"] = f"/small/{name}" if small else f"/refs/{name}"
         if ask.get("sort") == "name":
             tiles.sort(key=lambda t: t["name"].lower())
         title = f"{sub['title']} · {held_n} of {len(cards)} held"
@@ -156,7 +208,15 @@ def cut(subs: list, wants: list[dict], only: bool) -> tuple[list, list]:
         drawn = [
             (
                 title,
-                [t | {"caption": pills(t["caption"])} for t in ts if not only or t["id"] in by_id],
+                [
+                    t
+                    | {
+                        "caption": pills(t["caption"]),
+                        "q": t["q"] + " " + title.partition(" · ")[0],
+                    }
+                    for t in ts
+                    if not only or t["id"] in by_id
+                ],
             )
             for title, ts in parts
         ]
@@ -217,4 +277,12 @@ def build(defs: Path) -> None:
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description="Build the checklist or save its pictures.")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--cache", action="store_true", help="save bundled pictures in refs/")
+    action.add_argument("definitions", nargs="?", type=Path, help="JSON file of sub-sets")
+    args = parser.parse_args()
+    if args.cache:
+        cache_art(config.Settings().refs_dir)
+    else:
+        build(args.definitions)

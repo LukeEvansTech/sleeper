@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Searches · {{ w.who }}{% endblock %}
+{% block main %}
+{% set card = "/?want=" ~ w._id ~ "&show=all" %}
+{% call fkp.page_head("Searches for " ~ w.who, level=1, crumbs=[("Wanted", "/wants#want-" ~ w._id), (w.who, card), ("Searches", "")]) %}
+  <a class="btn" href="{{ card }}">Back to card</a>
+  <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
+  {% if result %}<form method="post" action="/wants/{{ w._id }}/explain">{{ fkp.button("Check again") }}</form>{% endif %}
+{% endcall %}
+{% if w._owned %}
+  {{ fkp.notices([("warn", "This card is now in Owned. No searches ran.")]) }}
+{% elif not result %}
+  {{ fkp.notices([("bad", "Checking searches needs the eBay Browse API keys. No searches ran.")]) }}
+{% else %}
+  {% for note in result.notes %}{{ fkp.notices([("", note)]) }}{% endfor %}
+  {{ fkp.finder("searches", placeholder="Title or why it was dropped") }}
+  <div class="stack" id="searches">
+  {% for search in result.searches %}
+  <section class="panel">
+    {{ fkp.panel_head("Raw" if search.kind == "raw" else "Graded", lead=search.query) }}
+    {% if search.error %}
+      {{ fkp.notices([("bad", "The search failed. Check again to retry.")]) }}
+    {% else %}
+      <p class="pad num">{{ search.returned }} found, {{ search.kept }} kept.</p>
+      {% if search.rows %}
+      <div class="scroll" tabindex="0" role="region" aria-label="{{ search.query }}">
+      <table class="wide-table">
+        <thead><tr><th>Listing</th><th class="r">Price</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for row in search.rows %}
+          <tr data-q="{{ row.title }} {{ "Kept" if row.kept else "Dropped " ~ row.why }}">
+            <td data-label="Listing">{{ row.title }}</td>
+            <td data-label="Price" class="r num">{{ row.price or "—" }}</td>
+            <td data-label="Result">
+              {% if row.kept %}{{ fkp.badge("Kept", "ok") }}
+                {% if row.filed_under and row.filed_under != w._id %}<a href="/?want={{ row.filed_under }}&amp;show=all">Filed under want #{{ row.filed_under }}</a>{% endif %}
+              {% else %}{{ fkp.badge("Dropped") }} {{ row.why }}{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+    {% endif %}
+  </section>
+  {% else %}
+    {{ fkp.empty("No searches", "This want has no searches to run.") }}
+  {% endfor %}
+  </div>
+{% endif %}
+{% endblock %}

@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
+from pagetext import confirmation
 from sleeper import __main__ as cli
 from sleeper import config, grading, grading_web
 from sleeper.db import DB
@@ -105,6 +106,10 @@ def test_a_card_linked_to_a_want_shows_its_picture_to_enlarge(env):
         assert (
             'src="/refs/sky-captain.jpg"' in page and f'popovertarget="fk-zoom-g{c["id"]}"' in page
         )
+    for path in ("/grading", "/grading?view=cards"):  # a list draws the shrunk copy
+        page = client.get(path).text
+        assert 'src="/small/sky-captain.jpg" alt="Sky Captain, Army of One">' in page
+        assert 'class="zoom-full" loading="lazy" src="/refs/sky-captain.jpg"' in page
 
 
 def test_adding_cards_from_the_form(env):
@@ -141,14 +146,46 @@ def test_editing_a_card_and_a_stale_edit_is_refused(env):
     assert bad.status_code == 400 and "Declared value must be a number." in bad.text
 
 
+def test_confirmation_names_the_exact_grading_card_and_printing(env):
+    db, client = env
+    for line in (SKY, SKY.replace("0545", "0795")):
+        card = card_of(db, line)
+        page = client.get(f"/grading/cards/{card['id']}/delete").text
+        assert f"Card #{card['id']}" in page and line in page
+
+
+def test_confirmation_includes_the_set_for_a_want_marked_to_submit(env):
+    db, client = env
+    for printing in ("FIN", "FCA"):
+        wid = db.save_want({"set": printing, "who": "Cloud", "q": "cloud"})
+        client.post(f"/wants/{wid}/to-submit", data={"grade": ""})
+        card = db.one("SELECT id FROM grading_cards WHERE want_id = ?", wid)
+        page = client.get(f"/grading/cards/{card['id']}/delete").text
+        assert f"Cloud · {printing}" in page
+
+
 def test_deleting_a_card_and_a_stale_delete_is_refused(env):
     db, client = env
     c = card_of(db)
-    assert client.post(f"/grading/cards/{c['id']}/delete", data={"version": "7"}).status_code == 409
-    r = client.post(
-        f"/grading/cards/{c['id']}/delete", data={"version": "1"}, follow_redirects=False
-    )
-    assert r.status_code == 303 and not db.all("SELECT 1 FROM grading_cards")
+    url = f"/grading/cards/{c['id']}"
+    path = f"{url}/delete"
+    source = f"{path}?version={c['version']}"
+    assert f'href="{source}"' in client.get(url).text
+    assert client.get(f"/grading/cards/{2**63}/delete").status_code == 404
+    fields = confirmation(client, source)
+    assert f'href="{url}">Cancel' in client.get(path).text
+    assert client.get(url).status_code == 200
+    form = {"version": "1", "owner": "me", "grade": "10"}
+    assert client.post(url, data=form, follow_redirects=False).status_code == 303
+    stale = client.get(source)
+    assert stale.status_code == 409 and grading.STALE in stale.text
+    assert f'action="{path}"' not in stale.text
+    assert client.post(path, data=fields).status_code == 409
+    fresh = confirmation(client, f"{path}?version=2")
+    assert client.post(path, data={"version": "2"}).status_code == 409
+    assert client.post(path, data=fresh, follow_redirects=False).status_code == 303
+    assert not db.all("SELECT 1 FROM grading_cards")
+    assert client.post(path, data=fresh).status_code == 404
     assert client.get(f"/grading/cards/{c['id']}").status_code == 404
 
 

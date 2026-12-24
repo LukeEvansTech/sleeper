@@ -190,8 +190,6 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
     live = {w["_id"] for w in wants}  # a want deleted mid-sweep must not come back
     blocked = db.blocked()  # nor a listing blocked mid-sweep
     found = [f for f in found if f["want_id"] in live and f["item_id"] not in blocked]
-    kept = printings.kept(db)  # nor one put back on a want mid-sweep go to another
-    found = [f for f in found if kept.get(f["item_id"], f["want_id"]) == f["want_id"]]
     sold = [x for x in sold if x["want_id"] in live | {match.comp_id(w) for w in wants}]
     searched = [x for x in searched if x[0] in live]
     with db.tx() as c:
@@ -203,7 +201,7 @@ def store(db: DB, run_id: int, found: list[dict], sold: list[dict], searched: li
                 "VALUES (:item_id, :want_id, :kind, :star, :usd, :date, :title)",
                 s,
             )
-        for f in found:
+        for f in printings.free(db, found):
             c.execute(
                 """INSERT INTO listings (item_id, kind, want_id, title, usd, ship, star, auction, bids,
                        time_left, obo, img, cap, deal, first_seen, last_seen, first_run, last_run,

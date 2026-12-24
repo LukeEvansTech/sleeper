@@ -215,6 +215,12 @@ def kept(db: DB) -> dict[str, int]:
     return {r["item_id"]: r["want_id"] for r in rows}
 
 
+def free(db: DB, found: list[dict]) -> list[dict]:
+    """What a sweep found, without a listing put back on another want while it ran."""
+    back = kept(db)
+    return [f for f in found if back.get(f["item_id"], f["want_id"]) == f["want_id"]]
+
+
 def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     """{want: the items found to be another printing than it wants}, which its searches skip. One
     put back on a want stays there: no other want takes it."""

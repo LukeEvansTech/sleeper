@@ -556,7 +556,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             ct=got["cardtrader"],
             trends=panels(db, cur_want, kind) if cur_want else [],
             last=last,
-            cut_note=health.note(s, last),
+            # the status line itself says why it was cut short
+            cut_note=health.next_sweep(s) if last and last["status"] == "partial" else "",
             running=ledger.busy(db),
         )
 

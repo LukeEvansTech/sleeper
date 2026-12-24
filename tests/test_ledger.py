@@ -236,8 +236,9 @@ def test_a_sweep_ebay_cut_off_says_what_it_did_and_is_not_a_success(env, monkeyp
     assert said["listings"] == 1 and said["note"].startswith(f"Stopped early: {did} Next sweep ")
     phone = http.get("/api/v1/status").json()["last_run"]
     assert (phone["status"], phone["error"]) == ("partial", f"Stopped early: {did}")
-    for path, words in (("/", said["note"]), ("/runs", row["error"])):
-        assert words in html.unescape(http.get(path).text)
+    home, ran = (html.unescape(http.get(path).text) for path in ("/", "/runs"))
+    assert row["error"] in ran
+    assert home.count(row["error"]) == 1 and "Next sweep " in home  # said once, not twice
     sweep_with(db, s, lambda _n: [ROW])
     assert http.get("/api/v1/deals").json()["last_sweep"]["note"] is None
     cut()  # one got to its end, so this one is news again

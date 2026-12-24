@@ -95,10 +95,10 @@ def note(s: Settings, run: Any) -> str:
     """What to say of a sweep cut short, with when the next one starts; "" for any other."""
     if not run or run["status"] != "partial":
         return ""
-    return f"{run['error']} {_next(s)}"
+    return f"{run['error']} {next_sweep(s)}"
 
 
-def _next(s: Settings) -> str:
+def next_sweep(s: Settings) -> str:
     return f"Next sweep {scheduler.next_time(s.schedule, s.common.timezone):%H:%M}."
 
 
@@ -111,7 +111,7 @@ def tell_cut(db: DB, s: Settings, cut: str, notify_on: bool) -> None:
             notify.send(
                 s.common.apprise_urls,
                 "Problem: the sweep stopped early",
-                f"{cut.removeprefix('Stopped early: ')} {_next(s)} "
+                f"{cut.removeprefix('Stopped early: ')} {next_sweep(s)} "
                 "No more alerts about this until a sweep gets to its end.",
                 s.common.link("/runs"),
                 "Open the runs",

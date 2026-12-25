@@ -84,6 +84,7 @@ def test_row_reads_like_a_search_card():
     assert r is not None
     assert r["id"] == "7" and r["price"] == "$12.00"
     assert match.shipping(r["text"]) == 4.5
+    assert match.terms(r) == (4.5, "3 bids", "1d 4h left", None)
     assert "3 bids" in r["text"] and "1d 4h left" in r["text"] and "or Best Offer" in r["text"]
     want_end = dt.datetime.fromisoformat(end).astimezone().replace(tzinfo=None)
     assert r["ends"] == want_end.isoformat(timespec="minutes")
@@ -96,6 +97,13 @@ def test_row_free_delivery_and_missing_price():
     assert got is not None
     assert match.shipping(got["text"]) == 0.0
     assert row(item(9, "x", price=None)) is None
+
+
+def test_row_has_its_terms_as_fields():
+    fixed = row(item(8, "Aki SR free shipping"))
+    assert fixed is not None and match.terms(fixed) == (4.5, "", "", None)
+    unknown = row(item(9, "Aki SR", shippingOptions=[]))
+    assert unknown is not None and match.terms(unknown) == (None, "", "", None)
 
 
 def test_time_left_wording():

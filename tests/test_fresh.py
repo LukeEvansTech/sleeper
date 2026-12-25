@@ -287,3 +287,26 @@ def test_the_newest_search_asks_for_one_page_newest_first():
     assert asked[0]["filter"] == "deliveryCountry:US,buyingOptions:{FIXED_PRICE|AUCTION}"
     Api("i", "s").search(match.search_url("psa 10 pokemon", newest=True, under=50))
     assert asked[1]["filter"].endswith("{FIXED_PRICE},price:[..50],priceCurrency:USD")
+
+
+def test_a_row_that_cannot_be_read_is_skipped_and_the_others_count(env, monkeypatch, caplog):
+    s, db, _ = env
+    other = slab("2", "Aerith Ancient PSA 10", 60)
+    run(db, s, slab("1", "Aerith Ancient PSA 10", 70), other)
+    read = match.terms
+
+    def terms(r):
+        if r["id"] == "2":
+            raise ValueError("no number")
+        return read(r)
+
+    monkeypatch.setattr(match, "terms", terms)
+    run(db, s, slab("1", "Aerith Ancient PSA 10", 65), other)
+    now = {r["item_id"]: (r["usd"], r["active"]) for r in db.all("SELECT * FROM listings")}
+    assert now == {"1": (65, 1), "2": (60, 1)}  # the skipped one stays as it was
+    assert "listing 2 skipped" in caplog.text and other["title"] not in caplog.text
+    last = db.one("SELECT status, failed FROM runs ORDER BY id DESC LIMIT 1")
+    assert last["status"] == "success" and "Aerith (psa)" in last["failed"]
+    caplog.clear()
+    assert look(env, other, slab("4", "Zenos MTG PSA 10", 700))[0] == [(fresh.TRIGGER, [2])]
+    assert "listing 2 skipped" in caplog.text

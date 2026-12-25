@@ -7,9 +7,9 @@ on the next sweep instead of being lost.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import logging
-import re
 import time
 from typing import Any, Callable, Protocol
 
@@ -24,6 +24,7 @@ from . import (
     photos,
     pictures,
     printings,
+    rows,
     slab,
     snipes,
     tcgplayer,
@@ -65,7 +66,9 @@ def collect(
 
     ``cache`` holds this sweep's search results by URL: the prints split from one card share a query,
     so eBay is asked once and each print filters the same rows."""
-    found, sold, ok, failed = [], [], [], []
+    found, sold = [], []
+    ok: list[str] = []
+    failed: list[str] = []
     cache = {} if cache is None else cache
 
     def fetch(url: str) -> list[dict] | None:
@@ -76,63 +79,16 @@ def collect(
         return cache[url]
 
     for kind, q in match.searches(w):
-        rows = fetch(match.search_url(q))
-        if rows is None:
+        got = fetch(match.search_url(q))
+        if got is None:
             failed.append(kind)
             continue
-        ok.append(kind)
-        for r in (fetch(match.search_url(q, sold=True)) if sold_too else None) or []:
-            if r["id"] in blocked or not match.keep(w, kind, r["title"], r["text"]):
-                continue
-            if match.money(r["price"]) <= 0:
-                continue
-            sold.append(
-                {
-                    "item_id": r["id"],
-                    "want_id": match.comp_id(w),
-                    "kind": kind,
-                    "star": match.bucket(w, kind, r["title"]),
-                    "usd": match.money(r["price"]),
-                    "date": match.sold_date(r["text"], today),
-                    "title": r["title"][:200],
-                }
-            )
-        for r in rows:
-            if r["id"] in blocked or not match.keep(w, kind, r["title"], r["text"]):
-                continue
-            # never the print's own: 1★ and 2★ share their art
-            star = match.bucket(w, kind, r["title"])
-            usd = match.money(r["price"])
-            if usd <= 0:  # price element missing or unparsed: never a $0 deal
-                continue
-            ship = match.shipping(r["text"])
-            cap = match.ceiling(w, kind, star, defaults)
-            bids = re.search(r"\d+ bids?", r["text"])
-            left, span = match.left_of(r["text"])
-            found.append(
-                {
-                    "item_id": r["id"],
-                    "kind": kind,
-                    "want_id": w["_id"],
-                    "title": r["title"][:200],
-                    "usd": usd,
-                    "ship": ship,
-                    "star": star,
-                    "auction": int(bool(bids)),
-                    "bids": bids.group(0) if bids else "",
-                    "time_left": left,
-                    "ends": r.get("ends")
-                    or (
-                        (r["seen"] + span).isoformat(timespec="minutes")
-                        if span is not None
-                        else None
-                    ),
-                    "obo": int("or Best Offer" in r["text"]),
-                    **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
-                    "cap": cap,
-                }
-            )
-            found[-1]["deal"] = value.wanted(found[-1])
+        past = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
+        sold += rows.read(past, blocked, functools.partial(rows.sale, w, kind, today))[0]
+        kept, skipped = rows.read(got, blocked, functools.partial(rows.listing, w, kind, defaults))
+        found += kept
+        # not read in full: the search retires no listing, as the skipped one may be tracked
+        (failed if skipped else ok).append(kind)
     found += tcgplayer.collect(w, blocked, defaults, cache, ok, failed)
     return found, sold, ok, failed
 

@@ -5,7 +5,7 @@
 {% block main %}
 {% call fkp.page_head("Sweep #" ~ run.id, level=1, crumbs=[("Runs", "/runs"), ("Sweep #" ~ run.id, "")]) %}{{ fkp.run_badge(run.status) }}{% endcall %}
 <p class="muted">Started {{ fkp.when(run.started) }}{% if run.finished %}, finished {{ fkp.when(run.finished) }}{% set took = fk.moment(run.finished) - fk.moment(run.started) if fk.moment(run.finished) and fk.moment(run.started) %}{% if took %}, took {{ took.total_seconds() | duration }}{% endif %}{% endif %}. {{ fkp.count(run.searches, "search", "searches") }}, {{ fkp.count(run.listings, "listing", sep=true) }}, {{ fkp.count(run.deals, "deal") }}, <span class="num">{{ run.new_deals }}</span> alerted ({{ run.alerts }}).</p>
-{% if failed %}{{ fkp.status_line([("bad", "Searches that failed every try: " ~ failed | join(', '))]) }}{% endif %}
+{% if failed %}{{ fkp.status_line([("bad", "Searches that failed or were not read in full: " ~ failed | join(', '))]) }}{% endif %}
 {% if run.error %}{{ fkp.status_line([("bad", run.error)]) }}{% endif %}
 {% if rows %}
 {{ fkp.finder("listings", placeholder="Card, set, number, title or grade") }}

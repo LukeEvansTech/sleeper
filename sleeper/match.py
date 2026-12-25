@@ -464,7 +464,7 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
 
 
 def money(s: str) -> float:
-    m = re.search(r"[\d,]+\.?\d*", s or "")
+    m = re.search(r"\d[\d,]*\.?\d*", s or "")
     return float(m.group(0).replace(",", "")) if m else 0.0
 
 
@@ -472,7 +472,7 @@ def shipping(text: str) -> float | None:
     """Delivery cost from a search card's text; 0 for free delivery, None when not shown."""
     if re.search(r"free (delivery|shipping)", text, re.I):
         return 0.0
-    m = re.search(r"\+\s*\$([\d,]+\.?\d*)\s*(delivery|shipping)", text, re.I)
+    m = re.search(r"\+\s*\$(\d[\d,]*\.?\d*)\s*(delivery|shipping)", text, re.I)
     return float(m.group(1).replace(",", "")) if m else None
 
 
@@ -504,15 +504,34 @@ def sold_date(text: str, today: str) -> str:
 
 
 LEFT = re.compile(r"\b((?:\d+[dhm] )*\d+[dhm]) left\b")
+MAX_LEFT = dt.timedelta(days=30)  # longer than any eBay auction runs
 
 
 def left_of(text: str) -> tuple[str, dt.timedelta | None]:
-    """An auction's countdown as shown ("1d 4h left", "35m left") and as a duration."""
+    """An auction's countdown as shown ("1d 4h left", "35m left") and as a duration; none for one
+    over MAX_LEFT."""
     m = LEFT.search(text)
-    if not m:
+    parts = re.findall(r"(\d+)([dhm])", m.group(1)) if m else []
+    if not m or any(len(v) > 5 for v, _ in parts):
         return "", None
-    n = {u: int(v) for v, u in re.findall(r"(\d+)([dhm])", m.group(1))}
-    return m.group(0), dt.timedelta(days=n.get("d", 0), hours=n.get("h", 0), minutes=n.get("m", 0))
+    n = {u: int(v) for v, u in parts}
+    span = dt.timedelta(days=n.get("d", 0), hours=n.get("h", 0), minutes=n.get("m", 0))
+    return (m.group(0), span) if span <= MAX_LEFT else ("", None)
+
+
+def card_text(r: dict) -> str:
+    """A search row's text without the listing's title, which comes first in it."""
+    return r["text"].replace(" ".join(r["title"].split()), " ", 1)
+
+
+def terms(r: dict) -> tuple[float | None, str, str, dt.timedelta | None]:
+    """(delivery cost, bids, time left as shown, and as a duration) of a search row. A Browse API
+    row has them as fields, with its exact end in ``ends``; a search card has only its text."""
+    if "ship" in r:
+        return r["ship"], r["bids"], r["time_left"], None
+    text = card_text(r)
+    bids = re.search(r"\d+ bids?", text)
+    return shipping(text), bids.group(0) if bids else "", *left_of(text)
 
 
 def ebay_id(raw: object) -> str:

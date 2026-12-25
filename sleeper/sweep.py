@@ -7,9 +7,9 @@ on the next sweep instead of being lost.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import logging
-import re
 import time
 from typing import Any, Callable, Protocol
 
@@ -52,6 +52,75 @@ class Source(Protocol):
 log = logging.getLogger(__name__)
 
 
+def _sale(w: dict, kind: str, today: str, r: dict) -> dict | None:
+    """One sold row as a sale of this want, or None when it is not one."""
+    if not match.keep(w, kind, r["title"], r["text"]):
+        return None
+    usd = match.money(r["price"])
+    if usd <= 0:
+        return None
+    return {
+        "item_id": r["id"],
+        "want_id": match.comp_id(w),
+        "kind": kind,
+        "star": match.bucket(w, kind, r["title"]),
+        "usd": usd,
+        "date": match.sold_date(match.card_text(r), today),
+        "title": r["title"][:200],
+    }
+
+
+def _listing(w: dict, kind: str, defaults: dict, r: dict) -> dict | None:
+    """One search row as a listing of this want, or None when it is not one."""
+    if not match.keep(w, kind, r["title"], r["text"]):
+        return None
+    # never the print's own: 1★ and 2★ share their art
+    star = match.bucket(w, kind, r["title"])
+    usd = match.money(r["price"])
+    if usd <= 0:  # price element missing or unparsed: never a $0 deal
+        return None
+    ship, bids, left, span = match.terms(r)
+    f = {
+        "item_id": r["id"],
+        "kind": kind,
+        "want_id": w["_id"],
+        "title": r["title"][:200],
+        "usd": usd,
+        "ship": ship,
+        "star": star,
+        "auction": int(bool(bids)),
+        "bids": bids,
+        "time_left": left,
+        "ends": r.get("ends")
+        or ((r["seen"] + span).isoformat(timespec="minutes") if span is not None else None),
+        "obo": int("or Best Offer" in r["text"]),
+        **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
+        "cap": match.ceiling(w, kind, star, defaults),
+    }
+    f["deal"] = value.wanted(f)
+    return f
+
+
+def read_rows(
+    rows: list[dict], blocked: set[str], read: Callable[[dict], dict | None]
+) -> tuple[list[dict], int]:
+    """(what ``read`` made of the rows, how many it could not read). Each of those is logged by its
+    item id and skipped; the others count as usual."""
+    out, skipped = [], 0
+    for r in rows:
+        if r["id"] in blocked:
+            continue
+        try:
+            got = read(r)
+        except (ValueError, OverflowError) as e:
+            log.warning("listing %s skipped: not readable (%s)", r["id"], type(e).__name__)
+            skipped += 1
+            continue
+        if got:
+            out.append(got)
+    return out, skipped
+
+
 def collect(
     b: Source,
     w: dict,
@@ -80,59 +149,12 @@ def collect(
         if rows is None:
             failed.append(kind)
             continue
-        ok.append(kind)
-        for r in (fetch(match.search_url(q, sold=True)) if sold_too else None) or []:
-            if r["id"] in blocked or not match.keep(w, kind, r["title"], r["text"]):
-                continue
-            if match.money(r["price"]) <= 0:
-                continue
-            sold.append(
-                {
-                    "item_id": r["id"],
-                    "want_id": match.comp_id(w),
-                    "kind": kind,
-                    "star": match.bucket(w, kind, r["title"]),
-                    "usd": match.money(r["price"]),
-                    "date": match.sold_date(r["text"], today),
-                    "title": r["title"][:200],
-                }
-            )
-        for r in rows:
-            if r["id"] in blocked or not match.keep(w, kind, r["title"], r["text"]):
-                continue
-            # never the print's own: 1★ and 2★ share their art
-            star = match.bucket(w, kind, r["title"])
-            usd = match.money(r["price"])
-            if usd <= 0:  # price element missing or unparsed: never a $0 deal
-                continue
-            ship = match.shipping(r["text"])
-            cap = match.ceiling(w, kind, star, defaults)
-            bids = re.search(r"\d+ bids?", r["text"])
-            left, span = match.left_of(r["text"])
-            found.append(
-                {
-                    "item_id": r["id"],
-                    "kind": kind,
-                    "want_id": w["_id"],
-                    "title": r["title"][:200],
-                    "usd": usd,
-                    "ship": ship,
-                    "star": star,
-                    "auction": int(bool(bids)),
-                    "bids": bids.group(0) if bids else "",
-                    "time_left": left,
-                    "ends": r.get("ends")
-                    or (
-                        (r["seen"] + span).isoformat(timespec="minutes")
-                        if span is not None
-                        else None
-                    ),
-                    "obo": int("or Best Offer" in r["text"]),
-                    **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
-                    "cap": cap,
-                }
-            )
-            found[-1]["deal"] = value.wanted(found[-1])
+        past = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
+        sold += read_rows(past, blocked, functools.partial(_sale, w, kind, today))[0]
+        got, skipped = read_rows(rows, blocked, functools.partial(_listing, w, kind, defaults))
+        found += got
+        # not read in full: the search retires no listing, as the skipped one may be tracked
+        (failed if skipped else ok).append(kind)
     found += tcgplayer.collect(w, blocked, defaults, cache, ok, failed)
     return found, sold, ok, failed
 

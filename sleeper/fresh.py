@@ -156,15 +156,21 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     b = source or BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1)
     for url in QUERIES:
         for r in b.search(url) or []:
-            usd, ship = match.money(r["price"]), match.shipping(r["text"])
+            if r["id"] in skip:
+                continue
+            try:
+                usd, (ship, bids, *_) = match.money(r["price"]), match.terms(r)
+            except (ValueError, OverflowError) as e:
+                log.warning("listing %s skipped: not readable (%s)", r["id"], type(e).__name__)
+                continue
             new = {
                 "kind": "psa",
                 "usd": usd,
                 "ship": ship,
-                "auction": bool(re.search(r"\d+ bids?", r["text"])),
+                "auction": bool(bids),
             }
             at = f"{r['id']} {usd + (ship or 0):g}"
-            for w, q in wants if not {r["id"], at} & skip else []:
+            for w, q in wants if at not in skip else []:
                 if not (names(q, r["title"]) and match.keep(w, "psa", r["title"], r["text"])):
                     continue
                 star = match.bucket(w, "psa", r["title"])

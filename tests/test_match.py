@@ -1,3 +1,5 @@
+import datetime as dt
+
 import pytest
 from sleeper import match
 
@@ -149,6 +151,20 @@ def test_money_and_shipping():
     assert match.shipping("Buy It Now +$5.64 delivery Located in United States") == 5.64
     assert match.shipping("Free delivery") == 0.0
     assert match.shipping("Buy It Now") is None
+
+
+def test_a_countdown_is_read_up_to_thirty_days():
+    assert match.left_of("3 bids 1d 4h left") == ("1d 4h left", dt.timedelta(days=1, hours=4))
+    assert match.left_of("30d left")[1] == dt.timedelta(days=30)
+    assert match.left_of("45d left") == ("", None)
+    assert match.left_of("Buy It Now") == ("", None)
+
+
+def test_terms_of_a_search_card_come_from_the_text_after_its_title():
+    title = "Cloud PSA 10 free shipping"
+    r = {"title": title, "text": f"{title} $30.00 +$4.50 delivery 3 bids 35m left"}
+    assert match.terms(r) == (4.5, "3 bids", "35m left", dt.timedelta(minutes=35))
+    assert match.terms({**r, "text": f"{title} $30.00"}) == (None, "", "", None)
 
 
 def test_raw_any_ceiling():

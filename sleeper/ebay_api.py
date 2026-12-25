@@ -3,7 +3,8 @@
 It takes the same search URLs and returns the same row shape (id, title, price, text, img), so the
 sweep and the title filters in match.py work unchanged. The ``text`` field is rebuilt from the API's
 structured fields in the wording the search cards use ("+$4.50 delivery", "3 bids", "1d 4h left",
-"or Best Offer", "Located in Japan"), which is what match.shipping and match.keep read.
+"or Best Offer", "Located in Japan"), which is what match.keep reads. Delivery cost, bids and time
+left are also fields of their own, which match.terms takes as they are.
 
 Two gaps against the website: the Browse API has no sold-listings search (sold comps still arrive
 through POST /api/sold), and its ``q`` has no ``-word`` exclusion, so excluded words are applied to
@@ -132,9 +133,11 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
         bits.append("Free delivery")
     elif cost is not None:
         bits.append(f"+${cost:,.2f} delivery")
+    bids = left = ""
     if "AUCTION" in options:
         n = int(item.get("bidCount") or 0)
-        bits.append(f"{n} bid" if n == 1 else f"{n} bids")
+        bids = f"{n} bid" if n == 1 else f"{n} bids"
+        bits.append(bids)
         left = time_left(item.get("itemEndDate", ""), now)
         if left:
             bits.append(left)
@@ -151,6 +154,9 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
         "title": title,
         "price": f"${usd:,.2f}",
         "text": " ".join(bits),
+        "ship": None if cost is None else round(cost, 2),
+        "bids": bids,
+        "time_left": left,
         "img": img,
         # every photo in gallery order at eBay's largest: a search lists them all, at no extra call
         "gallery": json.dumps(

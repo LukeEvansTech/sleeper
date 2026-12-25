@@ -43,7 +43,7 @@ holds what the code does not say.
 - **eBay pages fail at random.** `Browser.search` returns `None` after every try failed and `[]`
   only for a genuine no-results page; code must not treat `None` as "no listings", or live
   listings get marked inactive.
-- **A search row that cannot be read is skipped**, and the log names its item id. The other rows are
+- **A search row that cannot be read is skipped**, and the log names its item ID. The other rows are
   stored. The search then counts as failed for that want, so it retires nothing.
 - **A refused source may be worked around** (owner's decision, 2026-12-13):
   a browser's handshake or User-Agent, a rendered browser, proxy rotation and captcha solving

@@ -1,4 +1,4 @@
-"""Search rows as this want's listings and sales, each read on its own."""
+"""Search rows as the listings and sales of a want, each read on its own."""
 
 from __future__ import annotations
 

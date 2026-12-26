@@ -521,7 +521,10 @@ def left_of(text: str) -> tuple[str, dt.timedelta | None]:
 
 
 def card_text(r: dict) -> str:
-    """A search row's text without the listing's title, which comes first in it."""
+    """A search row's text without the listing's title. The browser reads it so (``rest``); in any
+    other row the title comes first in the text."""
+    if "rest" in r:
+        return r["rest"]
     return r["text"].replace(" ".join(r["title"].split()), " ", 1)
 
 

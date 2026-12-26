@@ -154,29 +154,29 @@ def due(r: dict, w: dict, previous: float | None) -> bool:
     )
 
 
+def _cents(r: dict) -> int:
+    return round((r["usd"] + (r["ship"] or 0)) * 100)
+
+
 def can_retry(db: DB, r: dict) -> bool:
     return not db.one(
-        "SELECT 1 FROM paused_deliveries WHERE item_id=? AND want_id=? AND usd=? AND failures>=?",
+        "SELECT 1 FROM paused_deliveries WHERE item_id=? AND cents=? AND failures>=?",
         r["item_id"],
-        r["want_id"],
-        r["usd"] + (r["ship"] or 0),
+        _cents(r),
         MAX_FAILURES,
     )
 
 
 def delivered(db: DB, r: dict, result: str) -> None:
-    """Only actual delivery failures use the retry budget. Off means no automatic retries."""
+    """Other matching wants share the same budget. Off means no automatic retries."""
     if result == "sent":
         db.run("DELETE FROM paused_deliveries WHERE item_id=?", r["item_id"])
         return
     db.run(
-        """INSERT INTO paused_deliveries VALUES(?,?,?,?)
-           ON CONFLICT(item_id) DO UPDATE SET want_id=excluded.want_id, usd=excluded.usd,
-           failures=excluded.failures + CASE WHEN want_id=excluded.want_id AND usd=excluded.usd
-           THEN failures ELSE 0 END""",
+        """INSERT INTO paused_deliveries VALUES(?,?,?)
+           ON CONFLICT(item_id,cents) DO UPDATE SET failures=failures+excluded.failures""",
         r["item_id"],
-        r["want_id"],
-        r["usd"] + (r["ship"] or 0),
+        _cents(r),
         1 if result.startswith("failed") else MAX_FAILURES,
     )
 
@@ -185,15 +185,9 @@ def _paused_attempt(w, offer, previous, failed, at):
     """A retry gets its own search attempts, even when the original search used its last one."""
     if not value.bargain(offer, value.under(w)) or not due(offer, w, previous):
         return None
-    if (
-        failed
-        and failed["want_id"] == w["_id"]
-        and failed["usd"] == offer["usd"] + (offer["ship"] or 0)
-    ):
-        if failed["failures"] >= MAX_FAILURES:
-            return None
-        return f"{at} retry {failed['failures']}"
-    return at
+    if failed >= MAX_FAILURES:
+        return None
+    return f"{at} retry {failed}" if failed else at
 
 
 def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, source=None) -> None:
@@ -210,7 +204,9 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
     turned = turned_up(db)
     skip = db.blocked()
-    failures = {r["item_id"]: r for r in db.all("SELECT * FROM paused_deliveries")}
+    failures: dict[str, dict[int, int]] = {}
+    for row in db.all("SELECT * FROM paused_deliveries"):
+        failures.setdefault(row["item_id"], {})[row["cents"]] = row["failures"]
     sent = {
         r["item_id"]: r["usd"] for r in db.all("SELECT item_id,usd FROM alerts WHERE kind='psa'")
     }
@@ -248,7 +244,11 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                 if not w["_enabled"]:
                     offer = {**new, "star": star, "deal": True}
                     attempt = _paused_attempt(
-                        w, offer, sent.get(r["id"]), failures.get(r["id"]), at
+                        w,
+                        offer,
+                        sent.get(r["id"]),
+                        failures.get(r["id"], {}).get(_cents(offer), 0),
+                        at,
                     )
                     if attempt is None:
                         continue

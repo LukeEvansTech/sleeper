@@ -634,24 +634,23 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             json.dumps(sorted(scarce)),
         )
     ]
-    news = [
-        r for r in rows if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs"
-    ]
-    if not news:
-        return 0, "nothing new"
-    cmp, pop = context(db)
-    scored = []
-    for r in news:
+    news = []
+    for r in rows:
         w = wants.get(r["want_id"])
         if not w or not fresh.due(r, w, r["alerted_usd"]):
             continue
         if not w.get("_enabled", True) and not fresh.can_retry(db, r):
             continue
+        if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs":
+            news.append((r, w))
+    if not news:
+        return 0, "nothing new"
+    cmp, pop = context(db)
+    scored = []
+    for r, w in news:
         v = verdict_for(db, s, r, w, cmp, pop)  # with a why: an alert of its own, before the rest
         r["why"] = f"under ${value.under(w):g}" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
-    if not scored:
-        return 0, "nothing new"
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
     scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].alert_rating, 5), x[1].total))
     alone = max(s.alert_individual, sum(bool(r["why"]) for r, _ in scored))

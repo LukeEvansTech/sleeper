@@ -190,10 +190,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     PRIMARY KEY (item_id, kind)
 );
 CREATE TABLE IF NOT EXISTS paused_deliveries (
-    item_id TEXT PRIMARY KEY,
-    want_id INTEGER NOT NULL,
-    usd REAL NOT NULL,
-    failures INTEGER NOT NULL
+    item_id TEXT NOT NULL,
+    cents INTEGER NOT NULL,
+    failures INTEGER NOT NULL,
+    PRIMARY KEY (item_id, cents)
 );
 CREATE TABLE IF NOT EXISTS run_alerts (
     run_id INTEGER NOT NULL,

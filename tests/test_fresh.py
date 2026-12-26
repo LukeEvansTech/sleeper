@@ -403,4 +403,16 @@ def test_a_new_total_gets_a_fresh_delivery_budget_for_a_paused_listing(env, monk
     cheaper = slab("7", "Aerith Ancient PSA 10", 54)
     assert look(env, cheaper)[0] == [(fresh.TRIGGER, [1])]
     run(db, s, cheaper, trigger=fresh.TRIGGER, want_ids=[1])
-    assert db.one("SELECT failures FROM paused_deliveries WHERE item_id='7'")[0] == 1
+    assert db.one("SELECT failures FROM paused_deliveries WHERE item_id='7' AND cents=5400")[0] == 1
+
+    assert not look(env, row)[0]  # a return to the old price cannot restart the budget
+
+
+def test_the_same_paused_listing_shares_a_budget_across_wants_and_shipping(env):
+    _, db, _ = env
+    db.run("UPDATE wants SET enabled=0 WHERE id=1")
+    listing = {"item_id": "7", "want_id": 2, "usd": 51, "ship": 4}
+    for _ in range(fresh.MAX_FAILURES):
+        fresh.delivered(db, listing, "failed")
+    assert not fresh.can_retry(db, {**listing, "want_id": 1, "usd": 55, "ship": 0})
+    assert not look(env, slab("7", "Aerith Ancient PSA 10", 55))[0]

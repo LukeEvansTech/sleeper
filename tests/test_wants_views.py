@@ -162,6 +162,45 @@ def test_a_sub_set_shows_whole_in_order_with_what_is_held_marked(client, monkeyp
     assert page.count("FIN Surge foils · 2 of 3 held") == 1
 
 
+def test_one_sub_set_hides_its_greyed_out_cards_until_shown_again(client, monkeypatch):
+    summons = {
+        "franchise": "Final Fantasy",
+        "title": "FIN Summons",
+        "cards": [{"set": "FIN", "n": n, "name": n} for n in ("356", "357")],
+    }
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE, summons])
+    db = DB(config.load().common.db_path)
+    for who in ("Dion FIN #521", "Aerith FIN #519", "Shiva FIN #356"):
+        db.save_want({"set": "FIN", "who": who, "q": "x"})
+    db.mark_owned(5, "PSA 10")
+    page = client.get("/wants").text
+    assert page.count(">Hide greyed out</button>") == 2  # none where nothing is greyed out
+    surge = "Final Fantasy/FIN Surge foils"
+    r = client.post(
+        "/wants/sets/greyed?sort=name", data={"name": surge, "hide": "1"}, follow_redirects=False
+    )
+    assert r.headers["location"] == "/wants?sort=name#Final-Fantasy/FIN-Surge-foils"
+    page = client.get("/wants").text
+    assert 'id="Final-Fantasy/FIN-Surge-foils"' in page and ">Show 2 greyed out</button>" in page
+    assert 'id="want-4"' in page  # still wanted; the slab and the gap are gone, and still counted
+    assert 'id="want-5"' not in page and 'id="card-fin-520"' not in page
+    assert "<h2>FIN Surge foils · 1 of 3 held</h2>" in page
+    assert 'id="card-fin-357"' in page  # the other sub-set keeps its own
+    # a sub-set with nothing left to look for keeps its name and the way back
+    db.run("UPDATE wants SET enabled = 0 WHERE id = 4")
+    page = client.get("/wants").text
+    assert 'id="want-4"' not in page and ">Show 3 greyed out</button>" in page
+    assert 'data-q="FIN Surge foils">All greyed out</li>' in page
+    picked = client.get("/wants?held=none").text  # My copies still lists a paused want
+    assert 'id="want-4"' in picked and "greyed out" not in picked
+    client.post("/wants/sets/greyed", data={"name": "Final Fantasy/FIN Summons", "hide": "1"})
+    page = client.get("/wants").text  # a second one hidden leaves the first hidden
+    assert 'id="card-fin-357"' not in page and 'id="card-fin-520"' not in page
+    client.post("/wants/sets/greyed", data={"name": surge, "hide": "0"})
+    page = client.get("/wants").text
+    assert 'id="want-5"' in page and 'id="card-fin-520"' in page
+
+
 def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeypatch):
     fic = {**SURGE, "cards": [{**c, "set": "FIC"} for c in SURGE["cards"]]}
     monkeypatch.setattr(checklists, "load", lambda: [fic])

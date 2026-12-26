@@ -1,17 +1,20 @@
 """How each page opens, as a table or as cards: Luke's choice, made on the Settings page. The switch
-on a page (its ``view`` parameter) changes that visit only. The phone keeps its own choices."""
+on a page (its ``view`` parameter) changes that visit only. Also which sub-sets on Wanted hide their
+greyed-out cards. The phone keeps its own choices."""
 
 from __future__ import annotations
 
+import urllib.parse
 from typing import Any, Callable, Mapping
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .cards import VIEW_LABELS
 from .db import DB
 
 KEY = "views"  # kv: {page: "table" or "cards"}, the pages Luke has chosen for
+GREYED = "greyed_hidden"  # kv: "franchise/sub-set" of each that hides its greyed-out cards
 CHOICES = (("table", VIEW_LABELS["list"]), ("cards", VIEW_LABELS["cards"]))
 PAGES = (  # its key, its name on the Settings page, and how it opens until Luke chooses
     ("wants", "Wanted", "cards"),
@@ -41,7 +44,15 @@ def add_routes(app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse]
         view_choices=CHOICES,
         view_opens=lambda name: opens(db)[name],
         view_now=lambda query, name: now(db, query, name),
+        greyed_hidden=lambda: db.get(GREYED, []),
     )
+
+    @app.post("/wants/sets/greyed")
+    def greyed(request: Request, name: str = Form(), hide: bool = Form()) -> RedirectResponse:
+        kept = [x for x in db.get(GREYED, []) if x != name]
+        db.put(GREYED, kept + [name] if hide else kept)
+        anchor = urllib.parse.quote(name.replace(" ", "-"))
+        return RedirectResponse(f"/wants?{request.query_params}#{anchor}", status_code=303)
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings(request: Request, saved: int = 0) -> HTMLResponse:

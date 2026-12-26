@@ -39,9 +39,24 @@
   {% set franchise_id = loop.index %}
   {% for name, items in subs %}
     {% set prefix = "wants-" ~ franchise_id ~ "-" ~ loop.index ~ "-" %}
-    {{ fkp.page_head(name, items | length, "card", level=3) }}
+    {% set key = franchise ~ "/" ~ name.partition(" · ")[0] %}
+    {% set faded = items | selectattr("closed") | list | length if not held else 0 %}
+    {% set hide = faded and key in greyed_hidden() %}
+    {% set shown = items | rejectattr("closed") | list if hide else items %}
+    {% if faded %}
+    {% call fkp.page_head(name, shown | length, "card", level=3) %}
+      {# the margin keeps a name wrapped above the button in sight on the way back #}
+      <form id="{{ key | replace(" ", "-") }}" style="scroll-margin-top: 4.5rem" method="post" action="/wants/sets/greyed?{{ q }}">
+        <input type="hidden" name="name" value="{{ key }}">
+        {% set label = "Show " ~ faded ~ " greyed out" if hide else "Hide greyed out" %}
+        {{ fkp.button(label, name="hide", value="0" if hide else "1", aria_label=label ~ " in " ~ name.partition(" · ")[0]) }}
+      </form>
+    {% endcall %}
+    {% else %}
+    {{ fkp.page_head(name, shown | length, "card", level=3) }}
+    {% endif %}
     <ul class="grid">
-    {% for t in items %}
+    {% for t in shown %}
       <li class="cell{{ ' is-closed' if t.closed }}" data-q="{{ t.q }}" id="{{ t.id }}">
         {% call fkp.picture_tile(t.pic, t.name, t.href, prefix ~ loop.index, pictures.original(t.pic)) %}
           <span class="t">{{ t.name }}</span>
@@ -58,6 +73,8 @@
         {% endcall %}
         {% if t.want %}<a class="btn" href="/wants/{{ t.want }}/owned" aria-label="Mark {{ t.name }} as owned">{{ own.title }}</a>{% endif %}
       </li>
+    {% else %}{# the search hides a heading by its cards, so one with none left needs a stand-in #}
+      <li class="item muted" data-q="{{ name.partition(" · ")[0] }}">All greyed out</li>
     {% endfor %}
     </ul>
   {% endfor %}
@@ -96,7 +113,8 @@
 {% endif %}
 </div>
 <script>
-  // moving a set, or saving the defaults, comes back to the search in the address, which changes as you type
+  // moving a set, hiding its greyed-out cards or saving the defaults comes back to the search in
+  // the address, which changes as you type
   document.addEventListener("submit", (event) => {
     if (event.target.method === "post") event.target.action = event.target.action.split("?")[0] + location.search;
   });

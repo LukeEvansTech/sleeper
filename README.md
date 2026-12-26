@@ -73,7 +73,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 - **Sub-sets.** The Wanted page goes by franchise, then sub-set (FIN Surge foils #519-550). Its
   Cards view shows every card of a sub-set in number order once any of them is wanted or held, the
   ones neither wanted nor held faded (**Show: Wanted and held** hides them) and the ones held as a
-  slab faded too; its table lists the
+  slab faded too. **Hide greyed out** beside a sub-set's name takes its faded cards, paused wants
+  included, off the page and out of its search until **Show** brings them back; the phone still
+  shows them. Its table lists the
   wants still open under the same headings. A pill under a card says what is held: Have raw, In
   grading or Have slab, owned ones included. Deals carries the same pill beside each listing, in
   both views. The sub-sets are `sleeper/checklists.json`, made with

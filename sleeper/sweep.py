@@ -848,7 +848,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     try:
         run_id = runs.start(db, trigger)
         wants = db.watched()
-        if want_ids:  # the look between sweeps found a bargain of a want paused until a date
+        if want_ids:  # the look between sweeps found a bargain of a paused want
             wants += db.asleep()
         else:  # no search retires such a bargain: it is live until the next full sweep
             db.run(RETIRE_PAUSED)

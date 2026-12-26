@@ -306,6 +306,10 @@ def test_psa_10_prospects_are_not_slabs():
         "Hoopa #155/XY-P Movie Promo Holo 2015 Sealed NM PSA 10 CONTENDER",
         "Hoopa 155/XY-P potential PSA 10",
         "Hoopa XY-P 155 PSA 10?",
+        "PSA 10 READY! Hoopa 155/XY-P Holo",
+        "Hoopa 155/XY-P Holo PSA 10+ Likely",
+        "Hoopa 155/XY-P PSA 10 ready to grade",
+        "Likely PSA 10 Hoopa 155/XY-P",
     ]:
         assert not match.keep(w, "psa", t, ""), t
     assert match.keep(w, "psa", "PSA 10 Hoopa 155/XY-P Movie Promo GEM MINT", "")
@@ -315,6 +319,8 @@ def test_ready_to_ship_is_not_a_psa_10_prospect():
     w = {"set": "PKM", "who": "Hoopa", "q": "hoopa psa 10"}
     assert match.keep(w, "psa", "Hoopa 155/XY-P GEM MINT PSA 10 READY TO SHIP", "")
     assert match.keep(w, "psa", "Hoopa 155/XY-P GEM MINT PSA 10 READY FOR DISPATCH", "")
+    assert match.keep(w, "psa", "Hoopa 155/XY-P PSA 10 Ready-to-ship", "")
+    assert match.keep(w, "psa", "Hoopa 155/XY-P PSA 10 READY STOCK US SELLER", "")
     assert match.keep(w, "psa", "Hoopa 155/XY-P PSA 10 Contenders promo", "")
 
 

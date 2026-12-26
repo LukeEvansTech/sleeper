@@ -244,7 +244,7 @@ def test_a_want_paused_until_a_date_is_still_told_of_a_psa_10_under_sixty(env):
     run(db, s, *rows, trigger=fresh.TRIGGER, want_ids=[3])
     assert [t.split(":")[0] for t in sent] == ["UNDER $60"]
     assert db.all("SELECT deal FROM listings WHERE item_id = '7'")[0]["deal"] == 1
-    # paused with no date, or owned: told of nothing
+    # paused with no date counts too; an owned card is told of nothing
     for i, more in ((4, {}), (5, {"resume": "2099-01-01"})):
         db.run(
             "INSERT INTO wants (id, spec, enabled, created) VALUES (?, ?, 0, '2026-01-01')",
@@ -252,7 +252,7 @@ def test_a_want_paused_until_a_date_is_still_told_of_a_psa_10_under_sixty(env):
             sweep.json.dumps({"set": "PKM", "who": "x", "q": f"x {i} psa 10"} | more),
         )
     db.run("INSERT INTO owned (want_id, grade) VALUES (5, 'psa10')")
-    assert [w["_id"] for w in db.asleep()] == [3]
+    assert [w["_id"] for w in db.asleep()] == [3, 4]
     live = "SELECT item_id FROM listings WHERE active = 1"
     assert [r["item_id"] for r in db.all(live)] == ["7"]
     assert not look(env, *rows)[0]  # told already

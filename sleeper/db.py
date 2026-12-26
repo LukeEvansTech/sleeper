@@ -451,13 +451,9 @@ class DB(fkdb.DB):
         return self.wants(enabled_only=True)
 
     def asleep(self) -> list[dict]:
-        """The wants paused until a date: not swept, but a PSA 10 under value.ASLEEP is still told."""
+        """The paused wants, owned cards apart: not swept, but a PSA 10 under value.ASLEEP is still told."""
         mine = self.owned()
-        return [
-            w
-            for w in self.wants()
-            if not w["_enabled"] and w.get("resume") and w["_id"] not in mine
-        ]
+        return [w for w in self.wants() if not w["_enabled"] and w["_id"] not in mine]
 
     @staticmethod
     def want_again(c: sqlite3.Connection, want_id: int) -> None:

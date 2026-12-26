@@ -1,5 +1,5 @@
 """Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain; $60 for
-a want paused until a date, the one thing it is told of), and
+a paused want, the one thing it is told of), and
 one of a card few PSA 10s have turned up of. Full sweeps are hours apart, so ``watch`` also reads eBay's newest
 PSA 10 listings up to five times an hour, a few calls a time, and sweeps at once a want one may belong to.
 """

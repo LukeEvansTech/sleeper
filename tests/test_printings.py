@@ -407,3 +407,13 @@ def test_no_photo_or_other_search_takes_a_listing_put_back(env, monkeypatch, ver
 
 def photos_say(verdict):
     return {"verdict": verdict, "score": 1, "ref": None, "photo": "111.jpg"}
+
+
+def test_a_selected_paused_want_still_checks_the_collector_number(env):
+    db, s, _ = env
+    db.run("UPDATE wants SET enabled=0 WHERE id=1")
+    listing(db, "111", "Terra Surge Foil #223", deal=1)
+    listing(db, "222", "Terra Surge Foil #212", deal=1)
+    selected = {w["_id"]: w for w in db.asleep()}
+    assert printings.check(db, s, deals=True, selected=selected) == 1
+    assert live(db) == ["222"]

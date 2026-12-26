@@ -308,11 +308,12 @@ def add_routes(app: FastAPI, db: DB, s: Settings) -> None:
         return RedirectResponse(card, status_code=303)
 
 
-def check(db: DB, s: Settings, deals: bool) -> int:
+def check(db: DB, s: Settings, deals: bool, *, selected: dict[int, dict] | None = None) -> int:
     """Take the live listings that are another printing off their want; returns how many. With
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
     wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
+    wants.update({wid: w for wid, w in (selected or {}).items() if own(w)})
     db.run(  # live again, so found by another want or after the week: judged afresh
         "UPDATE listings SET art = NULL WHERE active = 1 AND json_extract(art, '$.off') IS NOT NULL"
     )

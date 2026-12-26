@@ -629,25 +629,25 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             """SELECT l.*, a.usd AS alerted_usd FROM feed_listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
                WHERE l.active = 1 AND l.last_run = ?
-                 AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))
-                 AND (a.item_id IS NULL OR l.usd + coalesce(l.ship, 0) <= a.usd * 0.9
-                      OR (l.deal = 1 AND a.usd >= 50 AND l.usd + coalesce(l.ship, 0) < 50
-                          AND l.kind = 'psa' AND l.star NOT LIKE 'g%' AND NOT l.auction))""",
+                 AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))""",
             run_id,
             json.dumps(sorted(scarce)),
         )
     ]
-    news = [
-        r for r in rows if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs"
-    ]
+    news = []
+    for r in rows:
+        w = wants.get(r["want_id"])
+        if not w or not fresh.due(r, w, r["alerted_usd"]):
+            continue
+        if not w.get("_enabled", True) and not fresh.can_retry(db, r):
+            continue
+        if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs":
+            news.append((r, w))
     if not news:
         return 0, "nothing new"
     cmp, pop = context(db)
     scored = []
-    for r in news:
-        w = wants.get(r["want_id"])
-        if not w:
-            continue
+    for r, w in news:
         v = verdict_for(db, s, r, w, cmp, pop)  # with a why: an alert of its own, before the rest
         r["why"] = f"under ${value.under(w):g}" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
@@ -673,6 +673,8 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         key = f"{r['item_id']}/{r['kind']}"
         res = _tell(db, s, (title, body, button), f"/deal/{key}", f"deals/{key}", collapse=key)
         results.append(res)
+        if not wants[r["want_id"]].get("_enabled", True) and v.bargain:
+            fresh.delivered(db, r, res)
         if res == "sent":
             sent += 1
             _mark(db, r, run_id)
@@ -895,7 +897,9 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 say(f"outcomes: {got['asked']} checked, {got['sold']} sold, {got['unsold']} unsold")
             demoted = rate(db, s, run_id, by_id)
             say(f"price check: {demoted} under the ceiling but not below recent sales")
-            say(f"photo check: {printings.check(db, s, deals=True)} are another printing")
+            say(
+                f"photo check: {printings.check(db, s, deals=True, selected=by_id)} are another printing"
+            )
             photo_check(db, s, b, by_id, run_id)
             # a deal can move to a sibling print outside a filtered sweep: rate and alert it too
             by_id = {x["_id"]: x for x in db.wants(enabled_only=True)} | by_id

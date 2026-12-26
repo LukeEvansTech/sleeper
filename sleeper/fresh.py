@@ -141,6 +141,55 @@ def names(q: str, title: str) -> bool:
     )
 
 
+MAX_FAILURES = 3
+
+
+def due(r: dict, w: dict, previous: float | None) -> bool:
+    """Repeat at ten percent off or when the delivered price first crosses the limit for this want."""
+    limit = value.under(w)
+    return (
+        previous is None
+        or r["usd"] + (r["ship"] or 0) <= previous * 0.9
+        or (previous >= limit and r["deal"] and value.bargain(r, limit))
+    )
+
+
+def _cents(r: dict) -> int:
+    return round((r["usd"] + (r["ship"] or 0)) * 100)
+
+
+def can_retry(db: DB, r: dict) -> bool:
+    return not db.one(
+        "SELECT 1 FROM paused_deliveries WHERE item_id=? AND cents=? AND failures>=?",
+        r["item_id"],
+        _cents(r),
+        MAX_FAILURES,
+    )
+
+
+def delivered(db: DB, r: dict, result: str) -> None:
+    """Other matching wants share the same budget. Off means no automatic retries."""
+    if result == "sent":
+        db.run("DELETE FROM paused_deliveries WHERE item_id=?", r["item_id"])
+        return
+    db.run(
+        """INSERT INTO paused_deliveries VALUES(?,?,?)
+           ON CONFLICT(item_id,cents) DO UPDATE SET failures=failures+excluded.failures""",
+        r["item_id"],
+        _cents(r),
+        1 if result.startswith("failed") else MAX_FAILURES,
+    )
+
+
+def _paused_attempt(w, offer, previous, failed, at):
+    """A retry gets its own search attempts, even when the original search used its last one."""
+    if not value.bargain(offer, value.under(w)) or not due(offer, w, previous):
+        return None
+    if failed >= MAX_FAILURES:
+        return None
+    return f"{at} retry {failed}" if failed else at
+
+
 def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, source=None) -> None:
     """Read the newest PSA 10 listings and sweep the wants of those worth an alert. ``tried`` holds
     the listings swept for and how often: one that search leaves out, or fails on, gets three goes
@@ -154,7 +203,13 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     ]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
     turned = turned_up(db)
-    skip = db.blocked() | {k for k, n in tried.items() if n >= 3}
+    skip = db.blocked()
+    failures: dict[str, dict[int, int]] = {}
+    for row in db.all("SELECT * FROM paused_deliveries"):
+        failures.setdefault(row["item_id"], {})[row["cents"]] = row["failures"]
+    sent = {
+        r["item_id"]: r["usd"] for r in db.all("SELECT item_id,usd FROM alerts WHERE kind='psa'")
+    }
     hits: dict[str, set[int]] = {}
     b = source or BrowseAPI(s.ebay_client_id, s.ebay_client_secret, tries=1)
     for url in QUERIES:
@@ -173,7 +228,7 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                 "auction": bool(bids),
             }
             at = f"{r['id']} {usd + (ship or 0):g}"
-            for w, q in wants if at not in skip else []:
+            for w, q in wants:
                 if not (names(q, r["title"]) and match.keep(w, "psa", r["title"], r["text"])):
                     continue
                 star = match.bucket(w, "psa", r["title"])
@@ -185,9 +240,24 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                     old and value.bargain(old, limit)
                 )
                 new_one = old is None and star[:1] != "g" and w["_enabled"]  # asleep: bargains only
+                attempt = at
+                if not w["_enabled"]:
+                    offer = {**new, "star": star, "deal": True}
+                    attempt = _paused_attempt(
+                        w,
+                        offer,
+                        sent.get(r["id"]),
+                        failures.get(r["id"], {}).get(_cents(offer), 0),
+                        at,
+                    )
+                    if attempt is None:
+                        continue
+                    cheap = cheap or r["id"] in failures or r["id"] in sent
+                if tried[attempt] >= 3:
+                    continue
                 if cheap or (new_one and len(turned(w, star)) < SCARCE):
                     # prints that share a search are told apart only when swept together
-                    hits.setdefault(at, set()).update(x["_id"] for x, p in wants if p == q)
+                    hits.setdefault(attempt, set()).update(x["_id"] for x, p in wants if p == q)
     while len(set().union(*hits.values())) > WANTS and len(hits) > 1:
         hits.popitem()  # the rest wait for the next look
     # refused while another sweep runs: the listings stay untried for the next look

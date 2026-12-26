@@ -690,7 +690,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         NEW_HOURS,
         gixen_link,
     )
-    export.add_routes(app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")))
+    export.add_routes(
+        app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")), grading_web.lacking
+    )
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
     views.add_routes(app, tpl.env, db, page)

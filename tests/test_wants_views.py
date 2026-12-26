@@ -8,7 +8,7 @@ import urllib.error
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sleeper import checklists, config, grading
+from sleeper import checklists, config, export, grading
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -220,6 +220,41 @@ def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeyp
     client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Cloud FIC #520", "q": "c"}]})
     assert "Cloud FIC #520" in client.get("/wants?held=grading&view=table").text
     assert "Cloud FIC #520" not in client.get("/wants?held=none&view=table").text
+
+
+def test_the_export_lists_the_cards_of_a_set_i_have_neither_raw_nor_graded(client, monkeypatch):
+    more = [{"set": "FIN", "n": n, "name": x} for n, x in (("522", "Vivi"), ("523", "Zidane"))]
+    fic = {**SURGE, "title": "FIC", "cards": [{"set": "FIC", "n": "7", "name": "Yuna"}]}
+    surge = {**SURGE, "cards": SURGE["cards"] + more}
+    monkeypatch.setattr(checklists, "load", lambda: [surge, fic])
+    db = DB(config.load().common.db_path)
+    names = ("Aerith FIN #519", "Dion FIN #521", "Zidane FIN #523")
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": x, "q": "q"} for x in names]})
+    aerith, zidane = 4, 6
+    db.run("INSERT INTO owned (want_id, grade) VALUES (?, 'Raw')", aerith)
+    db.run("UPDATE wants SET enabled = 0 WHERE id = ?", zidane)
+    db.run(  # a raw copy whose want has been removed: only its name says which card it is
+        "INSERT INTO grading_cards (owner, want_id, state, line, game, name) "
+        "VALUES (?, 99, ?, 'x', 'FIN', 'Vivi #0522 Surge')",
+        grading.ME,
+        grading.TO_SUBMIT,
+    )
+    page = client.get("/export").text
+    assert '<option value="FIN:FIN">FIN (3)</option>' in page
+    assert '<option value="FIN:FIC">FIC (1)</option>' in page
+    shown = client.get("/export/missing?code=FIN:FIN")
+    assert "content-disposition" not in shown.headers  # opened, not saved
+    # a card never wanted, a want with no copy and a paused one, by number
+    order = [shown.text.index(f">{x}<") for x in ("Cloud FIN #520", *names[1:])]
+    assert order == sorted(order) and ">FIN Surge foils<" in shown.text
+    assert not [x for x in ("Aerith", "Vivi", "Yuna", "Vegito") if x in shown.text]
+    db.run("UPDATE owned SET grade = 'PSA 10' WHERE want_id = ?", aerith)
+    assert "Aerith" not in client.get("/export/missing?code=FIN:FIN").text
+    monkeypatch.setattr(export, "pdf", lambda html: b"%PDF-1.7")
+    sent = client.get("/export/missing?code=FIN:FIC&format=pdf").headers
+    assert 'filename="card-wants-missing-FIC-' in sent["content-disposition"]
+    assert client.get("/export/missing?code=NOPE").status_code == 404
+    assert not db.get(export.EXPORT_LAST, {})  # the wants' own export keeps its last choice
 
 
 def test_a_want_names_its_card_by_print_set_and_number():

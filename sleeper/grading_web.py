@@ -126,6 +126,25 @@ def held(db: DB, wants: list, keep: str = "") -> tuple[dict[int, str], list]:
     return have, wants
 
 
+def lacking(db: DB) -> list[dict]:
+    """The cards I have neither raw nor graded: every want with no copy, a paused one too, and
+    every other card of the sub-sets, shaped as a want."""
+    wants, owned, copies = db.wants(), db.owned(), checklists.loose(db)
+    have = held(db, [])[0]
+    named = {checklists.key(w) for w in wants}
+    out = [w for w in wants if not checklists.mark(w["_id"], have, owned)]
+    series: dict[str, str] = {}  # a franchise's sub-sets all go under its main set, FIN or TLA
+    for sub in checklists.load():
+        main = series.setdefault(sub["franchise"], sub["cards"][0]["set"])
+        for c in sub["cards"]:
+            k = (c["set"].upper(), c["n"].lower())
+            if k not in named and k not in copies:
+                who = f"{c['name']} {c['set']} #{c['n']}"
+                refs = [checklists.art_name(c.get("img", ""))]
+                out.append({"set": main, "who": who, "sub": sub["title"], "refs": refs})
+    return out
+
+
 def by_copy(wants: list[dict], have: dict[int, str]) -> list:
     """Open wants in the phone's three parts, preserving the chosen set and card order."""
     groups = []

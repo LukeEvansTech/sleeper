@@ -5,6 +5,16 @@
 {{ fkp.page_head("Export a checklist", level=1) }}
 <p class="muted">A file to send to someone sorting cards: the picture, name and print code of every want that's on. Prices and ceilings stay out. Tick what goes in; a group left with nothing ticked takes all of it, and a tick the search hides still counts. Your last choice is remembered.</p>
 
+{% if gaps %}
+<form class="panel" method="get" action="/export/missing">
+  {{ fkp.panel_head("Cards I don't have", lead="The special printings and wants of one set with no copy, raw or graded, on Wanted or not. Ordinary commons and uncommons are not listed.") }}
+  <div class="pad"><div class="row">
+    {{ fkp.select("code", "Set", [], gaps[0][1][0][0], groups=gaps) }}
+    {{ fkp.buttons(label="Show cards") }}
+    {{ fkp.button("Download PDF", name="format", value="pdf") }}
+  </div></div>
+</form>
+{% endif %}
 {% if not total %}
 <div class="panel">{{ fkp.empty("No wants are switched on", "So there is nothing to export.", "Open wants", "/wants") }}</div>
 {% else %}

@@ -225,6 +225,48 @@ def test_a_look_sweeps_only_the_wants_of_new_slabs_worth_an_alert(env):
     assert not look(env, slab("1", "Aerith Ancient PSA 10", 49))[0]
 
 
+def test_a_want_paused_until_a_date_is_still_told_of_a_psa_10_under_sixty(env):
+    s, db, sent = env
+    spec = {
+        "set": "PKM",
+        "who": "Mew",
+        "q": "mew 152 psa 10",
+        "nostar": True,
+        "resume": "2099-01-01",
+    }
+    db.run(
+        "INSERT INTO wants (id, spec, enabled, created) VALUES (3, ?, 0, '2026-01-01')",
+        sweep.json.dumps(spec),
+    )
+    rows = [slab("7", "Mew 152 PSA 10", 55), slab("8", "Mew 152 PSA 10", 80)]
+    # the one at $80 would be the first PSA 10 of a watched card; asleep, only the bargain counts
+    assert look(env, *rows)[0] == [(fresh.TRIGGER, [3])]
+    run(db, s, *rows, trigger=fresh.TRIGGER, want_ids=[3])
+    assert [t.split(":")[0] for t in sent] == ["UNDER $60"]
+    assert db.all("SELECT deal FROM listings WHERE item_id = '7'")[0]["deal"] == 1
+    # paused with no date, or owned: told of nothing
+    for i, more in ((4, {}), (5, {"resume": "2099-01-01"})):
+        db.run(
+            "INSERT INTO wants (id, spec, enabled, created) VALUES (?, ?, 0, '2026-01-01')",
+            i,
+            sweep.json.dumps({"set": "PKM", "who": "x", "q": f"x {i} psa 10"} | more),
+        )
+    db.run("INSERT INTO owned (want_id, grade) VALUES (5, 'psa10')")
+    assert [w["_id"] for w in db.asleep()] == [3]
+    live = "SELECT item_id FROM listings WHERE active = 1"
+    assert [r["item_id"] for r in db.all(live)] == ["7"]
+    assert not look(env, *rows)[0]  # told already
+    run(db, s)  # a full sweep does not search it, and what the look left live is retired
+    assert not db.all(live) and len(sent) == 1
+    # one retired may never have been told (stored before the pause, a send that failed): looked for again
+    assert look(env, *rows)[0] == [(fresh.TRIGGER, [3])]
+    run(db, s, *rows, trigger=fresh.TRIGGER, want_ids=[3])
+    assert len(sent) == 1  # this one was
+    assert (
+        value.bargain({"kind": "psa", "star": "-", "auction": 0, "usd": 55.0, "ship": 0}) is False
+    )
+
+
 def test_the_photo_of_a_first_psa_10_over_its_ceiling_is_checked(env, monkeypatch):
     s, db, sent = env
     asked = []

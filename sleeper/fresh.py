@@ -1,4 +1,5 @@
-"""Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain), and
+"""Slabs worth telling about the moment they are listed: a PSA 10 under $50 (value.bargain; $60 for
+a want paused until a date, the one thing it is told of), and
 one of a card few PSA 10s have turned up of. Full sweeps are hours apart, so ``watch`` also reads eBay's newest
 PSA 10 listings up to five times an hour, a few calls a time, and sweeps at once a want one may belong to.
 """
@@ -27,7 +28,7 @@ QUERIES = (
     match.search_url('psa 10 "dragon ball"', newest=True),
     # every Pokémon PSA 10 is a page each few minutes, so only the cheap ones to buy now; one of a
     # scarce card waits for the full sweep
-    match.search_url("psa 10 pokemon", newest=True, under=value.UNDER),
+    match.search_url("psa 10 pokemon", newest=True, under=value.ASLEEP),
 )
 # A listing that shows a PSA 10 of its want exists: not a blocked one (another grader's, another
 # finish), one whose photo is another print (once its own photos were read), or one whose label read found a bare card.
@@ -148,7 +149,9 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     # before the first summary alert, or when the calls left are for the next full sweep
     if not db.get("baseline_done", False) or not quota.optional(db, s):
         return
-    wants = [(w, q) for w in db.watched() for kind, q in match.searches(w) if kind == "psa"]
+    wants = [
+        (w, q) for w in db.watched() + db.asleep() for kind, q in match.searches(w) if kind == "psa"
+    ]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
     turned = turned_up(db)
     skip = db.blocked() | {k for k, n in tried.items() if n >= 3}
@@ -175,8 +178,13 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                     continue
                 star = match.bucket(w, "psa", r["title"])
                 old = known.get(r["id"])
-                cheap = value.bargain({**new, "star": star}) and not (old and value.bargain(old))
-                new_one = old is None and star[:1] != "g"
+                if old and not (w["_enabled"] or old["active"]):
+                    old = None  # retired by the pause or the last full sweep, perhaps never told
+                limit = value.under(w)
+                cheap = value.bargain({**new, "star": star}, limit) and not (
+                    old and value.bargain(old, limit)
+                )
+                new_one = old is None and star[:1] != "g" and w["_enabled"]  # asleep: bargains only
                 if cheap or (new_one and len(turned(w, star)) < SCARCE):
                     # prints that share a search are told apart only when swept together
                     hits.setdefault(at, set()).update(x["_id"] for x, p in wants if p == q)

@@ -258,8 +258,8 @@ def test_a_want_paused_until_a_date_is_still_told_of_a_psa_10_under_sixty(env):
     assert not look(env, *rows)[0]  # told already
     run(db, s)  # a full sweep does not search it, and what the look left live is retired
     assert not db.all(live) and len(sent) == 1
-    # one retired may never have been told (stored before the pause, a send that failed): looked for again
-    assert look(env, *rows)[0] == [(fresh.TRIGGER, [3])]
+    # A successful delivery stays settled even after a full sweep retires the listing.
+    assert not look(env, *rows)[0]
     run(db, s, *rows, trigger=fresh.TRIGGER, want_ids=[3])
     assert len(sent) == 1  # this one was
     assert (
@@ -352,3 +352,41 @@ def test_a_row_that_cannot_be_read_is_skipped_and_the_others_count(env, monkeypa
     caplog.clear()
     assert look(env, other, slab("4", "Zenos MTG PSA 10", 700))[0] == [(fresh.TRIGGER, [2])]
     assert "listing 2 skipped" in caplog.text
+
+
+@pytest.mark.parametrize("result", ["failed", "off", "sent"])
+def test_paused_delivery_retries_are_separate_from_search_attempts(env, monkeypatch, result):
+    s, db, _ = env
+    db.run("UPDATE wants SET enabled=0 WHERE id=1")
+    row = slab("7", "Aerith Ancient PSA 10", 55)
+    tried = fresh.Counter({"7 55": 3})
+    attempts = []
+
+    def send(*_a, **_k):
+        attempts.append(1)
+        return "failed" if len(attempts) == 1 else result
+
+    monkeypatch.setattr(sweep.notify, "send", send)
+    for total in (1, 2, 3):
+        run(db, s, row, trigger=fresh.TRIGGER, want_ids=[1])
+        if total == 1:
+            assert look(env, row, tried=tried, free=False)[0]
+            assert tried == {"7 55": 3}
+        if total == 2:
+            run(db, s)
+        again = total == 1 or (total == 2 and result == "failed")
+        assert bool(look(env, row, tried=tried)[0]) == again
+    assert len(attempts) == (3 if result == "failed" else 2)
+    assert bool(db.one("SELECT 1 FROM alerts WHERE item_id='7'")) == (result == "sent")
+
+
+def test_paused_repeat_uses_total_and_the_wants_own_boundary(env):
+    s, db, sent = env
+    db.run("UPDATE wants SET enabled=0 WHERE id=1")
+    db.run("INSERT INTO alerts (item_id,kind,usd) VALUES ('7','psa',61)")
+    run(db, s, slab("7", "Aerith Ancient PSA 10", 59), trigger=fresh.TRIGGER, want_ids=[1])
+    assert len(sent) == 1 and sent[0].startswith("UNDER $60")
+    item = {"kind": "psa", "deal": True, "star": "-", "auction": False, "usd": 59, "ship": 1}
+    assert not fresh.due(item, {"_enabled": False}, 61)
+    assert not fresh.due({**item, "ship": 0}, {"_enabled": True}, 61)
+    assert fresh.due({**item, "usd": 53}, {"_enabled": False}, 61)

@@ -189,6 +189,12 @@ CREATE TABLE IF NOT EXISTS alerts (
     sent TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (item_id, kind)
 );
+CREATE TABLE IF NOT EXISTS paused_deliveries (
+    item_id TEXT PRIMARY KEY,
+    want_id INTEGER NOT NULL,
+    usd REAL NOT NULL,
+    failures INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS run_alerts (
     run_id INTEGER NOT NULL,
     item_id TEXT NOT NULL,

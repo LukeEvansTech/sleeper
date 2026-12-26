@@ -112,7 +112,7 @@ def checklist(
     wants: list[dict], order: list[str], refs_dir: Path, skipped: Callable[[dict], set[str]]
 ) -> list[dict]:
     """The wants given, one group per print set (series in the saved order, then code), each
-    card with its first kept picture, sorted by collector number."""
+    card with the file of its first kept picture, or None, sorted by collector number."""
     by_code: dict[tuple[str, str], list[dict]] = {}
     for w in wants:
         by_code.setdefault((w.get("set") or "", print_set(w)), []).append(w)
@@ -128,13 +128,21 @@ def checklist(
                 kept = [r for r in refs if r.name not in skipped(w)]  # all unticked: no picture
                 cards.append(
                     {
+                        "id": str(w.get("_id") or w.get("who", "")),
                         "who": w.get("who", ""),
                         "cards": w.get("cards") or w.get("sub", ""),
-                        "img": thumb(kept[0]) if kept else "",
+                        "art": kept[0] if kept else None,
                     }
                 )
             title = code if code == series or not series else f"{series}: {code}"
-            groups.append({"title": title or "No set", "about": set_name(code), "cards": cards})
+            groups.append(
+                {
+                    "id": f"{series}:{code}",
+                    "title": title or "No set",
+                    "about": set_name(code),
+                    "cards": cards,
+                }
+            )
     return groups
 
 
@@ -165,10 +173,13 @@ def add_routes(
     lacking: Callable[[DB], list[dict]],
 ) -> None:
     """/export (pick print sets, treatments and format), /export/download (the file) and
-    /export/missing (the cards of one set I have no copy of, ``lacking``)."""
+    /export/missing (the cards of one set I have no copy of, ``lacking``), which the phone reads
+    for every set from /api/v1/missing."""
 
     def checklist_html(wants: list[dict], only: str) -> str:
         groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)
+        for c in (c for g in groups for c in g["cards"]):
+            c["img"] = thumb(c["art"]) if c["art"] else ""
         today = dt.date.today().isoformat()
         return tpl.get_template("export_file.html").render(groups=groups, today=today, only=only)
 
@@ -244,3 +255,14 @@ def add_routes(
         only = code.split(":", 1)[-1] or "no-code"
         html = checklist_html(wants, only)
         return attached(html, f"missing-{only}", "pdf") if format == "pdf" else HTMLResponse(html)
+
+    @app.get("/api/v1/missing")
+    def missing_cards() -> dict:
+        """The cards I have neither raw nor graded, by print set, as Export lists them."""
+        groups = checklist(lacking(db), db.get(set_order, []), refs_dir, skipped)
+        for c in (c for g in groups for c in g["cards"]):
+            art = c.pop("art")
+            c["name"], c["detail"] = c.pop("who"), c.pop("cards")
+            c["image"] = f"/small/{art.name}" if art else ""
+            c["image_full"] = f"/refs/{art.name}" if art else ""
+        return {"total": sum(len(g["cards"]) for g in groups), "sets": groups}

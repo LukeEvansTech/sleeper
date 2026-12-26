@@ -88,9 +88,11 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   and use Scryfall directly for any picture still missing.
 - **Export** (`/export`) makes a checklist for sorting bulk, with each card's picture, name and
   print code: the wants that are on, by print set and treatment, or under **Cards I don't have**
-  the cards of one set with no copy, raw or graded: every want, paused ones too, and every card of
-  its sub-sets, on Wanted or not. A copy away at grading counts as held. A card that is neither a
-  want nor in a sub-set, such as an ordinary common, is not listed.
+  the cards of one set with no copy, raw or graded: every want, paused ones too, and the rest of
+  each sub-set that has a card on Wanted. A sub-set with none there is left out, even with some of it
+  in Owned. A copy away at grading counts as held. A card that is neither a want nor in a sub-set,
+  such as an ordinary common, is not listed. The phone reads the same list from
+  `/api/v1/missing`.
 - **One print per want**: a want whose `cards` is a single print (`UE09BT/FMA-1-012_p1 SR★★`) only
   keeps listings whose title agrees with that print's number and star count. Prints split from one
   card carry `family` (the card's want ID) and `match` (its name): they share one eBay search and

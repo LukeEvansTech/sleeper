@@ -224,7 +224,7 @@ def test_a_copy_held_but_linked_to_no_want_counts_in_its_sub_set(client, monkeyp
 
 def test_the_export_lists_the_cards_of_a_set_i_have_neither_raw_nor_graded(client, monkeypatch):
     more = [{"set": "FIN", "n": n, "name": x} for n, x in (("522", "Vivi"), ("523", "Zidane"))]
-    fic = {**SURGE, "title": "FIC", "cards": [{"set": "FIC", "n": "7", "name": "Yuna"}]}
+    fic = {**SURGE, "title": "FIC", "cards": [{"set": "FIC", "n": n, "name": "Yuna"} for n in "78"]}
     surge = {**SURGE, "cards": SURGE["cards"] + more}
     monkeypatch.setattr(checklists, "load", lambda: [surge, fic])
     db = DB(config.load().common.db_path)
@@ -241,7 +241,7 @@ def test_the_export_lists_the_cards_of_a_set_i_have_neither_raw_nor_graded(clien
     )
     page = client.get("/export").text
     assert '<option value="FIN:FIN">FIN (3)</option>' in page
-    assert '<option value="FIN:FIC">FIC (1)</option>' in page
+    assert "FIN:FIC" not in page  # none of that sub-set is on Wanted: not one I am after
     shown = client.get("/export/missing?code=FIN:FIN")
     assert "content-disposition" not in shown.headers  # opened, not saved
     # a card never wanted, a want with no copy and a paused one, by number
@@ -251,8 +251,28 @@ def test_the_export_lists_the_cards_of_a_set_i_have_neither_raw_nor_graded(clien
     db.run("UPDATE owned SET grade = 'PSA 10' WHERE want_id = ?", aerith)
     assert "Aerith" not in client.get("/export/missing?code=FIN:FIN").text
     monkeypatch.setattr(export, "pdf", lambda html: b"%PDF-1.7")
-    sent = client.get("/export/missing?code=FIN:FIC&format=pdf").headers
-    assert 'filename="card-wants-missing-FIC-' in sent["content-disposition"]
+    sent = client.get("/export/missing?code=FIN:FIN&format=pdf").headers
+    assert 'filename="card-wants-missing-FIN-' in sent["content-disposition"]
+    phone = client.get("/api/v1/missing").json()
+    assert [(g["id"], len(g["cards"])) for g in phone["sets"]] == [
+        ("DBS:DBS", 2),
+        ("FIN:FIN", 3),
+        ("FMA:FMA", 1),
+    ]
+    goku, cloud = phone["sets"][0]["cards"][0], phone["sets"][1]["cards"][0]
+    assert goku["image"] == "/small/a.jpg" and goku["image_full"] == "/refs/a.jpg"
+    assert cloud == {
+        "id": "Cloud FIN #520",
+        "name": "Cloud FIN #520",
+        "detail": "FIN Surge foils",
+        "image": "",
+        "image_full": "",
+    }
+    # holding one of a sub-set does not bring in the rest; a want for one of it does
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Yuna FIC #7", "q": "y"}]})
+    assert "Yuna FIC #8" in client.get("/export/missing?code=FIN:FIC").text
+    db.run("INSERT INTO owned (want_id, grade) VALUES (7, 'PSA 10')")
+    assert client.get("/export/missing?code=FIN:FIC").status_code == 404
     assert client.get("/export/missing?code=NOPE").status_code == 404
     assert not db.get(export.EXPORT_LAST, {})  # the wants' own export keeps its last choice
 

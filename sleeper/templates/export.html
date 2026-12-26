@@ -7,7 +7,7 @@
 
 {% if gaps %}
 <form class="panel" method="get" action="/export/missing">
-  {{ fkp.panel_head("Cards I don't have", lead="The special printings and wants of one set with no copy, raw or graded, on Wanted or not. Ordinary commons and uncommons are not listed.") }}
+  {{ fkp.panel_head("Cards I don't have", lead="The cards of one set with no copy, raw or graded: every want, and the rest of each sub-set that has a card on Wanted. Ordinary commons and uncommons are not listed.") }}
   <div class="pad"><div class="row">
     {{ fkp.select("code", "Set", [], gaps[0][1][0][0], groups=gaps) }}
     {{ fkp.buttons(label="Show cards") }}

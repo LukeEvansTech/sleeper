@@ -148,7 +148,9 @@ def lacking(db: DB) -> list[dict]:
         key = checklists.key(w)
         if w["_id"] in returned or key in copies or checklists.mark(w["_id"], have, owned):
             continue
-        out.append({**w, "_print_set": key[0]} if key else w)
+        if key and key[0] != str(w.get("set") or "").upper():
+            w = {**w, "_print_set": key[0]}
+        out.append(w)
     series: dict[str, str] = {}  # a franchise's sub-sets all go under its main set, FIN or TLA
     for sub in checklists.load():
         main = series.setdefault(sub["franchise"], sub["cards"][0]["set"])

@@ -645,3 +645,11 @@ def test_missing_promos_keep_their_known_print_code(client, monkeypatch, code):
     page = client.get(f"/export/missing?code=FIN:{code}").text
     assert f"{code} #21" in page and f"{code} #22" in page
     assert export.print_set({"set": "FIN", "who": "CLOUD #564"}) == "FIN"
+
+
+def test_missing_preserves_the_spelling_of_a_series_without_a_print_code(client):
+    names = ["Cloud #123", "Aerith"]
+    wants = [{"set": "Mixed Case", "who": name, "q": "x"} for name in names]
+    client.post("/api/import", json={"wants": wants})
+    page = client.get("/export/missing", params={"code": "Mixed Case:Mixed Case"})
+    assert page.status_code == 200 and all(name in page.text for name in names)

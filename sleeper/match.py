@@ -66,8 +66,8 @@ LANG_PLACES = {
 # A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?", "PSA 10 ready!".
 PSA_HOPE = re.compile(
     r"psa ?(?:10|[1-9](?:\.5)?)\+?\s*(?:(?:contender|candidate|potential|worthy|likely)\b|\?"
-    r"|ready\b(?!\s+(?:to|for)\b))"
-    r"|(?:potential|possible|future|could be|should be)\s+(?:a\s+)?psa ?(?:10|[1-9])",
+    r"|ready\s*(?:[!?]|$|(?:to|for)\s+(?:be\s+)?(?:grad|psa|submi)))"
+    r"|(?:potential|possible|future|likely|could be|should be)\s+(?:a\s+)?psa ?(?:10|[1-9])",
     re.I,
 )
 

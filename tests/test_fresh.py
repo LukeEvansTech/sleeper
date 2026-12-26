@@ -390,3 +390,17 @@ def test_paused_repeat_uses_total_and_the_wants_own_boundary(env):
     assert not fresh.due(item, {"_enabled": False}, 61)
     assert not fresh.due({**item, "ship": 0}, {"_enabled": True}, 61)
     assert fresh.due({**item, "usd": 53}, {"_enabled": False}, 61)
+
+
+def test_a_new_total_gets_a_fresh_delivery_budget_for_a_paused_listing(env, monkeypatch):
+    s, db, _ = env
+    db.run("UPDATE wants SET enabled=0 WHERE id=1")
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "failed")
+    row = slab("7", "Aerith Ancient PSA 10", 55)
+    for _ in range(fresh.MAX_FAILURES):
+        run(db, s, row, trigger=fresh.TRIGGER, want_ids=[1])
+    assert not look(env, row)[0]
+    cheaper = slab("7", "Aerith Ancient PSA 10", 54)
+    assert look(env, cheaper)[0] == [(fresh.TRIGGER, [1])]
+    run(db, s, cheaper, trigger=fresh.TRIGGER, want_ids=[1])
+    assert db.one("SELECT failures FROM paused_deliveries WHERE item_id='7'")[0] == 1

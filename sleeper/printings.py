@@ -312,8 +312,8 @@ def check(db: DB, s: Settings, deals: bool, *, selected: dict[int, dict] | None 
     """Take the live listings that are another printing off their want; returns how many. With
     ``deals``, only deals and slabs, which can send an alert. Every title is read each time, a photo
     once. One not read in time does not hold its alert: a slow Scryfall must not stop them."""
-    eligible = selected.values() if selected is not None else db.wants(enabled_only=True)
-    wants = {w["_id"]: w for w in eligible if own(w)}
+    wants = {w["_id"]: w for w in db.wants(enabled_only=True) if own(w)}
+    wants.update({wid: w for wid, w in (selected or {}).items() if own(w)})
     db.run(  # live again, so found by another want or after the week: judged afresh
         "UPDATE listings SET art = NULL WHERE active = 1 AND json_extract(art, '$.off') IS NOT NULL"
     )

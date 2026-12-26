@@ -145,7 +145,7 @@ MAX_FAILURES = 3
 
 
 def due(r: dict, w: dict, previous: float | None) -> bool:
-    """Repeat at ten percent off or when the delivered price first crosses this want's limit."""
+    """Repeat at ten percent off or when the delivered price first crosses the limit for this want."""
     limit = value.under(w)
     return (
         previous is None
@@ -252,7 +252,7 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
                     )
                     if attempt is None:
                         continue
-                    cheap = cheap or attempt != at or r["id"] in sent
+                    cheap = cheap or r["id"] in failures or r["id"] in sent
                 if tried[attempt] >= 3:
                     continue
                 if cheap or (new_one and len(turned(w, star)) < SCARCE):

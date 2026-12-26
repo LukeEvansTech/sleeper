@@ -306,6 +306,8 @@ def test_psa_10_prospects_are_not_slabs():
         "Hoopa #155/XY-P Movie Promo Holo 2015 Sealed NM PSA 10 CONTENDER",
         "Hoopa 155/XY-P potential PSA 10",
         "Hoopa XY-P 155 PSA 10?",
+        "PSA 10 READY! Hoopa 155/XY-P Holo",
+        "Hoopa 155/XY-P Holo PSA 10+ Likely",
     ]:
         assert not match.keep(w, "psa", t, ""), t
     assert match.keep(w, "psa", "PSA 10 Hoopa 155/XY-P Movie Promo GEM MINT", "")

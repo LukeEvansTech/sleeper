@@ -147,7 +147,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   them have turned up (listed or sold), each get their own alert whatever the ceiling. With the Browse API, eBay's newest PSA 10s are read
   up to five times an hour for these (of Pokémon only those under $60; one of a scarce card waits for a sweep). A
   new want sends no scarce-card alert for a day: the sweep is finding what was there already.
-  A want paused until a date is searched by no sweep, but a PSA 10 of it to buy now under $60 is still told.
+  A paused want is searched by no sweep, but a PSA 10 of it to buy now under $60 is still told.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A

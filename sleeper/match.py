@@ -63,9 +63,10 @@ LANG_PLACES = {
 }
 # Graders other than PSA. ACE, TAG and ARS are also words, so they count only before a grade
 # ("TAG 9", "TAG GEM MINT 10"), never before a card number ("Ace 10-131S").
-# A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?".
+# A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?", "PSA 10 ready!".
 PSA_HOPE = re.compile(
-    r"psa ?(?:10|[1-9](?:\.5)?)\s*(?:(?:contender|candidate|potential|worthy)\b|\?)"
+    r"psa ?(?:10|[1-9](?:\.5)?)\+?\s*(?:(?:contender|candidate|potential|worthy|likely)\b|\?"
+    r"|ready\b(?!\s+(?:to|for)\b))"
     r"|(?:potential|possible|future|could be|should be)\s+(?:a\s+)?psa ?(?:10|[1-9])",
     re.I,
 )

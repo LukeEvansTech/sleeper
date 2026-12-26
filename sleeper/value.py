@@ -121,14 +121,12 @@ def pop_line(w: dict, pop_rows: list[dict], set_rates: dict) -> str:
 UNDER = 50.0  # a PSA 10 for less costs about what grading a raw copy does (owner, 2026-12-15)
 
 
-ASLEEP = (
-    60.0  # and of a want paused until a date, which is told of nothing else (owner, 2026-12-26)
-)
+ASLEEP = 60.0  # and of a paused want, which is told of nothing else (owner, 2026-12-26)
 
 
 def under(w: Mapping) -> float:
     """The price a PSA 10 of this want is a bargain below."""
-    return ASLEEP if w.get("resume") else UNDER
+    return UNDER if w.get("_enabled", True) else ASLEEP
 
 
 def bargain(r: Mapping, limit: float = UNDER) -> bool:

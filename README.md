@@ -334,7 +334,7 @@ coverage if retries, extra pages or other clients use more calls than expected.
 ## Run it
 
 Sleeper relies on the gateway for sign-in. Use an authenticated internal route. `serve` listens on
-the loopback address unless `SLEEPER_HOST` is set, and the container image sets it to `0.0.0.0`.
+the loopback address unless `SLEEPER_BIND` is set, and the container image sets it to `0.0.0.0`.
 
 ```sh
 uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements.txt -r requirements-dev.txt
@@ -353,7 +353,7 @@ runs as uid 65532 and works with a read-only root filesystem as long as `/tmp` i
 | Variable                   | Default             | Description                                                            |
 | -------------------------- | ------------------- | ---------------------------------------------------------------------- |
 | `SLEEPER_DATA`             | `data`              | Directory for `sleeper.db`, official art (`refs/`) and photos.         |
-| `SLEEPER_HOST`             | `127.0.0.1`         | Address `serve` listens on. The container image sets `0.0.0.0`.        |
+| `SLEEPER_BIND`             | `127.0.0.1`         | Address `serve` listens on. The container image sets `0.0.0.0`.        |
 | `SLEEPER_PUBLIC_URL`       | none                | Base URL of the web UI; alert links are absolute when set.             |
 | `SLEEPER_ALLOWED_HOSTS`    | none                | More hostnames to serve, comma separated, beside the public URL host.  |
 | `SLEEPER_SCHEDULE`         | `0 2,8,14,20 * * *` | Cron for the in-process sweep.                                         |

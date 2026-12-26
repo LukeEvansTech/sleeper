@@ -115,13 +115,13 @@ def fixture_serve(tmp_path, monkeypatch):
 
 def test_serve_listens_on_loopback_unless_the_address_is_set(serve, caplog):
     assert serve() == "127.0.0.1"
-    assert serve(SLEEPER_HOST="") == "127.0.0.1"  # empty counts as not set
+    assert serve(SLEEPER_BIND="") == "127.0.0.1"  # empty counts as not set
     assert "Listening on" not in caplog.text
-    assert serve(SLEEPER_HOST="192.0.2.10") == "192.0.2.10"
+    assert serve(SLEEPER_BIND="192.0.2.10") == "192.0.2.10"
 
 
 def test_serve_beyond_loopback_without_a_public_url_says_who_signs_people_in(serve, caplog):
-    serve(SLEEPER_HOST="192.0.2.10")
+    serve(SLEEPER_BIND="192.0.2.10")
     assert "Listening on 192.0.2.10 with no SLEEPER_PUBLIC_URL" in caplog.text
     caplog.clear()
     serve(SLEEPER_PUBLIC_URL=OURS)

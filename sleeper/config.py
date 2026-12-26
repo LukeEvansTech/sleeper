@@ -52,7 +52,7 @@ class Settings:
     )
     # The address `serve` listens on. The container image sets 0.0.0.0. Empty counts as not set.
     host: str = field(
-        default_factory=lambda: os.environ.get("SLEEPER_HOST", "").strip() or "127.0.0.1"
+        default_factory=lambda: os.environ.get("SLEEPER_BIND", "").strip() or "127.0.0.1"
     )
     # Host names the pages answer under, comma separated, beside SLEEPER_PUBLIC_URL's host.
     # With neither set, only localhost names are answered.

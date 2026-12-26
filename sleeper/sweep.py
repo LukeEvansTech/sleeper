@@ -31,7 +31,7 @@ from . import (
     value,
 )
 from .config import Settings
-from .db import DB
+from .db import DB, RETIRE_PAUSED
 from .ebay import Browser
 from .ebay_api import BrowseAPI, full_size, same_gallery
 from .quota import PHOTO_CALLS
@@ -570,7 +570,7 @@ def move_to_sibling(
             "UPDATE listings SET want_id = ?, cap = ?, deal = ?, art = ? WHERE item_id = ? AND kind = ?",
             sib["_id"],
             cap,
-            value.wanted({**dict(r), "cap": cap}),
+            value.wanted({**dict(r), "cap": cap}, value.under(sib)),
             json.dumps(got),
             r["item_id"],
             r["kind"],
@@ -649,7 +649,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         if not w:
             continue
         v = verdict_for(db, s, r, w, cmp, pop)  # with a why: an alert of its own, before the rest
-        r["why"] = "under $50" if v.bargain else scarce.get(r["item_id"], "")
+        r["why"] = f"under ${value.under(w):g}" if v.bargain else scarce.get(r["item_id"], "")
         scored.append((r, v))
     order = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
     scored.sort(key=lambda x: (not x[0]["why"], order.get(x[1].alert_rating, 5), x[1].total))
@@ -847,7 +847,12 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     say = progress or (lambda m: log.info("%s", m))
     try:
         run_id = runs.start(db, trigger)
-        wants = health.longest_waiting(db, db.watched())
+        wants = db.watched()
+        if want_ids:  # the look between sweeps found a bargain of a want paused until a date
+            wants += db.asleep()
+        else:  # no search retires such a bargain: it is live until the next full sweep
+            db.run(RETIRE_PAUSED)
+        wants = health.longest_waiting(db, wants)
         if only:
             subs = [o.strip().lower() for o in only.split(",") if o.strip()]
             wants = [w for w in wants if any(o in w["who"].lower() for o in subs)]
@@ -864,6 +869,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             for i, w in enumerate(wants, 1):
                 blocked = gone | wrong.get(w["_id"], set())
                 f, so, ok, bad = collect(b, w, blocked, defaults, today, s.ebay_sold, cache)
+                if not w["_enabled"]:  # paused: its bargains and nothing else
+                    f = [x for x in f if value.bargain(x, value.under(w))]
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
                 health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
                 answered |= any(v is not None for v in rows_for.values())  # eBay's, not TCGplayer's
@@ -873,7 +880,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 searched += [(w["_id"], k) for k in ok]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
-            ct = [] if trigger == fresh.TRIGGER else wants
+            ct = [] if trigger == fresh.TRIGGER else [w for w in wants if w["_enabled"]]
             offers, ct_reads = cardtrader_listings(db, s, ct, defaults)
             found += offers
             for x in (found, sold):  # a tie between two prints goes to the first

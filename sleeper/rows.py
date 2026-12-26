@@ -55,7 +55,7 @@ def listing(w: dict, kind: str, defaults: dict, r: dict) -> dict | None:
         **{k: r.get(k, "") for k in ("img", "cur", "gallery")},
         "cap": match.ceiling(w, kind, star, defaults),
     }
-    f["deal"] = value.wanted(f)
+    f["deal"] = value.wanted(f, value.under(w))
     return f
 
 

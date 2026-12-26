@@ -121,15 +121,27 @@ def pop_line(w: dict, pop_rows: list[dict], set_rates: dict) -> str:
 UNDER = 50.0  # a PSA 10 for less costs about what grading a raw copy does (owner, 2026-12-15)
 
 
-def bargain(r: Mapping) -> bool:
+ASLEEP = (
+    60.0  # and of a want paused until a date, which is told of nothing else (owner, 2026-12-26)
+)
+
+
+def under(w: Mapping) -> float:
+    """The price a PSA 10 of this want is a bargain below."""
+    return ASLEEP if w.get("resume") else UNDER
+
+
+def bargain(r: Mapping, limit: float = UNDER) -> bool:
     """A PSA 10 to buy now for under $50 with delivery. An auction's bid so far is not its price."""
     ten = r["kind"] == "psa" and not r["star"].startswith("g")
-    return ten and not r["auction"] and 0 < r["usd"] + (r["ship"] or 0) < UNDER
+    return ten and not r["auction"] and 0 < r["usd"] + (r["ship"] or 0) < limit
 
 
-def wanted(r: Mapping) -> int:
+def wanted(r: Mapping, limit: float = UNDER) -> int:
     """Is a listing's price one to rate: under its ceiling, or a bargain whatever the ceiling?"""
-    return int(bargain(r) or (r["cap"] is not None and r["usd"] + (r["ship"] or 0) <= r["cap"]))
+    return int(
+        bargain(r, limit) or (r["cap"] is not None and r["usd"] + (r["ship"] or 0) <= r["cap"])
+    )
 
 
 @dataclass
@@ -472,11 +484,11 @@ def assess(
         held = capped and snipe < same.low
     snipeable = running and same is not None and snipe is not None and not held
 
-    cheap = bargain({**listing, "ship": ship, "auction": listing.get("auction")})
+    cheap = bargain({**listing, "ship": ship, "auction": listing.get("auction")}, under(w))
     if cheap:
-        reasons.append(f"A PSA 10 under ${UNDER:,.0f}: about what grading a raw copy costs")
+        reasons.append(f"A PSA 10 under ${under(w):,.0f}: about what grading a raw copy costs")
         if rating not in ("great", "good"):
-            advice = f"Buy the slab: under ${UNDER:,.0f}, about what grading a raw copy costs."
+            advice = f"Buy the slab: under ${under(w):,.0f}, about what grading a raw copy costs."
 
     star_txt = f"{match.star_label(star)} ".lstrip()
     headline = f"{w['who']} {star_txt}{label} ${total:,.0f}"

@@ -60,6 +60,8 @@ def thumb(path: Path) -> str:
 
 def print_set(w: dict) -> str:
     """The print set the card of a want comes from: FIN, FIC, SLD, UE15BT, UEPR... else its series."""
+    if w.get("_print_set"):
+        return str(w["_print_set"])
     m = UA_CODE.match(str(w.get("cards") or ""))
     if m:
         return m.group(1).upper()

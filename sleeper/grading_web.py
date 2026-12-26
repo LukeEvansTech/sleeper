@@ -130,11 +130,25 @@ def lacking(db: DB) -> list[dict]:
     """The cards I have neither raw nor graded: every want with no copy, a paused one too, and
     the other cards, shaped as wants, of each sub-set with a card on Wanted. A sub-set with none is
     not one I am after, whatever I hold of it."""
-    wants, owned, copies = db.wants(), db.owned(), checklists.loose(db)
+    wants, owned = db.wants(), db.owned()
+    copies = checklists.loose(db, include_returned=True)
+    returned = {
+        row["want_id"]
+        for row in db.all(
+            "SELECT want_id FROM grading_cards WHERE owner=? AND state=? AND want_id IS NOT NULL",
+            grading.ME,
+            grading.RETURNED,
+        )
+    }
     have = held(db, [])[0]
     named = {checklists.key(w) for w in wants}
     after = {checklists.key(w) for w in wants if w["_id"] not in owned}
-    out = [w for w in wants if not checklists.mark(w["_id"], have, owned)]
+    out = []
+    for w in wants:
+        key = checklists.key(w)
+        if w["_id"] in returned or key in copies or checklists.mark(w["_id"], have, owned):
+            continue
+        out.append({**w, "_print_set": key[0]} if key else w)
     series: dict[str, str] = {}  # a franchise's sub-sets all go under its main set, FIN or TLA
     for sub in checklists.load():
         main = series.setdefault(sub["franchise"], sub["cards"][0]["set"])
@@ -143,7 +157,9 @@ def lacking(db: DB) -> list[dict]:
             if k not in named and k not in copies:
                 who = f"{c['name']} {c['set']} #{c['n']}"
                 refs = [checklists.art_name(c.get("img", ""))]
-                out.append({"set": main, "who": who, "sub": sub["title"], "refs": refs})
+                out.append(
+                    {"set": main, "_print_set": k[0], "who": who, "sub": sub["title"], "refs": refs}
+                )
     return out
 
 

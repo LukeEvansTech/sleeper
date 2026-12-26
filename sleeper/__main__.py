@@ -3,6 +3,7 @@
 python -m sleeper serve                 # web UI on 127.0.0.1:8080 plus the scheduled sweeps
 python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper push-test             # one test alert to every registered phone
+python -m sleeper push-forget DEVICE    # remove one phone, by the characters push-test shows
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
 python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
 python -m sleeper grading pictures [--dry-run]   # fetch each stored card's own picture
@@ -29,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
     sub.add_parser("push-test")
+    sub.add_parser("push-forget").add_argument("device")
     sw = sub.add_parser("sweep")
     sw.add_argument("--only", default="", help="comma-separated substrings of want names")
     sw.add_argument("--no-notify", action="store_true")
@@ -72,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if row and row["status"] == "success" else 1
     if a.cmd == "push-test":
         return push_test(db, s)
+    if a.cmd == "push-forget":
+        said = push.forget_device(db, a.device)
+        print(said)
+        return 0 if said == "removed" else 1
     if a.cmd == "import":
         with open(a.path, encoding="utf-8") as f:
             print(sweep.load_export(db, json.load(f)))

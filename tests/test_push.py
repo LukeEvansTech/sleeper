@@ -276,7 +276,7 @@ def test_a_failed_push_never_fails_the_sweep_or_the_pushover_send(tmp_path, monk
     assert db.one("SELECT count(*) AS n FROM alerts")["n"] == 3
 
 
-# 4. push-test.
+# 4. push-test and push-forget.
 
 
 def test_push_test_with_no_devices(tmp_path, monkeypatch, capsys):
@@ -302,6 +302,25 @@ def test_push_test_with_apns_unset_fails_when_a_device_waits(tmp_path, monkeypat
     push.register(db, TOKEN, "production")
     assert cli.main(["push-test"]) == 1
     assert "push is off" in capsys.readouterr().out
+
+
+def test_push_forget_removes_the_one_phone_that_fits(tmp_path, monkeypatch, capsys):
+    _, db, _ = build(tmp_path, monkeypatch)
+    twin, other = TOKEN[:8] + "ef" * 28, "cd" * 32
+    for token in (TOKEN, twin, other):
+        push.register(db, token, "production")
+    kept = {TOKEN, twin, other}
+    for device, why in (
+        (TOKEN[:8], "2 phones start with that"),
+        ("ffff", "no phone starts with that"),
+        ("", "no device given"),
+    ):
+        assert cli.main(["push-forget", device]) == 1
+        assert why in capsys.readouterr().out
+        assert {d["token"] for d in devices(db)} == kept
+    assert cli.main(["push-forget", other[:8]]) == 0
+    assert capsys.readouterr().out.strip() == "removed"
+    assert {d["token"] for d in devices(db)} == {TOKEN, twin}
 
 
 # 5. The payload the phone team builds against, made by the code above so it cannot drift.

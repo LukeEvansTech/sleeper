@@ -352,7 +352,13 @@ uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements.txt -r requirem
 .venv/bin/python -m pytest -q
 SLEEPER_DATA=data SLEEPER_SCHEDULE='0 0 1 1 *' .venv/bin/python -m sleeper serve   # :8080
 .venv/bin/python -m sleeper sweep --only Vegito --no-notify
+.venv/bin/python -m sleeper push-test              # one test alert to every registered phone
+.venv/bin/python -m sleeper push-forget a1b2c3d4   # remove the one phone whose token starts with that
 ```
+
+A phone that has not opened the app for 90 days is dropped at the next alert and registers again
+when it is opened; `APNS_KEEP_DAYS` changes the number of days, and `0` keeps every phone.
+`push-forget` takes the characters `push-test` shows for a phone, or more of its token.
 
 Docker: `docker build -t sleeper .` then
 `docker run --read-only --tmpfs /tmp -v sleeper:/data -p 127.0.0.1:8080:8080 sleeper`. The image

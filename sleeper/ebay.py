@@ -17,14 +17,23 @@ UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
 )
-EXTRACT = """() => [...document.querySelectorAll('li.s-card')].map(c => ({
-  id: c.getAttribute('data-listingid') || '',
-  title: ((c.querySelector('.s-card__title') || {}).innerText || '')
-    .replace(/New listing|Opens in a new window or tab/g, '').trim(),
-  price: (c.querySelector('.s-card__price') || {}).innerText || '',
-  text: c.innerText.replace(/\\s+/g, ' '),
-  img: (i => i ? (i.getAttribute('src') || i.getAttribute('data-src') || '') : '')(c.querySelector('img'))
-})).filter(r => r.id && r.title && r.title !== 'Shop on eBay')"""
+# ``rest`` is the card's text without its title. The titles come off all cards at once, after every
+# other read, so the page is laid out once more and not once a card.
+EXTRACT = """() => {
+  const cards = [...document.querySelectorAll('li.s-card')];
+  const flat = c => c.innerText.replace(/\\s+/g, ' ');
+  const rows = cards.map(c => ({
+    id: c.getAttribute('data-listingid') || '',
+    title: ((c.querySelector('.s-card__title') || {}).innerText || '')
+      .replace(/New listing|Opens in a new window or tab/g, '').trim(),
+    price: (c.querySelector('.s-card__price') || {}).innerText || '',
+    text: flat(c),
+    img: (i => i ? (i.getAttribute('src') || i.getAttribute('data-src') || '') : '')(c.querySelector('img'))
+  }));
+  document.querySelectorAll('li.s-card .s-card__title').forEach(t => t.replaceWith(' '));
+  return rows.map((r, i) => ({...r, rest: flat(cards[i])}))
+    .filter(r => r.id && r.title && r.title !== 'Shop on eBay');
+}"""
 # Only the listing's own gallery: recommended items elsewhere on the page use the same image CDN.
 ITEM_PHOTOS = """() => [...new Set([...document.querySelectorAll('.ux-image-carousel img, .ux-image-filmstrip img')]
   .map(i => i.src || i.getAttribute('data-src') || '')

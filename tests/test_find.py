@@ -68,7 +68,7 @@ def fixture_env(tmp_path, monkeypatch):
     grading.add_cards(db, MOTH, grading.ME, sub)
     grading.add_cards(db, HERON, "Dana", None)
     grading.add_cards(db, "a box of assorted cards", grading.ME, None)
-    return db, TestClient(create_app(s, db))
+    return db, TestClient(create_app(s, db), base_url="http://localhost")
 
 
 def fixture(name: str):

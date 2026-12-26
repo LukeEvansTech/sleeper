@@ -4,11 +4,13 @@ FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027
 
 # App version, stamped from the release tag by CI (docker-publish.yml build-args).
 ARG VERSION=0.0.0-dev
+# SLEEPER_HOST: a published port, a service and the probes reach the container by its own address.
 ENV APP_VERSION=${VERSION} \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     SLEEPER_DATA=/data \
+    SLEEPER_HOST=0.0.0.0 \
     HOME=/tmp
 
 LABEL org.opencontainers.image.source="https://github.com/LukeEvansTech/sleeper" \

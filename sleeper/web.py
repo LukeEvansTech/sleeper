@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import math
 import re
 import urllib.parse
@@ -58,6 +59,8 @@ from .groups import GROUPS, grouped, moved, ordered_sets, todays
 from .layout import BUYS, KINDS, NAV, PRICE_SCALE, RUNS_PAGE, TABS, price_cap
 from .trend import panels
 from .wantform import set_of, spec_from_form
+
+log = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
@@ -147,8 +150,13 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         dependencies=[Depends(guard.same_origin)],
     )
     hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
-    guard.warn_if_open(hosts, setting="SLEEPER_ALLOWED_HOSTS")
-    app.add_middleware(guard.HostGuard, hosts=hosts)
+    if hosts is None:
+        log.warning(
+            "Only localhost names are answered until SLEEPER_ALLOWED_HOSTS"
+            " or SLEEPER_PUBLIC_URL is set"
+        )
+    # HostGuard adds this machine's own names to the set, also to an empty one.
+    app.add_middleware(guard.HostGuard, hosts=hosts or frozenset())
     design.mount(app)
 
     tpl = Jinja2Templates(directory=HERE / "templates")

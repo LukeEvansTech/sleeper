@@ -17,7 +17,7 @@ def fixture_env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
     db = DB(s.common.db_path)
-    return db, TestClient(create_app(s, db))
+    return db, TestClient(create_app(s, db), base_url="http://localhost")
 
 
 def test_got_it_moves_a_want_to_owned_and_want_again_brings_it_back(env):

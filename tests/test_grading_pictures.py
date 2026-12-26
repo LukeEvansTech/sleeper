@@ -101,7 +101,7 @@ def test_a_failed_call_is_that_cards_miss_not_the_end(env, monkeypatch):
 
 def test_the_page_shows_the_cards_own_picture_and_pasting_fetches_it(env):
     s, db, _calls = env
-    client = TestClient(create_app(s, db))
+    client = TestClient(create_app(s, db), base_url="http://localhost")
     client.post("/grading/cards", data={"cards": TIDUS, "owner": "me"})
     page = client.get("/grading").text
     assert 'src="/refs/print-fic-213.jpg" alt="Tidus, Yuna&#39;s Guardian"' in page

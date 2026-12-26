@@ -170,7 +170,7 @@ def test_summary_off_without_settings(tmp_path, monkeypatch):
     for k in ("SLEEPER_SMTP_HOST", "SLEEPER_MAIL_FROM", "SLEEPER_SUMMARY_TO"):
         monkeypatch.delenv(k, raising=False)
     s = config.load()
-    client = TestClient(create_app(s, DB(s.common.db_path)))
+    client = TestClient(create_app(s, DB(s.common.db_path)), base_url="http://localhost")
     page = client.get("/summary")
     assert page.status_code == 200 and "The daily email is off" in page.text
     assert client.post("/summary/send").status_code == 409

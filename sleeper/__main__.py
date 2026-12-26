@@ -1,6 +1,6 @@
 """sleeper command line.
 
-python -m sleeper serve                 # web UI on :8080 plus the scheduled sweeps
+python -m sleeper serve                 # web UI on 127.0.0.1:8080 plus the scheduled sweeps
 python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper push-test             # one test alert to every registered phone
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 
-from fieldkit import logs, push
+from fieldkit import guard, logs, push
 
 from . import config, grading, sweep
 from .db import DB
+
+log = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,7 +57,12 @@ def main(argv: list[str] | None = None) -> int:
 
         app = create_app(s, db, start_scheduler=True)
         port = int(os.environ.get("PORT", "8080"))
-        uvicorn.run(app, host="0.0.0.0", port=port, log_config=None)  # nosec B104
+        if s.host not in guard.LOCAL and not s.common.public_url:
+            log.warning(
+                "Listening on %s with no SLEEPER_PUBLIC_URL set: sign-in is the gateway's job",
+                s.host,
+            )
+        uvicorn.run(app, host=s.host, port=port, log_config=None)
         return 0
     if a.cmd == "sweep":
         run_id = sweep.run(

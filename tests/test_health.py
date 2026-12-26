@@ -41,7 +41,7 @@ def fixture_env(tmp_path, monkeypatch):
     s = config.load()
     db = DB(s.common.db_path)
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
-    return s, db, TestClient(create_app(s, db))
+    return s, db, TestClient(create_app(s, db), base_url="http://localhost")
 
 
 def test_why_dropped_names_the_rule_and_keep_agrees():
@@ -247,7 +247,8 @@ def test_web_search_check_shares_the_phone_results_without_sweeping(env, monkeyp
     again = client.get("/wants/1/explain?q=x", follow_redirects=False)
     assert again.headers["location"] == "/?want=1&show=all"
     client = TestClient(
-        create_app(replace(s, ebay_client_id="test", ebay_client_secret="test"), db)
+        create_app(replace(s, ebay_client_id="test", ebay_client_secret="test"), db),
+        base_url="http://localhost",
     )
     db.save_want({"who": "Another", "q": "another"})
     db.run(

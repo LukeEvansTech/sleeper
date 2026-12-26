@@ -180,7 +180,7 @@ def web(tmp_path, monkeypatch):
     s = config.load()
     d = DB(s.common.db_path)
     d.save_want({"set": "DBS", "who": "Vegito", "q": "v"})
-    return d, TestClient(create_app(s, d))
+    return d, TestClient(create_app(s, d), base_url="http://localhost")
 
 
 def test_ended_page_lists_an_ended_deal_and_not_a_live_one(web):

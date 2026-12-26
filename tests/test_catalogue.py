@@ -72,7 +72,7 @@ def fixture_env(monkeypatch, tmp_path):
     Image.new("RGB", (12, 15)).save(stream, "PNG")
     monkeypatch.setattr(net, "request", request)
     monkeypatch.setattr(images, "fetch", lambda _: stream.getvalue())
-    return db, TestClient(create_app(settings, db)), calls
+    return db, TestClient(create_app(settings, db), base_url="http://localhost"), calls
 
 
 def token(response):
@@ -652,7 +652,7 @@ def fixture_extra(env, monkeypatch):
         return net.Response(200, {}, raw, len(raw), 1, 0)
 
     monkeypatch.setattr(net, "request", request)
-    return db, TestClient(create_app(settings, db)), calls, payload
+    return db, TestClient(create_app(settings, db), base_url="http://localhost"), calls, payload
 
 
 def test_wallet_selection_art_and_same_print_across_sources(extra):
@@ -773,7 +773,7 @@ def test_justtcg_prices_only_by_request_and_for_this_product(env, monkeypatch, s
     monkeypatch.setenv("SLEEPER_JUSTTCG_API_KEY", "quote-credential")
     settings = config.load()
     assert "quote-credential" not in repr(settings)
-    client = TestClient(create_app(settings, db))
+    client = TestClient(create_app(settings, db), base_url="http://localhost")
     calls = []
     current = {
         "printing": "Holofoil",
@@ -849,7 +849,7 @@ def test_collectr_quota_block_keeps_selection_atomic(extra, monkeypatch):
 def test_justtcg_wait_does_not_prevent_catalogue_actions(env, monkeypatch):
     db, _, calls = env
     monkeypatch.setenv("SLEEPER_JUSTTCG_API_KEY", "quote-credential")
-    client = TestClient(create_app(config.load(), db))
+    client = TestClient(create_app(config.load(), db), base_url="http://localhost")
     page = choose(client, "name=Fish")
     assert "JustTCG 8/8 ready" in client.get("/catalogue").text
     for _ in range(8):

@@ -56,9 +56,10 @@
               <input type="hidden" name="ticket" value="{{ q.ticket }}">
               {% if not q.ends %}<small>Wait for a new sweep</small>
               {% elif not expanded %}
-                <a class="btn primary" href="{{ fk.href("/snipes", p=p, review=q.item_id, q=search) }}#snipe-{{ q.item_id }}">Approve</a>
+                <a class="btn primary" href="{{ fk.href("/snipes", p=p, review=q.item_id, q=search) }}#snipe-{{ q.item_id }}">Review bid</a>
               {% else %}<a class="btn" href="{{ fk.href("/snipes", p=p, q=search) }}#snipe-{{ q.item_id }}">Cancel</a>{% endif %}
-              {{ fkp.button("Dismiss", name="decision", value="skip") }}
+              {{ fkp.button("Skip auction", name="decision", value="skip") }}
+              <small class="muted">Skip now without placing a bid.</small>
             </form>
             {% else %}
               <div class="acts"><a class="btn" href="/snipes/{{ q.item_id }}">Details</a></div>

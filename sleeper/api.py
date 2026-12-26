@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fieldkit import api, chart, scheduler
 
 from . import (
@@ -40,6 +40,9 @@ from .groups import SECTIONS, ordered_sets, section
 SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 SET_ORDER = "set_order"
 RATING_ORDER = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
+
+
+LISTING_LIMIT = 400
 
 
 @dataclass(frozen=True)
@@ -363,6 +366,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         max: str = "",  # pylint: disable=redefined-builtin
         q: str = "",
         held: str = "",
+        offset: int = Query(0, ge=0),
     ) -> dict:
         """Live listings. show: deals, new (deals first seen in the last day) or all. Sort defaults
         to newest on the new view and best elsewhere. q keeps the listings find.matches. held
@@ -396,7 +400,12 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            "deals": (shown := [tile(r) for r in rows[:400]]),
+            **(
+                {"next_offset": offset + LISTING_LIMIT}
+                if len(rows) > offset + LISTING_LIMIT
+                else {}
+            ),
+            "deals": (shown := [tile(r) for r in rows[offset : offset + LISTING_LIMIT]]),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
             "cardtrader": got["cardtrader"],

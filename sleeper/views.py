@@ -64,3 +64,39 @@ def add_routes(app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse]
         sent = {k: form[k] for k, _, _ in PAGES if form.get(k) in dict(CHOICES)}
         db.put(KEY, opens(db) | sent)
         return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+def listing_filters(request: Request) -> str:
+    """Keep the list selection on a visit from the same site's Deals page."""
+    try:
+        previous = urllib.parse.urlsplit(request.headers.get("referer", ""))
+    except ValueError:
+        return ""
+    if (
+        previous.netloc == request.url.netloc
+        and previous.scheme == request.url.scheme
+        and previous.path == "/"
+    ):
+        return previous.query
+    return ""
+
+
+def listing_return(filters: str) -> str:
+    """A submitted filter is never a destination. Rebuild a local list URL from its fields."""
+    allowed = {
+        "show",
+        "want",
+        "set",
+        "held",
+        "kind",
+        "buy",
+        "max",
+        "sort",
+        "group",
+        "view",
+        "from",
+        "q",
+        "page",
+    }
+    pairs = [(key, value) for key, value in urllib.parse.parse_qsl(filters) if key in allowed]
+    return "/?" + urllib.parse.urlencode(pairs) if pairs else "/"

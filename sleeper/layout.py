@@ -1,6 +1,9 @@
 """The tabs every page shows, and the fixed choices of the Deals filter form."""
 
-from typing import Any
+import datetime as dt
+from typing import Any, Callable
+
+from .api import RATING_ORDER
 
 TABS = [
     ("deals", "Deals", "/"),
@@ -42,3 +45,33 @@ def price_cap(v: str) -> int:
     except (TypeError, ValueError, OverflowError):  # inf and nan as well
         return 0
     return cap if 0 < cap <= PRICE_SCALE[-1] else 0
+
+
+def ends_at(r: dict) -> float:
+    """Auction end as a timestamp; listings without one (not auctions, or not seen since) go last."""
+    if not r.get("auction") or not r.get("ends"):
+        return float("inf")
+    return dt.datetime.fromisoformat(r["ends"]).timestamp()
+
+
+BUY_FILTERS: dict[str, Callable[[dict], bool]] = {
+    "": lambda r: True,
+    "bin": lambda r: not r["auction"],
+    "auction": lambda r: bool(r["auction"]),
+    "offers": lambda r: bool(r["obo"]),
+}
+SHOWS = ("deals", "new", "all")
+NEW_HOURS = 24  # the New view: deals first seen this recently
+
+
+def new_since() -> str:
+    """The first_seen (the sweep's naive local time) a deal needs to count as new."""
+    return (dt.datetime.now() - dt.timedelta(hours=NEW_HOURS)).isoformat(timespec="seconds")
+
+
+SORTS: dict[str, Callable[[dict], Any]] = {
+    "deal": lambda r: (not r["deal"], RATING_ORDER.get(r["v"].rating, 9), r["v"].total),
+    "price": lambda r: r["v"].total,
+    "ending": lambda r: (ends_at(r), r["v"].total),
+    "new": lambda r: -dt.datetime.fromisoformat(r["first_seen"]).timestamp(),
+}

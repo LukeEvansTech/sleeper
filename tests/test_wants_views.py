@@ -607,3 +607,49 @@ def test_settings_say_how_each_page_opens_and_the_switch_changes_one_visit(clien
     assert "/wants?view=cards#want-1" in client.get("/?want=1&show=all&from=cards").text
     page = client.get("/settings?saved=1").text
     assert "Saved." in page and '<option value="cards" selected>' in page
+
+
+def test_returned_copies_stay_out_of_missing_without_changing_grading(client, monkeypatch):
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE])
+    db = DB(config.load().common.db_path)
+    client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Aerith FIN #519", "q": "a"}]})
+    for owner, want, number in [
+        (grading.ME, 4, "519"),
+        (grading.ME, None, "520"),
+        ("other", None, "521"),
+    ]:
+        db.run(
+            "INSERT INTO grading_cards (owner, want_id, state, line, game, name) "
+            "VALUES (?, ?, ?, 'x', 'FIN', ?)",
+            owner,
+            want,
+            grading.RETURNED,
+            "Card FIN #" + number,
+        )
+    path = "/export/missing?code=FIN:FIN"
+    page = client.get(path).text
+    assert "FIN #521" in page and "FIN #519" not in page and "FIN #520" not in page
+    assert not checklists.loose(db)
+    db.run("UPDATE grading_cards SET state=? WHERE want_id=4", grading.MOVED)
+    db.run("INSERT INTO owned (want_id, grade) VALUES (4, 'Raw')")
+    assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("code", ["RFIN", "PSS5"])
+def test_missing_promos_keep_their_known_print_code(client, monkeypatch, code):
+    cards = [{"set": code, "name": "Promo", "n": n} for n in ("21", "22")]
+    monkeypatch.setattr(checklists, "load", lambda: [SURGE, {**SURGE, "cards": cards}])
+    client.post(
+        "/api/import", json={"wants": [{"set": "FIN", "who": f"Promo {code} #21", "q": "a"}]}
+    )
+    page = client.get(f"/export/missing?code=FIN:{code}").text
+    assert f"{code} #21" in page and f"{code} #22" in page
+    assert export.print_set({"set": "FIN", "who": "CLOUD #564"}) == "FIN"
+
+
+def test_missing_preserves_the_spelling_of_a_series_without_a_print_code(client):
+    names = ["Cloud #123", "Aerith"]
+    wants = [{"set": "Mixed Case", "who": name, "q": "x"} for name in names]
+    client.post("/api/import", json={"wants": wants})
+    page = client.get("/export/missing", params={"code": "Mixed Case:Mixed Case"})
+    assert page.status_code == 200 and all(name in page.text for name in names)

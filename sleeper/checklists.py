@@ -93,7 +93,7 @@ def key(w: dict) -> tuple[str, str] | None:
     return (use.upper(), m.group(1).lower())
 
 
-def loose(db: DB) -> dict[tuple[str, str], str]:
+def loose(db: DB, *, include_returned: bool = False) -> dict[tuple[str, str], str]:
     """(print set, number) -> the mark of my copy furthest along, for copies in Grading that are
     linked to no want: a card held but not wanted still counts in its sub-set."""
     order = (grading.TO_SUBMIT, grading.IN_GRADING, grading.GRADED)
@@ -107,9 +107,12 @@ def loose(db: DB) -> dict[tuple[str, str], str]:
         k = (code, str(r["number"] or "").lstrip("0").lower())
         if not code:  # added from a want since removed: its series is in game
             k = key({"set": r["game"], "who": r["name"]}) or k
-        if k[0] and r["state"] in order:
-            if order.index(r["state"]) >= order.index(best.get(k, grading.TO_SUBMIT)):
-                best[k] = r["state"]
+        state = r["state"]
+        if include_returned and state == grading.RETURNED:
+            state = grading.TO_SUBMIT
+        if k[0] and state in order:
+            if order.index(state) >= order.index(best.get(k, grading.TO_SUBMIT)):
+                best[k] = state
     return {k: WORDS[grading.STATE_WORDS[v]] for k, v in best.items()}
 
 

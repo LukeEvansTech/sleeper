@@ -18,7 +18,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
     s = config.load()
     db = DB(s.common.db_path)
-    client = TestClient(create_app(s, db))
+    client = TestClient(create_app(s, db), base_url="http://localhost")
     monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "sent")
     client.post(
         "/api/import",

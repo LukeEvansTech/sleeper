@@ -6,6 +6,7 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
+from sleeper import __main__ as cli
 from sleeper import config, export
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -80,13 +81,51 @@ def test_probes_and_the_scrape_answer_under_any_host(guarded):
     assert client.get("/api/v1/wants").status_code == 400
 
 
-def test_with_no_hosts_configured_any_host_is_answered_and_a_warning_says_so(
+def test_with_no_hosts_configured_only_local_names_are_answered_and_a_warning_says_so(
     tmp_path, monkeypatch, caplog
 ):
     with caplog.at_level(logging.WARNING):
         app = build(tmp_path, monkeypatch)[0]
     assert "SLEEPER_ALLOWED_HOSTS" in caplog.text
-    assert TestClient(app, base_url="http://anything.example").get("/").status_code == 200
+    for local in ("http://localhost:8080", "http://127.0.0.1:8080"):
+        assert TestClient(app, base_url=local).get("/").status_code == 200
+    other = TestClient(app, base_url="http://anything.example")
+    assert other.get("/").status_code == 400
+    assert other.get("/health").status_code == 200
+    assert other.get("/metrics").status_code == 200
+
+
+@pytest.fixture(name="serve")
+def fixture_serve(tmp_path, monkeypatch):
+    """Runs ``serve`` with the server itself faked, and gives the address it would listen on."""
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    monkeypatch.setattr(cli.logs, "setup", lambda: None)  # it would replace caplog's handler
+    monkeypatch.setattr("sleeper.web.create_app", lambda *a, **k: None)
+    listened = []
+    monkeypatch.setattr("uvicorn.run", lambda _app, **kw: listened.append(kw["host"]))
+
+    def run(**env):
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        assert cli.main(["serve"]) == 0
+        return listened.pop()
+
+    return run
+
+
+def test_serve_listens_on_loopback_unless_the_address_is_set(serve, caplog):
+    assert serve() == "127.0.0.1"
+    assert serve(SLEEPER_BIND="") == "127.0.0.1"  # empty counts as not set
+    assert "Listening on" not in caplog.text
+    assert serve(SLEEPER_BIND="192.0.2.10") == "192.0.2.10"
+
+
+def test_serve_beyond_loopback_without_a_public_url_says_who_signs_people_in(serve, caplog):
+    serve(SLEEPER_BIND="192.0.2.10")
+    assert "Listening on 192.0.2.10 with no SLEEPER_PUBLIC_URL" in caplog.text
+    caplog.clear()
+    serve(SLEEPER_PUBLIC_URL=OURS)
+    assert "Listening on" not in caplog.text
 
 
 @pytest.mark.parametrize("headers", CROSS)

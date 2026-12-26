@@ -24,7 +24,7 @@ def fixture_env(tmp_path, monkeypatch):
         db.save_want({"set": "FIN", "who": who, "q": who})
     db.mark_owned(1, "PSA 9")
     db.set_market(1, 250, "2025-07-01")
-    return db, TestClient(create_app(s, db))
+    return db, TestClient(create_app(s, db), base_url="http://localhost")
 
 
 def version(html, action, name="version"):

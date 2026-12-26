@@ -334,6 +334,9 @@ coverage if retries, extra pages or other clients use more calls than expected.
 
 ## Run it
 
+Sleeper relies on the gateway for sign-in. Use an authenticated internal route. `serve` listens on
+the loopback address unless `SLEEPER_BIND` is set, and the container image sets it to `0.0.0.0`.
+
 ```sh
 uv venv -p 3.13 .venv && uv pip install -p .venv -r requirements.txt -r requirements-dev.txt
 .venv/bin/python -m playwright install chromium
@@ -343,14 +346,15 @@ SLEEPER_DATA=data SLEEPER_SCHEDULE='0 0 1 1 *' .venv/bin/python -m sleeper serve
 ```
 
 Docker: `docker build -t sleeper .` then
-`docker run --read-only --tmpfs /tmp -v sleeper:/data -p 8080:8080 sleeper`. The image runs as
-uid 65532 and works with a read-only root filesystem as long as `/tmp` is writable.
+`docker run --read-only --tmpfs /tmp -v sleeper:/data -p 127.0.0.1:8080:8080 sleeper`. The image
+runs as uid 65532 and works with a read-only root filesystem as long as `/tmp` is writable.
 
 ## Configuration
 
 | Variable                   | Default             | Description                                                            |
 | -------------------------- | ------------------- | ---------------------------------------------------------------------- |
 | `SLEEPER_DATA`             | `data`              | Directory for `sleeper.db`, official art (`refs/`) and photos.         |
+| `SLEEPER_BIND`             | `127.0.0.1`         | Address `serve` listens on. The container image sets `0.0.0.0`.        |
 | `SLEEPER_PUBLIC_URL`       | none                | Base URL of the web UI; alert links are absolute when set.             |
 | `SLEEPER_ALLOWED_HOSTS`    | none                | More hostnames to serve, comma separated, beside the public URL host.  |
 | `SLEEPER_SCHEDULE`         | `0 2,8,14,20 * * *` | Cron for the in-process sweep.                                         |
@@ -368,6 +372,10 @@ uid 65532 and works with a read-only root filesystem as long as `/tmp` is writab
 | `SLEEPER_LLM_URL`          | none                | Endpoint (OpenAI-compatible) that reads slab labels; empty: no check.  |
 | `SLEEPER_LLM_KEY`          | none                | Its API key.                                                           |
 | `SLEEPER_LLM_MODEL`        | `claude`            | Vision model name at that endpoint.                                    |
+
+With neither `SLEEPER_PUBLIC_URL` nor `SLEEPER_ALLOWED_HOSTS` set, Sleeper answers only under
+`localhost`, `127.0.0.1` and `::1`. To open it under a LAN address or a machine name, add that
+address or name to `SLEEPER_ALLOWED_HOSTS`. `/health` and `/metrics` answer under any name.
 
 ## API
 
@@ -403,5 +411,3 @@ same-origin POST to that path. Use `skip` to dismiss or `approve` with `bid` as 
 string to approve an exact amount. Omitting `bid` approves the original suggestion if it
 still meets the minimum. Older clients can still send a key, which Sleeper ignores. Read
 the same path for the result. Never retry the POST after a lost response.
-
-Sleeper relies on the gateway for sign-in. Use an authenticated internal route.

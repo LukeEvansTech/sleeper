@@ -51,7 +51,7 @@ from . import (
     wantform,
     watchlist,
 )
-from .config import Settings
+from .config import Settings, answered_hosts
 from .db import DB
 from .gixen import gixen_link, snipe_bid
 from .groups import GROUPS, grouped, moved, ordered_sets, todays
@@ -146,9 +146,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         # No login here, so no CSRF cookie: a write another site made the browser send is refused.
         dependencies=[Depends(guard.same_origin)],
     )
-    hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
-    guard.warn_if_open(hosts, setting="SLEEPER_ALLOWED_HOSTS")
-    app.add_middleware(guard.HostGuard, hosts=hosts)
+    app.add_middleware(guard.HostGuard, hosts=answered_hosts(s))
     design.mount(app)
 
     tpl = Jinja2Templates(directory=HERE / "templates")

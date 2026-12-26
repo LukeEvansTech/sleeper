@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from fieldkit import guard
 from fieldkit.config import Common
+
+log = logging.getLogger(__name__)
 
 
 def _float(name: str, default: float) -> float:
@@ -46,7 +50,12 @@ class Settings:
     common: Common = field(
         default_factory=lambda: Common.load("SLEEPER", mail_to="SLEEPER_SUMMARY_TO")
     )
+    # The address `serve` listens on. The container image sets 0.0.0.0. Empty counts as not set.
+    host: str = field(
+        default_factory=lambda: os.environ.get("SLEEPER_BIND", "").strip() or "127.0.0.1"
+    )
     # Host names the pages answer under, comma separated, beside SLEEPER_PUBLIC_URL's host.
+    # With neither set, only localhost names are answered.
     allowed_hosts: str = field(default_factory=lambda: os.environ.get("SLEEPER_ALLOWED_HOSTS", ""))
     schedule: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_SCHEDULE", "0 2,8,14,20 * * *")
@@ -140,6 +149,17 @@ class Settings:
     def img_dir(self) -> Path:
         """Listing photos kept by a sweep, named by their content."""
         return self.common.data_dir / "img"
+
+
+def answered_hosts(s: Settings) -> frozenset[str]:
+    """The configured names. ``HostGuard`` adds this machine's own, also to an empty set."""
+    hosts = guard.allowed_hosts(s.allowed_hosts, s.common.public_url)
+    if hosts is None:
+        log.warning(
+            "Only localhost names are answered until SLEEPER_ALLOWED_HOSTS"
+            " or SLEEPER_PUBLIC_URL is set"
+        )
+    return hosts or frozenset()
 
 
 def load() -> Settings:

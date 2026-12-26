@@ -1,7 +1,8 @@
 """A wants checklist to share: a self-contained HTML file per set, with the card pictures inlined.
 
 It answers "which cards am I looking for?" for someone sorting bulk: picture, name and print code
-of every want that is switched on. Prices and ceilings stay out of it.
+of every want that is switched on, or of every card of one set I have no copy of. Prices and
+ceilings stay out of it.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Callable
 
@@ -109,12 +111,10 @@ def chosen(w: dict, codes: set[str], kinds: set[str]) -> bool:
 def checklist(
     wants: list[dict], order: list[str], refs_dir: Path, skipped: Callable[[dict], set[str]]
 ) -> list[dict]:
-    """Wants that are on, one group per print set (series in the saved order, then code), each
+    """The wants given, one group per print set (series in the saved order, then code), each
     card with its first kept picture, sorted by collector number."""
     by_code: dict[tuple[str, str], list[dict]] = {}
     for w in wants:
-        if not w.get("_enabled"):
-            continue
         by_code.setdefault((w.get("set") or "", print_set(w)), []).append(w)
     home = refs_dir.resolve()  # a ref naming a path outside the refs folder is never read
     groups = []
@@ -129,7 +129,7 @@ def checklist(
                 cards.append(
                     {
                         "who": w.get("who", ""),
-                        "cards": w.get("cards", ""),
+                        "cards": w.get("cards") or w.get("sub", ""),
                         "img": thumb(kept[0]) if kept else "",
                     }
                 )
@@ -162,8 +162,23 @@ def add_routes(
     tpl: Jinja2Templates,
     set_order: str,
     skipped: Callable[[dict], set[str]],
+    lacking: Callable[[DB], list[dict]],
 ) -> None:
-    """/export (pick print sets, treatments and format) and /export/download (the file)."""
+    """/export (pick print sets, treatments and format), /export/download (the file) and
+    /export/missing (the cards of one set I have no copy of, ``lacking``)."""
+
+    def checklist_html(wants: list[dict], only: str) -> str:
+        groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)
+        today = dt.date.today().isoformat()
+        return tpl.get_template("export_file.html").render(groups=groups, today=today, only=only)
+
+    def attached(html: str, label: str, fmt: str) -> Response:
+        name = re.sub(r"[^A-Za-z0-9-]+", "-", label).strip("-") or "cards"
+        filename = f"card-wants-{name}-{dt.date.today().isoformat()}.{fmt}"
+        disposition = {"content-disposition": f'attachment; filename="{filename}"'}
+        if fmt == "pdf":
+            return Response(pdf(html), media_type="application/pdf", headers=disposition)
+        return HTMLResponse(html, headers=disposition)
 
     @app.get("/export", response_class=HTMLResponse)
     def export_page(request: Request):
@@ -174,16 +189,27 @@ def add_routes(
             series = codes.setdefault(w.get("set") or "", {})
             series[pick_id(w)] = series.get(pick_id(w), 0) + 1
             kinds[rarity(w)] = kinds.get(rarity(w), 0) + 1
+        gaps: dict[str, Counter[str]] = {}  # series -> print set -> cards with no copy
+        for w in lacking(db):
+            gaps.setdefault(w.get("set") or "", Counter())[pick_id(w)] += 1
+        order = db.get(set_order, [])
         last = db.get(EXPORT_LAST, {})
         return tpl.TemplateResponse(
             request,
             "export.html",
             {
                 "nav": "export",
-                "series": [
-                    (x, sorted(codes[x].items()))
-                    for x in ordered_sets(codes, db.get(set_order, []))
+                "gaps": [
+                    (
+                        x or "No set",
+                        [
+                            (pick, f"{pick.split(':', 1)[1] or 'No code'} ({n})")
+                            for pick, n in sorted(gaps[x].items())
+                        ],
+                    )
+                    for x in ordered_sets(gaps, order)
                 ],
+                "series": [(x, sorted(codes[x].items())) for x in ordered_sets(codes, order)],
                 "kinds": sorted(kinds.items()),
                 "set_name": set_name,
                 "total": len(wants),
@@ -205,16 +231,16 @@ def add_routes(
             )
         if guard.opened_by_person(request):  # not when another site sent the browser here
             db.put(EXPORT_LAST, {"codes": sorted(codes), "kinds": sorted(kinds), "format": fmt})
-        groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)
-        today = dt.date.today().isoformat()
         picked = sorted({c.split(":", 1)[-1] or "no-code" for c in codes})
         label = "-".join(picked) if 0 < len(picked) <= 3 else "cards"
-        name = re.sub(r"[^A-Za-z0-9-]+", "-", label).strip("-") or "cards"
-        html = tpl.get_template("export_file.html").render(
-            groups=groups, today=today, only=", ".join(picked) if 0 < len(picked) <= 3 else ""
-        )
-        filename = f"card-wants-{name}-{today}.{fmt}"
-        disposition = {"content-disposition": f'attachment; filename="{filename}"'}
-        if fmt == "pdf":
-            return Response(pdf(html), media_type="application/pdf", headers=disposition)
-        return HTMLResponse(html, headers=disposition)
+        only = ", ".join(picked) if 0 < len(picked) <= 3 else ""
+        return attached(checklist_html(wants, only), label, fmt)
+
+    @app.get("/export/missing", response_class=HTMLResponse)
+    def export_missing(code: str = "", format: str = ""):
+        wants = [w for w in lacking(db) if pick_id(w) == code]
+        if not wants:
+            raise pages.not_found("No cards are missing from that set", "Open Export", "/export")
+        only = code.split(":", 1)[-1] or "no-code"
+        html = checklist_html(wants, only)
+        return attached(html, f"missing-{only}", "pdf") if format == "pdf" else HTMLResponse(html)

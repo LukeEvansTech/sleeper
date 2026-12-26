@@ -74,10 +74,10 @@ def test_dismiss_only_the_reviewed_ticket(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
                sales,ends,revision,'other','uncertain',1,updated,0 FROM snipes""")
-    assert "Dismiss" not in env.client.get("/snipes?review=123456789013").text
+    assert "Skip auction" not in env.client.get("/snipes?review=123456789013").text
     assert 'name="bid"' not in env.client.get(f"/snipes?review={ITEM}").text
     page = env.client.get("/snipes?p=2").text
-    assert "Dismiss" in page and f'action="{PATH}?p=1"' in page
+    assert "Skip auction" in page and f'action="{PATH}?p=1"' in page
     data = {"decision": "skip", "ticket": env.q()["ticket"]}
     assert env.client.post(PATH, data=data).status_code == 403
     assert env.post("skip", ticket="other").status_code == 409
@@ -93,7 +93,7 @@ def test_dismiss_only_the_reviewed_ticket(env, monkeypatch):
 def test_changed_auction_cannot_be_approved_from_the_queue(env):
     env.db.run("UPDATE listings SET active=0")
     page = env.client.get(f"/snipes?review={ITEM}").text
-    assert "inactive" in page and "Dismiss" in page and 'name="bid"' not in page
+    assert "inactive" in page and "Skip auction" in page and 'name="bid"' not in page
     assert env.post().status_code == 409
     assert env.post("skip").headers["location"] == "/snipes" and not env.calls
     assert "No snipes to show" in env.client.get("/snipes").text
@@ -141,11 +141,11 @@ def test_queue_in_chromium(env, action, expected):
         page.route("**/*", serve)
         page.goto(URL + "/snipes")
         if action == "dismiss":
-            page.get_by_role("button", name="Dismiss").click()
+            page.get_by_role("button", name="Skip auction").click()
             page.get_by_text("No snipes to show").wait_for()
             assert not env.calls
         else:
-            page.get_by_role("link", name="Approve", exact=True).click()
+            page.get_by_role("link", name="Review bid", exact=True).click()
             amount = page.get_by_label("Gixen max bid (USD)")
             assert amount.input_value() == "33.98" and not env.calls
             assert not page.locator('[name="key"]').count()
@@ -176,7 +176,7 @@ def test_queue_in_chromium(env, action, expected):
             page.get_by_role("button", name="Approve bid").click()
             page.get_by_text("Scheduled on Gixen").wait_for()
             assert env.calls == [(ITEM, expected)]
-            assert not page.get_by_role("button", name="Dismiss").count()
+            assert not page.get_by_role("button", name="Skip auction").count()
         assert redirects == ["/snipes"]
         browser.close()
 

@@ -39,11 +39,28 @@ def test_tiles_say_auction_or_buy_it_now_and_auctions_link_to_gixen(env):
     assert "autosnipe.php?itemid=111" in client.get("/deal/111/psa").text
 
 
-def test_dismiss_blocks_a_listing_for_good_and_goes_back_to_the_list(env):
+def test_fold_names_the_active_filters_even_without_results(env):
+    _, _, client = env
+    page = client.get("/?kind=psa&buy=bin&held=none&q=nomatch").text
+    assert 'id="filter-summary">Filters (3) · To find · Graded · Buy now</span>' in page
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_block_explains_the_permanent_change_and_returns_to_the_filtered_list(env, scheme):
     s, db, client = env
     assert 'target="_blank" rel="noopener">Open on eBay' in client.get("/deal/333/psa").text
-    gone = client.post("/deal/333/psa/block", data={"reason": "dismissed"}, follow_redirects=False)
-    assert gone.headers["location"] == "/" and "333" in db.blocked()
+    previous = f"{scheme}://localhost/?show=all&kind=psa"
+    detail = client.get("/deal/333/psa", headers={"referer": previous}).text
+    assert "Block listing" in detail and "Dismiss" not in detail
+    assert "stops future alerts" in detail and "snipe is not cancelled" in detail
+    assert 'name="filters" value="show=all&amp;kind=psa"' in detail
+    assert "333" not in db.blocked()
+    gone = client.post(
+        "/deal/333/psa/block",
+        data={"reason": "wrong card", "filters": "show=all&kind=psa&next=//elsewhere.example"},
+        follow_redirects=False,
+    )
+    assert gone.headers["location"] == "/?show=all&kind=psa" and "333" in db.blocked()
     sweep.run(db, s, browser=lambda: FakeBrowser([ROW, FIXED]))  # still on eBay, still gone here
     assert "/deal/333/" not in client.get("/?show=all").text
 

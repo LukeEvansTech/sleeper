@@ -300,6 +300,11 @@ def _auction_outlook(usd: float, ship: float | None, median: float) -> str:
     return f"Now {current}. Expected finish ${median:,.0f} before delivery (sold median)"
 
 
+def landed(listing: dict) -> float:
+    """The listing amount with known delivery, before any grading or auction estimate."""
+    return float(listing["usd"]) + (listing.get("ship") or 0)
+
+
 def assess(
     listing: dict,
     w: dict,
@@ -315,7 +320,7 @@ def assess(
         listing["title"].partition(" · ")[0] if listing.get("item_id", "").startswith("ct") else ""
     )
     ship = listing.get("ship")
-    total = usd + (ship or 0)
+    total = landed(listing)
     cap = listing.get("cap")
     left = hours_left(listing, now) if listing.get("auction") else None
     running = bool(listing.get("auction")) and (left is None or left > 0)

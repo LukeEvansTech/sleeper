@@ -902,7 +902,7 @@ def test_poll_only_credentials(monkeypatch):
 def test_bad_end_does_not_break_watchlist_or_offer_a_bid(env):
     env.db.run("UPDATE snipes SET ends='not a date'")
     page = env.client.get(f"/snipes?review={ITEM}").text
-    assert "End unknown" in page and "Approve" not in page and "Dismiss" in page
+    assert "End unknown" in page and "Review bid" not in page and "Skip auction" in page
     assert env.client.get("/api/v1" + PATH).status_code == 409
     assert not env.client.get("/api/v1/watchlist").json()["snipes"]
     assert env.client.get("/api/v1/deals?show=all").status_code == 200

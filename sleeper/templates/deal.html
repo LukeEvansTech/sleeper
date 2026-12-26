@@ -10,10 +10,10 @@
 {% if fake_risk %}<p>{{ fkp.badge('Fake risk', 'warn') }} {{ fake_risk }}</p>{% endif %}
 {% if r.v.market %}<p>{{ market(r.v, true) }}.</p>
 {% else %}<p class="muted">No {{ kind_label(r.kind, r.star) }}{% if r.star and r.star != '-' %} {{ r.star | star }}{% endif %} sales of this card in the last 90 days to set this price against.</p>{% endif %}
-<div class="row">
+<div class="row" id="listing-actions" tabindex="-1">
   <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'CardTrader' if from_ct else 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
-  <form method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">{{ fkp.button("Dismiss", name="reason", value="dismissed") }}</form>
+  <a class="btn" href="#block-listing">Block listing</a>
   {% if r.review %}<a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
 </div>
 {% if not r.active and not r.outcome %}{{ fkp.status_line([("warn", "This listing was not in the latest search: it may have sold or ended.")]) }}{% endif %}
@@ -137,11 +137,13 @@
   {% for label, href in links %}<div class="item"><div><p><a href="{{ href }}">{{ label }}</a></p></div></div>{% endfor %}
 </section>
 
-<section class="panel">
-  {{ fkp.panel_head("Not interested?") }}
+<section class="panel" id="block-listing" tabindex="-1">
+  {{ fkp.panel_head("Block this listing?") }}
   <form class="pad" method="post" action="/deal/{{ r.item_id }}/{{ r.kind }}/block">
-    {{ fkp.text("reason", "Reason", placeholder="fake, wrong card, seller", required=true) }}
-    <div class="row">{{ fkp.button("Block this listing") }}</div>
+    <p>This permanently hides this listing and stops future alerts for it. Other copies are unaffected. An existing snipe is not cancelled.</p>
+    <input type="hidden" name="filters" value="{{ filters }}">
+    {{ fkp.text("reason", "Reason (optional)", placeholder="fake, wrong card, seller") }}
+    <div class="row"><a class="btn" href="#listing-actions">Cancel</a>{{ fkp.button("Block listing", "danger") }}</div>
   </form>
 </section>
 {% endblock %}

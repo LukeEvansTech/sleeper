@@ -8,7 +8,7 @@ import math
 import re
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -33,6 +33,7 @@ from . import (
     fresh,
     grading_web,
     health,
+    layout,
     mail_actions,
     match,
     owned,
@@ -51,6 +52,7 @@ from . import (
     wantform,
     watchlist,
 )
+from .api import RATING_ORDER, SET_ORDER, SHOWN
 from .config import Settings, answered_hosts
 from .db import DB
 from .gixen import gixen_link, snipe_bid
@@ -61,10 +63,6 @@ from .wantform import set_of, spec_from_form
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
-RATING_ORDER = api.RATING_ORDER
-SET_ORDER = "set_order"  # kv: set names in the order the pages list them
-# A deal whose photo shows another card stays off the deals list, as it stays out of alerts.
-SHOWN = "coalesce(json_extract(art, '$.verdict'), '') != 'differs'"
 
 
 def money(v) -> str:
@@ -107,36 +105,6 @@ def buy_links(w: dict) -> list[tuple[str, str]]:
     ]
 
 
-def ends_at(r: dict) -> float:
-    """Auction end as a timestamp; listings without one (not auctions, or not seen since) go last."""
-    if not r.get("auction") or not r.get("ends"):
-        return float("inf")
-    return dt.datetime.fromisoformat(r["ends"]).timestamp()
-
-
-BUY_FILTERS: dict[str, Callable[[dict], bool]] = {
-    "": lambda r: True,
-    "bin": lambda r: not r["auction"],
-    "auction": lambda r: bool(r["auction"]),
-    "offers": lambda r: bool(r["obo"]),
-}
-SHOWS = ("deals", "new", "all")
-NEW_HOURS = 24  # the New view: deals first seen this recently
-
-
-def new_since() -> str:
-    """The first_seen (the sweep's naive local time) a deal needs to count as new."""
-    return (dt.datetime.now() - dt.timedelta(hours=NEW_HOURS)).isoformat(timespec="seconds")
-
-
-SORTS: dict[str, Callable[[dict], Any]] = {
-    "deal": lambda r: (not r["deal"], RATING_ORDER.get(r["v"].rating, 9), r["v"].total),
-    "price": lambda r: r["v"].total,
-    "ending": lambda r: (ends_at(r), r["v"].total),
-    "new": lambda r: -dt.datetime.fromisoformat(r["first_seen"]).timestamp(),
-}
-
-
 def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False) -> FastAPI:
     db = db or DB(s.common.db_path)
     app = FastAPI(
@@ -161,7 +129,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.globals["caution"] = match.caution
     tpl.env.globals["listing_url"] = tcgplayer.listing_url
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
-    tpl.env.globals.update(version=s.common.version, new_hours=NEW_HOURS, pictures=pictures)
+    tpl.env.globals.update(version=s.common.version, new_hours=layout.NEW_HOURS, pictures=pictures)
     tpl.env.globals["want_form"] = wantform
     tpl.env.globals["find"] = find
     tpl.env.globals.update(
@@ -275,7 +243,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         """Every enabled want (and the one on screen, paused or not) with its live listing count
         (deals only on the deals view), by set: the card picker on the listings page."""
         where = f"active = 1 AND deal = 1 AND {SHOWN}" if show != "all" else "active = 1"
-        args = [new_since()] if show == "new" else []
+        args = [layout.new_since()] if show == "new" else []
         where += " AND first_seen >= ?" if args else ""
         live = {
             r["want_id"]: r["n"]
@@ -301,9 +269,25 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             out.append((k, [(w["id"], f"{w['who']} ({w['n']})") for w in v]))
         return out
 
-    def scored(rows: list[dict], q: str = "") -> list[dict]:
-        """The rows a search finds, with their price verdict: the search first, as scoring is slow."""
+    def matching(rows: list[dict], q: str, set_name: str = "") -> list[dict]:
+        """Keep search matches before counting facets. Neither needs a price verdict."""
         wants = {w["_id"]: w for w in db.wants()}
+        out = []
+        for r in rows:
+            w = wants.get(r["want_id"])
+            if not w or (set_name and w.get("set") != set_name):
+                continue
+            row = {**r, "want": w}
+            if not q.strip() or find.matches(q, find.listing(row)):
+                out.append(row)
+        return out
+
+    def scored(rows: list[dict], q: str = "") -> list[dict]:
+        return with_verdicts(matching(rows, q))
+
+    def with_verdicts(rows: list[dict]) -> list[dict]:
+        if not rows:
+            return []
         have, mine = grading_web.held(db, [])[0], db.owned()
         cmp, pop = sweep.context(db)
         sold_rows: list[dict] | None = None  # loaded only when a row has ended
@@ -313,12 +297,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         }
         out = []
         for r in rows:
-            w = wants.get(r["want_id"])
-            if not w or not find.matches(q, find.listing({**r, "want": w})):
-                continue
-            r = dict(r)
+            w = r["want"]
             r["outcome"] = outs.get(r["item_id"])
-            r["want"] = w
             r["mark"] = checklists.mark(w["_id"], have, mine)
             r["v"] = sweep.verdict_for(db, s, r, w, cmp, pop)
             r["figure"] = (bid if r["item_id"].startswith("ct") else money)(r["v"].total)
@@ -451,38 +431,38 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             args.append(want)
         else:
             sql = "SELECT * FROM feed_listings WHERE active = 1"
-        show = show if show in SHOWS else "all"
+        show = show if show in layout.SHOWS else "all"
         if show != "all":
             sql += f" AND deal = 1 AND {SHOWN}"
         if show == "new":
             sql += " AND first_seen >= ?"
-            args.append(new_since())
+            args.append(layout.new_since())
         rows = [dict(r) for r in db.all(sql, *args)]
         # The picker counts every listing on the selected card before applying further filters.
         card_count = len(rows)
-        rows = scored(rows, q)
-        if set_ and not cur_want:  # a card picked from another set keeps its own listings
-            rows = [r for r in rows if r["want"].get("set") == set_]
+        # These filters depend on the want alone. Keep every kind and format for the facet counts.
         rows = grading_web.keep(db, rows, held)
+        rows = matching(rows, q, set_ if not cur_want else "")
         cap = price_cap(max_)
         if cap:
-            rows = [r for r in rows if r["v"].total <= cap]
+            rows = [r for r in rows if value.landed(r) <= cap]
         kind = kind if kind in ("psa", "raw") else ""
-        buy = buy if buy in BUY_FILTERS else ""
-        sort = sort if sort in SORTS else "price" if cur_want and show == "all" else "deal"
+        buy = buy if buy in layout.BUY_FILTERS else ""
+        sort = sort if sort in layout.SORTS else "price" if cur_want and show == "all" else "deal"
         # each chip counts what it would show with the other filter kept
         counts = {
             "kind": {
-                k: sum(1 for r in rows if (not k or r["kind"] == k) and BUY_FILTERS[buy](r))
+                k: sum(1 for r in rows if (not k or r["kind"] == k) and layout.BUY_FILTERS[buy](r))
                 for k in ("", "psa", "raw")
             },
             "buy": {
                 b: sum(1 for r in rows if (not kind or r["kind"] == kind) and f(r))
-                for b, f in BUY_FILTERS.items()
+                for b, f in layout.BUY_FILTERS.items()
             },
         }
-        rows = [r for r in rows if (not kind or r["kind"] == kind) and BUY_FILTERS[buy](r)]
-        rows.sort(key=SORTS[sort])
+        rows = [r for r in rows if (not kind or r["kind"] == kind) and layout.BUY_FILTERS[buy](r)]
+        rows = with_verdicts(rows)
+        rows.sort(key=layout.SORTS[sort])
         return {
             "rows": rows,
             "counts": counts,
@@ -527,18 +507,26 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         # A ?max= off the scale (an old link) stays a choice, so the form shows it.
         prices = sorted({*PRICE_SCALE, cap} - {0})
         lead, rest = todays(rows) if show == "deals" else ([], rows)
+        pager = pages.pager(pages.page_number(request), api.LISTING_LIMIT, len(rest))
+        if pager.has_prev:
+            lead = []
+        rest = rest[pager.offset : pager.offset + pager.per_page]
         return page(
             request,
             "home.html",
             want_art=(kept or art)[0].name if art else "",
             pop_note=pop_note,
-            groups=[*lead, *grouped(rest[:400], group, SORTS[sort], set_order)],
-            tiles=cards.listing_groups(lead, rest[:400], pictures.url),
+            groups=[*lead, *grouped(rest, group, layout.SORTS[sort], set_order)],
+            tiles=cards.listing_groups(lead, rest, pictures.url),
             group=group,
             group_options=[(k, v[0]) for k, v in GROUPS.items()],
             total=len(rows),
             sets=sets,
             cur_set=set,
+            pager=pager,
+            active_held=dict(grading_web.HELD_CHOICES).get(held, ""),
+            active_kind=dict(KINDS).get(kind, "") if kind else "",
+            active_buy=dict(BUYS).get(buy, "") if buy else "",
             kind=kind,
             buy=buy,
             sort=sort,
@@ -632,7 +620,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/deal/{item_id}/{kind}", response_class=HTMLResponse)
     def deal(request: Request, item_id: str, kind: str):
-        return page(request, "deal.html", **deal_ctx(item_id, kind))
+        return page(
+            request, "deal.html", filters=views.listing_filters(request), **deal_ctx(item_id, kind)
+        )
 
     def block_listing(item_id: str, reason: str) -> None:
         db.run(
@@ -643,9 +633,9 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         db.run("UPDATE listings SET active = 0 WHERE item_id = ?", item_id)
 
     @app.post("/deal/{item_id}/{kind}/block")
-    def block(item_id: str, reason: str = Form("not wanted")):
-        block_listing(item_id, reason)
-        return RedirectResponse("/", status_code=303)  # gone from the list it came from
+    def block(item_id: str, reason: str = Form("not wanted"), filters: str = Form("")):
+        block_listing(item_id, reason.strip() or "not wanted")
+        return RedirectResponse(views.listing_return(filters), status_code=303)
 
     mail_actions.mount(app, tpl, db, s.common, block_listing)
 
@@ -686,12 +676,18 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             scored,
             lambda w: set_of(w.get("skip")),
         ),
-        new_since,
-        NEW_HOURS,
+        layout.new_since,
+        layout.NEW_HOURS,
         gixen_link,
     )
     export.add_routes(
-        app, db, s.refs_dir, tpl, SET_ORDER, lambda w: set_of(w.get("skip")), grading_web.lacking
+        app,
+        db,
+        s.refs_dir,
+        tpl,
+        SET_ORDER,
+        lambda w: set_of(w.get("skip")),
+        grading_web.lacking,
     )
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
@@ -707,7 +703,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         held = held if held in grading_web.HELD else ""
         holdings, all_wants = db.owned(), db.wants()
         sets = ordered_sets(
-            (w.get("set", "") for w in all_wants if w["_id"] not in holdings), db.get(SET_ORDER, [])
+            (w.get("set", "") for w in all_wants if w["_id"] not in holdings),
+            db.get(SET_ORDER, []),
         )
         # the sub-sets show what is held as well as wanted, so the owned wants are in, last
         mine = [w for w in all_wants if not set or w.get("set") == set]

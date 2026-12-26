@@ -116,8 +116,11 @@ def test_q_filters_the_wants_json(env):
 @pytest.mark.parametrize(
     "path, how",
     [
-        ("/", 'data-live="head kind-field buy-field results"'),
-        ("/?view=cards", 'data-live="head kind-field buy-field results"'),
+        ("/", 'data-live="head status-view filter-summary kind-field buy-field results"'),
+        (
+            "/?view=cards",
+            'data-live="head status-view filter-summary kind-field buy-field results"',
+        ),
         ("/ended?view=cards", 'data-live="head results"'),
         ("/owned", 'data-live="head results"'),
         ("/grading?view=cards", 'data-live="head results cards-1 cards-2 cards-3 cards-4 cards-5"'),

@@ -48,15 +48,16 @@
 {{ fkp.run_status(last, running, extra=[("", cut_note or fkp.count(last.listings or 0, "listing", sep=true) ~ " checked")] if last and not running else []) }}
 {{ views.switch("/", which) }}
 </div>
-<form class="panel filters" method="get" action="/" aria-label="Filter listings" data-live="head status-view kind-field buy-field results">
+<form class="panel filters" method="get" action="/" aria-label="Filter listings" data-live="head status-view filter-summary kind-field buy-field results">
     {#- its options carry counts; swapped in a wrapper, as options moved one by one leave the last one selected -#}
     <div>{{ fkp.select("show", "Show", [("deals", "Deals"), ("new", "New"), ("all", "All live")], show) }}</div>
     <div>{{ fkp.select("sort", "Sort", [("deal", "Best"), ("price", "Cheapest"), ("ending", "Ending"), ("new", "Newest")], sort) }}</div>
     {{ views.keep(which) }}
     {% if cur_want and view %}<input type="hidden" name="from" value="{{ view }}">{% endif %}
     {{ fkp.text("q", "Search", request.query_params.get("q", ""), type="search", grow=true, placeholder="Card, set, number, title or grade", autocomplete="off", spellcheck=false) }}
-    {% set choices = [cur_want.who if cur_want else cur_set, active_held, kind, buy, "$" ~ price_max ~ " max" if price_max else ""] | select | list %}
-    {% call fkp.fold("Filters" ~ (" (" ~ choices | length ~ ") · " ~ choices | join(" · ") if choices else ""), button=true) %}
+    {% set choices = [cur_want.who if cur_want else cur_set, active_held, active_kind, active_buy, "$" ~ price_max ~ " max" if price_max else ""] | select | list %}
+    {% set summary %}<span id="filter-summary">Filters{% if choices %} ({{ choices | length }}) · {{ choices | join(" · ") }}{% endif %}</span>{% endset %}
+    {% call fkp.fold(summary, button=true) %}
     <div class="row">
     {{ fkp.select("want", "Card", [(0, "Every card")], cur_want._id if cur_want else 0, groups=picker) }}
     {% if not cur_want %}{{ fkp.select("set", "Set", sets, cur_set, "All sets") }}{% endif %}

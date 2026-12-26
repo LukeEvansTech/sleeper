@@ -39,10 +39,17 @@ def test_tiles_say_auction_or_buy_it_now_and_auctions_link_to_gixen(env):
     assert "autosnipe.php?itemid=111" in client.get("/deal/111/psa").text
 
 
-def test_block_explains_the_permanent_change_and_returns_to_the_filtered_list(env):
+def test_fold_names_the_active_filters_even_without_results(env):
+    _, _, client = env
+    page = client.get("/?kind=psa&buy=bin&held=none&q=nomatch").text
+    assert 'id="filter-summary">Filters (3) · To find · Graded · Buy now</span>' in page
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_block_explains_the_permanent_change_and_returns_to_the_filtered_list(env, scheme):
     s, db, client = env
     assert 'target="_blank" rel="noopener">Open on eBay' in client.get("/deal/333/psa").text
-    previous = str(client.base_url).rstrip("/") + "/?show=all&kind=psa"
+    previous = f"{scheme}://localhost/?show=all&kind=psa"
     detail = client.get("/deal/333/psa", headers={"referer": previous}).text
     assert "Block listing" in detail and "Dismiss" not in detail
     assert "stops future alerts" in detail and "snipe is not cancelled" in detail

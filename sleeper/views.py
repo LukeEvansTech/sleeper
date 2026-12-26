@@ -74,7 +74,7 @@ def listing_filters(request: Request) -> str:
         return ""
     if (
         previous.netloc == request.url.netloc
-        and previous.scheme == request.url.scheme
+        and previous.scheme in ("http", "https")
         and previous.path == "/"
     ):
         return previous.query

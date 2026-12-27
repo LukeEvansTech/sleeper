@@ -88,7 +88,7 @@ def collect(
         if got is None:
             failed.append(kind)
             continue
-        past = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
+        past: list[dict] = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
         sold += rows.read(past, blocked, functools.partial(rows.sale, w, kind, today))[0]
         kept, skipped = rows.read(got, blocked, functools.partial(rows.listing, w, kind, defaults))
         found += kept

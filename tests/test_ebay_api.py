@@ -244,7 +244,7 @@ def test_an_unreadable_summary_keeps_the_shared_search_partial(caplog):
         want = {"_id": wid, "who": "Card", "q": "card psa 10"}
         found, _, ok, failed = sweep.collect(source, want, set(), {}, "2026-01-01", False, cache)
         assert [r["item_id"] for r in found] == ["4"]
-        assert ok == [] and failed == ["psa"]
+        assert not ok and failed == ["psa"]
     assert len([c for c in http.calls if "item_summary" in c.full_url]) == 1
     assert "listing 3 skipped: not readable (ValueError)" in caplog.text
     assert broken["title"] not in caplog.text

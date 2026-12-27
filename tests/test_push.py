@@ -279,6 +279,16 @@ def test_a_failed_push_never_fails_the_sweep_or_the_pushover_send(tmp_path, monk
 # 4. push-test and push-forget.
 
 
+def test_push_test_when_the_last_phone_expires(tmp_path, monkeypatch, capsys):
+    _, db, _ = build(tmp_path, monkeypatch)
+    apple = apple_answers(monkeypatch)
+    push.register(db, TOKEN, "production", now=0)
+    assert cli.main(["push-test"]) == 0
+    assert "No devices registered." in capsys.readouterr().out
+    assert not push.phones(db)
+    assert not apple.requests
+
+
 def test_push_test_with_no_devices(tmp_path, monkeypatch, capsys):
     build(tmp_path, monkeypatch)
     assert cli.main(["push-test"]) == 0

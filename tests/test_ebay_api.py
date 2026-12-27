@@ -233,3 +233,33 @@ def test_row_lists_every_photo_at_ebays_largest():
         "https://i.ebayimg.com/images/g/a/s-l1600.jpg",
         "https://i.ebayimg.com/images/g/b/s-l1600.jpg",
     ]
+
+
+def test_an_unreadable_summary_keeps_the_shared_search_partial(caplog):
+    broken = item(3, "Card PSA 10", buyingOptions=["AUCTION"], bidCount="unknown")
+    good = item(4, "Card PSA 10")
+    http = FakeHTTP([{"total": 2, "itemSummaries": [broken, good]}])
+    source, cache = api(http), {}
+    for wid in (1, 2):
+        want = {"_id": wid, "who": "Card", "q": "card psa 10"}
+        found, _, ok, failed = sweep.collect(source, want, set(), {}, "2026-01-01", False, cache)
+        assert [r["item_id"] for r in found] == ["4"]
+        assert ok == [] and failed == ["psa"]
+    assert len([c for c in http.calls if "item_summary" in c.full_url]) == 1
+    assert "listing 3 skipped: not readable (ValueError)" in caplog.text
+    assert broken["title"] not in caplog.text
+
+
+def test_a_partial_page_can_have_no_usable_rows():
+    want = {"_id": 1, "who": "Card", "q": "card psa 10"}
+    for summary in (
+        item(5, "Card PSA 10", price=None),
+        item(6, "Card PSA 10", price={"value": "25", "currency": None}),
+        item(7, "Card PSA 10", image=None, thumbnailImages=[{"imageUrl": None}]),
+    ):
+        source = api(FakeHTTP([{"total": 1, "itemSummaries": [summary]}]))
+        found, _, ok, failed = sweep.collect(source, want, set(), {}, "2026-01-01", False)
+        assert not found and not ok and failed == ["psa"]
+    source = api(FakeHTTP([{"total": 0, "itemSummaries": []}]))
+    found, _, ok, failed = sweep.collect(source, want, set(), {}, "2026-01-01", False)
+    assert not found and ok == ["psa"] and not failed

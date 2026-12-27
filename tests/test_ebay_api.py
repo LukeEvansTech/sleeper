@@ -111,6 +111,17 @@ def test_time_left_wording():
     assert time_left((NOW - dt.timedelta(minutes=1)).isoformat(), NOW) == ""
 
 
+def test_api_countdowns_stop_at_the_card_limit():
+    limit = NOW + match.MAX_LEFT
+    assert time_left(limit.isoformat(), NOW) == "30d 0h left"
+    later = (limit + dt.timedelta(seconds=1)).isoformat()
+    auction = item(8, "Card PSA 10", buyingOptions=["AUCTION"], itemEndDate=later)
+    got = row(auction, NOW)
+    assert got is not None and "left" not in got["text"]
+    assert match.terms(got)[2] == ""
+    assert got["ends"]  # still keep the exact end separately
+
+
 def test_search_pages_filters_and_sends_location():
     pages = [
         {"total": 250, "itemSummaries": [item(i, f"Aki SR {i}") for i in range(200)]},

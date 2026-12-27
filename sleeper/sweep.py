@@ -879,7 +879,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 if not w["_enabled"]:  # paused: its bargains and nothing else
                     f = [x for x in f if value.bargain(x, value.under(w))]
                 rows_for = {k: cache.get(match.search_url(q)) for k, q in match.searches(w)}
-                health.record(db, run_id, w["_id"], health.tally(w, rows_for, blocked))
+                complete = {k: rows for k, rows in rows_for.items() if k not in bad}
+                health.record(db, run_id, w["_id"], health.tally(w, complete, blocked))
                 answered |= any(v is not None for v in rows_for.values())  # eBay's, not TCGplayer's
                 n += len(ok) + len(bad)
                 found += f

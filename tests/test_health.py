@@ -1,5 +1,6 @@
 """Wants that can never match: drop reasons, the sweep tally, the ops panel and the explain view."""
 
+import json
 import re
 from dataclasses import replace
 
@@ -63,6 +64,22 @@ def test_why_dropped_names_the_rule_and_keep_agrees():
 
 def load(client, *wants):
     client.post("/api/import", json={"wants": list(wants), "pop": {"fetched": "x", "rows": []}})
+
+
+def test_partial_search_is_left_out_of_the_tally_for_this_want(env, monkeypatch):
+    s, db, client = env
+    base = {"set": "CSM", "q": "action point psa 10"}
+    load(client, {**base, "who": "AP03"}, {**base, "who": "AP04", "match": "AP04"})
+
+    def unreadable(_row):
+        raise ValueError("no number")
+
+    monkeypatch.setattr(match, "terms", unreadable)
+    run_id = sweep.run(db, s, browser=lambda: FakeSource([AP03]))
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "success"
+    [tally] = db.all("SELECT * FROM want_runs WHERE run_id = ?", run_id)
+    assert tally["returned"] == 1 and tally["kept"] == 0
+    assert json.loads(tally["reasons"]) == {"words": 1}
 
 
 def test_a_want_that_keeps_nothing_for_a_missing_word_is_flagged_after_three_sweeps(env):

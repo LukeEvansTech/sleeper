@@ -173,6 +173,35 @@ def test_old_pending_results_expire_even_if_the_snipe_returns(env, poll):
     assert not env.notices and not env.channels
 
 
+@pytest.mark.parametrize("refresh", [False, True])
+def test_a_phone_only_result_waits_for_delivery(env, poll, monkeypatch, refresh):
+    settings = replace(env.s, common=replace(env.s.common, apprise_urls=""))
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({ITEM: "scheduled"}, settings)
+
+    def expire(*_args, **_kwargs):
+        push.forget(env.db, "a" * 64)
+        return []
+
+    deliver = delivery.deliver
+
+    def finish(*args, **kwargs):
+        receipt = deliver(*args, **kwargs)
+        if refresh:
+            push.register(env.db, "a" * 64, "sandbox")
+        return receipt
+
+    with monkeypatch.context() as m:
+        m.setattr(push, "send", expire)
+        m.setattr(delivery, "deliver", finish)
+        poll({ITEM: "won"}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "sent"
+    assert len(env.notices) == 1
+
+
 def test_retry_only_the_rejected_channel_after_a_successful_push(env, poll, monkeypatch):
     attempts = iter(["failed", "sent"])
 

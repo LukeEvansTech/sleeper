@@ -133,6 +133,8 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
         # Receipts prevent replaying any path with an ambiguous send.
         if paths & {"failed", "unknown"}:
             continue
+        if not receipt.channels and receipt.phone == "off":
+            continue  # keep a phone-only result pending until a phone receives it
         status = "sent" if paths else "off"
         db.run(
             """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?

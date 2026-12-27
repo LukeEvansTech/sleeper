@@ -107,8 +107,22 @@ def quote(r: dict, w: dict, market: dict) -> dict | None:
 
 
 def has_recipient(db: DB, s: Settings) -> bool:
-    """Push-only installations need a registered phone to receive decisions and results."""
-    return bool(s.common.apprise_urls.strip() or (s.common.push_on and push.phones(db)))
+    """Push-only installations need a phone still eligible for decisions and results."""
+    if any(url.strip() for url in s.common.apprise_urls.split(",")):
+        return True
+    if not s.common.push_on:
+        return False
+    # Match FieldKit's send cutoff without expiring registrations on a read.
+    days = s.common.apns_keep_days
+    phones = push.phones(db)
+    if days <= 0:
+        return bool(phones)
+    before = time.time() - days * 86400
+    for phone in phones:
+        seen = phone["last_seen"]
+        if not isinstance(seen, (int, float)) or seen >= before:
+            return True
+    return False
 
 
 def tracking(db: DB, s: Settings) -> bool:
@@ -511,6 +525,8 @@ def submit(db: DB, s: Settings, q: dict) -> None:
             with db.tx() as c:
                 c.execute("BEGIN IMMEDIATE")
                 limits = current(c, db, s, q)
+                if not has_recipient(db, s):
+                    return False
                 if time.time() - now > 120 or not limits or not limits.allows(q["bid"]):
                     return False
                 return (

@@ -33,7 +33,7 @@ from . import (
 from .config import Settings
 from .db import DB, RETIRE_PAUSED
 from .ebay import Browser
-from .ebay_api import BrowseAPI, full_size, same_gallery
+from .ebay_api import BrowseAPI, SearchRows, full_size, same_gallery
 from .quota import PHOTO_CALLS
 from .report_sources import cardtrader_listings
 
@@ -71,11 +71,16 @@ def collect(
     failed: list[str] = []
     cache = {} if cache is None else cache
 
-    def fetch(url: str) -> list[dict] | None:
+    def fetch(url: str) -> SearchRows | None:
         if url not in cache:
             got, seen = b.search(url), dt.datetime.now()
             # countdowns count from the fetch, not from when a sibling print reuses the rows
-            cache[url] = None if got is None else [{**r, "seen": seen} for r in got]
+            if got is None:
+                cache[url] = None
+            else:
+                saved = SearchRows({**r, "seen": seen} for r in got)
+                saved.partial = isinstance(got, SearchRows) and got.partial
+                cache[url] = saved
         return cache[url]
 
     for kind, q in match.searches(w):
@@ -83,12 +88,12 @@ def collect(
         if got is None:
             failed.append(kind)
             continue
-        past = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
+        past: list[dict] = (fetch(match.search_url(q, sold=True)) if sold_too else None) or []
         sold += rows.read(past, blocked, functools.partial(rows.sale, w, kind, today))[0]
         kept, skipped = rows.read(got, blocked, functools.partial(rows.listing, w, kind, defaults))
         found += kept
         # not read in full: the search retires no listing, as the skipped one may be tracked
-        (failed if skipped else ok).append(kind)
+        (failed if skipped or got.partial else ok).append(kind)
     found += tcgplayer.collect(w, blocked, defaults, cache, ok, failed)
     return found, sold, ok, failed
 

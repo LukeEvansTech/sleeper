@@ -173,6 +173,56 @@ def test_old_pending_results_expire_even_if_the_snipe_returns(env, poll):
     assert not env.notices and not env.channels
 
 
+@pytest.mark.parametrize("refresh", [False, True])
+def test_a_phone_only_result_waits_for_delivery(env, poll, monkeypatch, refresh):
+    settings = replace(env.s, common=replace(env.s.common, apprise_urls=""))
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({ITEM: "scheduled"}, settings)
+
+    def expire(*_args, **_kwargs):
+        push.forget(env.db, "a" * 64)
+        return []
+
+    deliver = delivery.deliver
+
+    def finish(*args, **kwargs):
+        receipt = deliver(*args, **kwargs)
+        if refresh:
+            push.register(env.db, "a" * 64, "sandbox")
+        return receipt
+
+    with monkeypatch.context() as m:
+        m.setattr(push, "send", expire)
+        m.setattr(delivery, "deliver", finish)
+        poll({ITEM: "won"}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "sent"
+    assert len(env.notices) == 1
+
+
+def test_push_only_result_waits_for_a_current_phone(env, poll, monkeypatch):
+    settings = replace(env.s, common=replace(env.s.common, apprise_urls="", apns_keep_days=1))
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({ITEM: "scheduled"}, settings)
+    push.register(env.db, "a" * 64, "sandbox", now=0)
+    poll({ITEM: "lost"}, settings)
+    assert not env.notices
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+
+    # The phone can also drop out during delivery, after the initial check.
+    push.register(env.db, "a" * 64, "sandbox")
+    with monkeypatch.context() as patch:
+        patch.setattr(delivery, "deliver", lambda *_a, **_k: delivery.Result((), "off"))
+        poll({}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+    poll({}, settings)
+    poll({}, settings)
+    assert len(env.notices) == 1
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "sent"
+
+
 def test_retry_only_the_rejected_channel_after_a_successful_push(env, poll, monkeypatch):
     attempts = iter(["failed", "sent"])
 

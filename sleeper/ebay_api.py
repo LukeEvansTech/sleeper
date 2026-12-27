@@ -181,6 +181,32 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
     return out
 
 
+class SearchRows(list[dict]):
+    """Usable results and whether any summary could not be read, even on an empty page."""
+
+    partial = False
+
+    def add_page(self, items: list[dict], excluded: re.Pattern | None) -> None:
+        for item in items:
+            try:
+                r = row(item)
+                if r is None:
+                    raise ValueError("Incomplete listing")
+                # The listing table stores these fields as non-null text.
+                for key in ("id", "title", "img", "cur"):
+                    if not isinstance(r[key], str):
+                        raise TypeError("Expected listing text")
+                    r[key].encode("utf-8")
+            except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+                self.partial = True
+                number = item.get("legacyItemId") if isinstance(item, dict) else None
+                ident = number if re.fullmatch(r"[0-9]{1,16}", str(number)) else "unknown"
+                log.warning("listing %s skipped: not readable (%s)", ident, type(exc).__name__)
+                continue
+            if not (excluded and excluded.search(r["title"])):
+                self.append(r)
+
+
 class BrowseAPI:
     """Search and item photos through the Browse API, with the Browser's interface."""
 
@@ -307,7 +333,7 @@ class BrowseAPI:
         kinds = "FIXED_PRICE" if p.get("LH_BIN") == "1" else "FIXED_PRICE|AUCTION"
         price = f",price:[..{p['_udhi']}],priceCurrency:USD" if p.get("_udhi") else ""
         newest = p.get("_sop") == "10"  # match.search_url's newest: one page is all it asks for
-        out: list[dict] = []
+        out = SearchRows()
         # The row cap counts kept rows, as on the website where eBay applied exclusions itself.
         for offset in range(0, MAX_PAGES * PAGE, PAGE):
             params = {
@@ -322,9 +348,7 @@ class BrowseAPI:
             if got is None:  # a partial result would retire the listings on the missing page
                 return None
             items = got.get("itemSummaries") or []
-            out += [
-                r for r in map(row, items) if r and not (excluded and excluded.search(r["title"]))
-            ]
+            out.add_page(items, excluded)
             if (
                 newest
                 or len(out) >= MAX_ROWS
@@ -334,7 +358,8 @@ class BrowseAPI:
                 break
         else:  # page limit hit with results left: incomplete, so leave tracked listings alone
             return None
-        return out[:MAX_ROWS]
+        del out[MAX_ROWS:]
+        return out
 
     def regional(self, query: str, country: str) -> list[dict]:
         """One domestic fixed-price results page, isolated from the live sweep."""

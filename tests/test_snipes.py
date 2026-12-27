@@ -712,8 +712,9 @@ def test_bad_browse_response_stops_before_submission(env):
         assert snipes.reserved(c)[0] == 0
 
 
-def test_phone_only_needs_a_registered_device(env):
-    common = replace(env.s.common, apprise_urls="")
+@pytest.mark.parametrize("expires", [False, True])
+def test_phone_only_needs_a_registered_device(env, monkeypatch, expires):
+    common = replace(env.s.common, apprise_urls="", apns_keep_days=90)
     assert not replace(env.s, common=common).sniping
     phone = replace(
         common, apns_key_id="test", apns_team_id="team", apns_key="fake", apns_topic="test"
@@ -723,15 +724,35 @@ def test_phone_only_needs_a_registered_device(env):
     client = TestClient(create_app(settings, env.db), base_url=URL)
     run = env.db.one("SELECT last_run FROM listings")["last_run"]
     data = {"decision": "approve", "ticket": env.q()["ticket"], "bid": "33.98"}
+    request = {"headers": {"origin": URL}, "data": data, "follow_redirects": False}
     assert not snipes.candidates(env.db, settings, run, checked=True)
     assert "Approve bid" not in client.get(PATH).text
-    response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
-    assert response.status_code == 409 and not env.calls
+    assert client.post(PATH, **request).status_code == 409 and not env.calls
+    push.register(env.db, "a" * 64, "sandbox", now=0)
+    assert not snipes.has_recipient(env.db, settings)
+    assert not snipes.candidates(env.db, settings, run, checked=True)
+    assert client.post(PATH, **request).status_code == 409 and not env.calls
+    assert push.phones(env.db)  # checking approval leaves registration alone
+    empty = replace(settings, common=replace(phone, apprise_urls=" , "))
+    assert not snipes.has_recipient(env.db, empty)
+    forever = replace(settings, common=replace(phone, apns_keep_days=0))
+    assert snipes.has_recipient(env.db, forever)
     push.register(env.db, "a" * 64, "sandbox")
     assert ITEM in snipes.candidates(env.db, settings, run, checked=True)
     assert "Approve bid" in client.get(PATH).text
-    response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
-    assert response.status_code == 303 and env.calls == [(ITEM, 3398)]
+
+    live = snipes.live
+
+    def refresh_listing(*args):
+        valid = live(*args)
+        if expires:
+            push.register(env.db, "a" * 64, "sandbox", now=0)
+        return valid
+
+    monkeypatch.setattr(snipes, "live", refresh_listing)
+    assert client.post(PATH, **request).status_code == 303
+    assert env.calls == ([] if expires else [(ITEM, 3398)])
+    assert env.q()["state"] == ("stopped" if expires else "scheduled")
 
 
 def test_search_reordering_preserves_only_unchanged_photos(env):

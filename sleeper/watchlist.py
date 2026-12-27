@@ -129,6 +129,9 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
             collapse=f"snipe/{item}",
         )
         paths = {*receipt.channels, receipt.phone} - {"off"}
+        # The last phone may have expired between the check and delivery.
+        if not paths and not receipt.channels:
+            continue
         # An aggregate unknown can also mean the delivery lock was busy.
         # Receipts prevent replaying any path with an ambiguous send.
         if paths & {"failed", "unknown"}:

@@ -1,5 +1,7 @@
 """The two alerts that do not wait: a PSA 10 under $50, and one of a scarce card."""
 
+from dataclasses import replace
+
 import pytest
 from sleeper import config, fresh, match, summary, sweep, value
 from sleeper.db import DB
@@ -53,6 +55,35 @@ def run(db, s, *rows, **more):
     sent = sweep.run(db, s, browser=lambda: FakeBrowser(list(rows)), **more)
     assert sent
     return sent
+
+
+def test_the_sweep_stores_delivery_from_the_row_and_skips_only_the_unreadable_sale(env):
+    s, db, _ = env
+    title = f"{WANTS[0]['who']} Ancient PSA 10"
+    live = [
+        {
+            **slab("1", title + " free shipping", 70, "+$4.50 delivery"),
+            "ship": 4.5,
+            "bids": "",
+            "time_left": "",
+        },
+        slab("2", title, 60, "+$3.00 delivery"),
+    ]
+    sold = [
+        slab("3", title, 50, "Sold Feb 30, 2026"),
+        slab("4", title, 55, "Sold Feb 28, 2026"),
+    ]
+
+    class Search(FakeBrowser):
+        def search(self, url):
+            return sold if "LH_Sold" in url else self.rows
+
+    run_id = sweep.run(db, replace(s, ebay_sold=True), browser=lambda: Search(live))
+    assert db.one("SELECT status FROM runs WHERE id = ?", run_id)["status"] == "success"
+    rows = db.all("SELECT item_id, usd, ship FROM listings ORDER BY item_id")
+    assert [tuple(r) for r in rows] == [("1", 70, 4.5), ("2", 60, 3)]
+    [sale] = db.all("SELECT item_id, date FROM sold")
+    assert tuple(sale) == ("4", "2026-02-28")
 
 
 @pytest.mark.parametrize(

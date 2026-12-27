@@ -202,6 +202,27 @@ def test_a_phone_only_result_waits_for_delivery(env, poll, monkeypatch, refresh)
     assert len(env.notices) == 1
 
 
+def test_push_only_result_waits_for_a_current_phone(env, poll, monkeypatch):
+    settings = replace(env.s, common=replace(env.s.common, apprise_urls="", apns_keep_days=1))
+    push.register(env.db, "a" * 64, "sandbox")
+    poll({ITEM: "scheduled"}, settings)
+    push.register(env.db, "a" * 64, "sandbox", now=0)
+    poll({ITEM: "lost"}, settings)
+    assert not env.notices
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+
+    # The phone can also drop out during delivery, after the initial check.
+    push.register(env.db, "a" * 64, "sandbox")
+    with monkeypatch.context() as patch:
+        patch.setattr(delivery, "deliver", lambda *_a, **_k: delivery.Result((), "off"))
+        poll({}, settings)
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "pending"
+    poll({}, settings)
+    poll({}, settings)
+    assert len(env.notices) == 1
+    assert env.db.one("SELECT alert FROM snipe_results")["alert"] == "sent"
+
+
 def test_retry_only_the_rejected_channel_after_a_successful_push(env, poll, monkeypatch):
     attempts = iter(["failed", "sent"])
 

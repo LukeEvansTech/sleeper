@@ -107,19 +107,22 @@ def quote(r: dict, w: dict, market: dict) -> dict | None:
 
 
 def has_recipient(db: DB, s: Settings) -> bool:
-    """Push-only installations need a phone still eligible for the next send."""
+    """Push-only installations need a phone still eligible for decisions and results."""
     if any(url.strip() for url in s.common.apprise_urls.split(",")):
         return True
     if not s.common.push_on:
         return False
+    # Match FieldKit's send cutoff without expiring registrations on a read.
     days = s.common.apns_keep_days
     phones = push.phones(db)
     if days <= 0:
         return bool(phones)
     before = time.time() - days * 86400
-    return any(
-        not isinstance(p["last_seen"], (int, float)) or p["last_seen"] >= before for p in phones
-    )
+    for phone in phones:
+        seen = phone["last_seen"]
+        if not isinstance(seen, (int, float)) or seen >= before:
+            return True
+    return False
 
 
 def tracking(db: DB, s: Settings) -> bool:

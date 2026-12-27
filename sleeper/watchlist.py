@@ -129,12 +129,13 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
             collapse=f"snipe/{item}",
         )
         paths = {*receipt.channels, receipt.phone} - {"off"}
+        # The last phone may have expired between the check and delivery.
+        if not paths and not receipt.channels:
+            continue
         # An aggregate unknown can also mean the delivery lock was busy.
         # Receipts prevent replaying any path with an ambiguous send.
         if paths & {"failed", "unknown"}:
             continue
-        if not receipt.channels and receipt.phone == "off":
-            continue  # keep a phone-only result pending until a phone receives it
         status = "sent" if paths else "off"
         db.run(
             """UPDATE snipe_results SET alert=? WHERE account=? AND item_id=?

@@ -729,9 +729,11 @@ def test_phone_only_needs_a_registered_device(env, monkeypatch, expires):
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
     assert response.status_code == 409 and not env.calls
     push.register(env.db, "a" * 64, "sandbox", now=0)
+    assert not snipes.has_recipient(env.db, settings)
     assert not snipes.candidates(env.db, settings, run, checked=True)
     response = client.post(PATH, headers={"origin": URL}, data=data, follow_redirects=False)
     assert response.status_code == 409 and not env.calls
+    assert push.phones(env.db)  # checking approval leaves registration alone
     empty = replace(settings, common=replace(phone, apprise_urls=" , "))
     assert not snipes.has_recipient(env.db, empty)
     forever = replace(settings, common=replace(phone, apns_keep_days=0))

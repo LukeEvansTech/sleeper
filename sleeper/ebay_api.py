@@ -24,6 +24,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
+from .match import MAX_LEFT
+
 log = logging.getLogger(__name__)
 
 API = "https://api.ebay.com"
@@ -97,8 +99,9 @@ def time_left(end: str, now: dt.datetime | None = None) -> str:
         at = dt.datetime.fromisoformat(end.replace("Z", "+00:00"))
     except ValueError:
         return ""
-    secs = int((at - (now or dt.datetime.now(dt.timezone.utc))).total_seconds())
-    if secs <= 0:
+    remaining = at - (now or dt.datetime.now(dt.timezone.utc))
+    secs = int(remaining.total_seconds())
+    if secs <= 0 or remaining > MAX_LEFT:
         return ""
     d, rest = divmod(secs, 86400)
     h, m = rest // 3600, rest % 3600 // 60

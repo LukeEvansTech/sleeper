@@ -138,6 +138,7 @@ def collect(
         for r in cache[key]
         if r["id"] not in blocked and r["usd"] > 0
         if r["foil"] or not w.get("foil")  # a foil want: no non-foil printing
+        if not (r["foil"] and match.NONFOIL.search(w["who"]))  # and the other way round
     ]
 
 

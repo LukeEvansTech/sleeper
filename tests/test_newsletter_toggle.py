@@ -19,11 +19,12 @@ def test_the_summary_goes_to_everybody_who_has_it_on(env):  # noqa: F811
     client.post("/settings/newsletter", headers=ME)  # an unticked box sends nothing
     client.post("/summary/send")
     assert [m["To"] for m in FakeSMTP.sent] == [
-        "luke@example.com, kit@example.test",
+        "luke@example.com",
+        "kit@example.test",  # each their own
         "kit@example.test",
     ]
     client.put("/api/v1/email", json={"on": False}, headers=KIT)
-    assert client.post("/summary/send").status_code == 409 and len(FakeSMTP.sent) == 2
+    assert client.post("/summary/send").status_code == 409 and len(FakeSMTP.sent) == 3
     assert "Nobody gets the daily email" in client.get("/summary").text
 
 

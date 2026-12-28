@@ -328,26 +328,20 @@ def _slab_due(r: Any, photo_name: str, want: dict | None = None) -> str:
     return "1" if slab.stale(v, want) else "~"  # read before labels were checked for this
 
 
-def _bare(read: dict, lang: dict | str | None) -> bool:
-    """Has this listing been seen as a bare card, with no PSA slab read since?"""
-    return bool(read.get("hold")) or (
-        "failed" not in read and slab.wrong(read, lang) == slab.NO_SLAB
-    )
-
-
 def _primary(item_id: str, photo_name: str) -> bool:
     """Was this the listing's main photo? Gallery photos are saved as <item>_<n>.jpg."""
     return photo_name in ("", f"{item_id}.jpg")
 
 
 def _block(c: Any, item_id: str, why: str) -> None:
-    """Block a listing for good and take it off the live and deal lists, inside the caller's tx.
-    A photo with no slab only holds the deal: the slab may be in a photo that was not read."""
-    if why == slab.NO_SLAB:
+    """Take a listing off for good, or off this want, or off the deals, inside the caller's tx."""
+    if slab.for_another(why):
+        printings.off_slab(c, item_id)
+    elif why == slab.NO_SLAB:  # the slab may be in a photo that was not read
         c.execute("UPDATE listings SET deal = 0 WHERE item_id = ? AND kind = 'psa'", (item_id,))
-        return
-    c.execute("INSERT OR REPLACE INTO blocked (item_id, reason) VALUES (?, ?)", (item_id, why))
-    c.execute("UPDATE listings SET active = 0, deal = 0 WHERE item_id = ?", (item_id,))
+    else:
+        c.execute("INSERT OR REPLACE INTO blocked (item_id, reason) VALUES (?, ?)", (item_id, why))
+        c.execute("UPDATE listings SET active = 0, deal = 0 WHERE item_id = ?", (item_id,))
 
 
 def lang_check(db: DB, s: Settings, run_id: int) -> int:
@@ -446,7 +440,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         key = _slab_due(r, art.get("photo") or "", langs.get(r["want_id"]))
         if key != "~":
             prev = json.loads(r["slab"]) if r["slab"] else {}
-            if _bare(prev, langs.get(r["want_id"])):
+            if slab.bare(prev, langs.get(r["want_id"])):
                 with db.tx() as c:  # a known bare card stays held until a new read clears it
                     _block(c, r["item_id"], slab.NO_SLAB)
             due.append((0 if r["deal"] else 1, key, r, art))
@@ -473,7 +467,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         lang = langs.get(r["want_id"])
         if calls >= MAX_SLAB_READS:
             prev = json.loads(r["slab"]) if r["slab"] else {}
-            unfinished = prev.get("pending") or _bare(prev, lang) or slab.stale(prev, lang)
+            unfinished = prev.get("pending") or slab.bare(prev, lang) or slab.stale(prev, lang)
             if r["deal"] and (not r["slab"] or unfinished):  # unread or unfinished: no alert yet
                 db.run(
                     "UPDATE listings SET deal = 0 WHERE item_id = ? AND kind = ?",
@@ -483,7 +477,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
             continue
         prev = json.loads(r["slab"]) if r["slab"] else {}
         pending = bool(prev.get("pending"))  # owes a read of the main photo: go straight to it
-        bare = _bare(prev, lang)  # seen as a bare card, with no PSA slab read since
+        bare = slab.bare(prev, lang)  # seen as a bare card, with no PSA slab read since
         main_path = s.photos_dir / f"{r['item_id']}.jpg"
         photo = s.photos_dir / art["photo"] if art.get("photo") and not pending else None
         if not (photo and photo.exists()):

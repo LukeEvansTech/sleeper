@@ -15,6 +15,7 @@ import datetime as dt
 import json
 import logging
 import re
+import sqlite3
 import tempfile
 import time
 import urllib.error
@@ -25,7 +26,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fieldkit import pages
 
-from . import match, photos
+from . import match, photos, slab
 from .config import Settings
 from .db import DB
 
@@ -222,10 +223,12 @@ def free(db: DB, found: list[dict]) -> list[dict]:
 
 
 def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
-    """{want: the items found to be another printing than it wants}, which its searches skip. One
-    put back on a want stays there: no other want takes it."""
-    out: dict[int, set[str]] = {w["_id"]: set() for w in db.wants()}
-    basis = {w["_id"]: _basis(w, s) for w in db.wants()}
+    """{want: the items found to be another printing than it wants, or a slab whose label names
+    another language or finish}, which its searches skip. One put back on a want stays there: no
+    other want takes it."""
+    wants = db.wants()
+    out: dict[int, set[str]] = {w["_id"]: set() for w in wants}
+    basis = {w["_id"]: _basis(w, s) for w in wants}
     for r in db.all(
         "SELECT * FROM printing_checks WHERE other != '' AND made > ?", time.time() - STANDS * 86400
     ):
@@ -234,7 +237,31 @@ def wrong(db: DB, s: Settings) -> dict[int, set[str]]:
     for item, want_id in kept(db).items():
         for other in out.keys() - {want_id}:
             out[other].add(item)
+    asks: dict[tuple, set[int]] = {}
+    for w in wants:
+        asks.setdefault((w.get("lang"), bool(w.get("foil"))), set()).add(w["_id"])
+    for r in db.all(  # asked of the label as last read, so a want that changed is judged afresh
+        "SELECT item_id, star, slab FROM listings WHERE kind = 'psa' AND json_extract(slab, '$.sure') "
+        "AND (json_extract(slab, '$.lang') > '' OR json_extract(slab, '$.foil') = 0)"
+    ):
+        read = json.loads(r["slab"])
+        for (lang, foil), ids in asks.items():
+            if slab.for_another(slab.wrong(read, {"lang": lang, "foil": foil}, r["star"])):
+                for i in ids:
+                    out[i].add(r["item_id"])
     return out
+
+
+def off_slab(c: sqlite3.Connection, item_id: str) -> None:
+    """Take a slab off its want, not off the others: ``wrong`` keeps it off by its label. That
+    also ends a Put back, which would keep it from them."""
+    c.execute(  # "unwanted" also keeps its sale out of the sold prices here
+        "UPDATE listings SET active = 0, deal = 0, "
+        "art = json_object('verdict', 'unwanted', 'off', want_id) "
+        "WHERE item_id = ? AND kind = 'psa'",
+        (item_id,),
+    )
+    c.execute("DELETE FROM printing_checks WHERE item_id = ? AND basis = ?", (item_id, KEPT))
 
 
 def taken_off(db: DB, s: Settings, want_id: int) -> list[dict]:

@@ -209,7 +209,7 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     ]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
     turned = turned_up(db)
-    skip = db.blocked()
+    skip, off = db.blocked(), printings.wrong(db, s)
     failures: dict[str, dict[int, int]] = {}
     for row in db.all("SELECT * FROM paused_deliveries"):
         failures.setdefault(row["item_id"], {})[row["cents"]] = row["failures"]
@@ -235,6 +235,8 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
             }
             at = f"{r['id']} {usd + (ship or 0):g}"
             for w, q in wants:
+                if r["id"] in off.get(w["_id"], ()):
+                    continue
                 if not (names(q, r["title"]) and match.keep(w, "psa", r["title"], r["text"])):
                     continue
                 star = match.bucket(w, "psa", r["title"])

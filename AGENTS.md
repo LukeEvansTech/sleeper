@@ -36,6 +36,9 @@ holds what the code does not say.
   did as its `error` (`health.cut_short`): the pages, the phone and one quiet alert of its own
   (`health.tell_cut`) all say it. It is no success either, so the cluster's alert still comes.
   `failed` is for a sweep in which eBay answered no search at all.
+- **A scheduled sweep waits for the lock** (`scheduled.py`), at most an hour or a quarter of the time
+  to the next one, then says so in the log and in the alert of a full sweep that failed, with no
+  row in the ledger. One started by hand and the look between sweeps are refused at once.
 - **A sweep searches first the wants eBay answered for longest ago** (`health.longest_waiting`), so
   one that is cut off does not miss the same cards as the last.
 - **A sweep that searched nothing is not a success.** `/metrics` reads `searches > 0` and the alert

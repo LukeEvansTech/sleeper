@@ -20,7 +20,7 @@ from .ebay_api import BrowseAPI
 
 log = logging.getLogger(__name__)
 TRIGGER = "new slab"
-EVERY = "5-45/10 * * * *"  # none just before the hour: a full sweep starting then is refused
+EVERY = "5-45/10 * * * *"  # none just before the hour: a full sweep starting then would wait
 # shortcut: a fixed search for each game, add one for a game not among them
 QUERIES = (
     match.search_url('psa 10 (mtg,magic,"final fantasy",airbender)', newest=True),

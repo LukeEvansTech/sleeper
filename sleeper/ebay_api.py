@@ -185,9 +185,10 @@ def row(item: dict, now: dt.datetime | None = None) -> dict | None:
 
 
 class SearchRows(list[dict]):
-    """Usable results and whether any summary could not be read, even on an empty page."""
+    """Usable results, and whether the list is short of what eBay has."""
 
-    partial = False
+    partial = False  # a summary could not be read, even on an empty page
+    cut = False  # it stops at the row limit with results left: neither failed nor complete
 
     def add_page(self, items: list[dict], excluded: re.Pattern | None) -> None:
         for item in items:
@@ -361,6 +362,8 @@ class BrowseAPI:
                 break
         else:  # page limit hit with results left: incomplete, so leave tracked listings alone
             return None
+        more = bool(items) and offset + PAGE < int(got.get("total") or 0)
+        out.cut = not newest and (len(out) > MAX_ROWS or len(out) == MAX_ROWS and more)
         del out[MAX_ROWS:]
         return out
 

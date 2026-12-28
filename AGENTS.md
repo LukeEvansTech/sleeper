@@ -45,6 +45,10 @@ holds what the code does not say.
   listings get marked inactive.
 - **A search row that cannot be read is skipped**, and the log names its item ID. The other rows are
   stored. The search then counts as failed for that want, so it retires nothing.
+- **A search list cut at its row limit retires nothing** (`SearchRows.cut`: 400 rows from the API,
+  one page of 240 from the browser). What it holds is stored as usual. It is not a failed search:
+  `/runs` lists it under "Searches too wide". A tracked price below the last row read does not prove
+  a listing gone, since its price may have risen past the cut.
 - **A refused source may be worked around** (owner's decision, 2026-12-13):
   a browser's handshake or User-Agent, a rendered browser, proxy rotation and captcha solving
   are all allowed for a source that refuses a plain fetch. Use the lightest one that works. As

@@ -11,6 +11,8 @@ import random
 import time
 from typing import Any
 
+from .ebay_api import SearchRows
+
 log = logging.getLogger(__name__)
 
 UA = (
@@ -38,6 +40,7 @@ EXTRACT = """() => {
 ITEM_PHOTOS = """() => [...new Set([...document.querySelectorAll('.ux-image-carousel img, .ux-image-filmstrip img')]
   .map(i => i.src || i.getAttribute('data-src') || '')
   .filter(s => /i\\.ebayimg\\.com\\/images\\/g\\//.test(s)).map(s => s.replace(/s-l\\d+/, 's-l1600')))]"""
+PAGE = 240  # match.search_url's page size; only the first page is loaded
 NO_RESULTS = "text=/No exact matches found/"
 
 
@@ -89,7 +92,8 @@ class Browser:
                     if self.page.locator(NO_RESULTS).count():
                         return []
                     self.page.wait_for_selector("li.s-card", timeout=15000)
-                    rows = list(self.page.evaluate(EXTRACT))
+                    rows = SearchRows(self.page.evaluate(EXTRACT))
+                    rows.cut = len(rows) >= PAGE  # a full page: there may be more
                     if rows:
                         return rows
                     log.debug("search attempt %d: cards without listings", attempt)

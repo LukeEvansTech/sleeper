@@ -22,6 +22,19 @@
 </table></div>
 </section>
 {% endif %}
+{% if wide %}
+<section class="panel">
+{{ fkp.panel_head("Searches too wide", wide | length, "search", lead="eBay has more results for these than sleeper reads. Listings past the cut are missed, and ended ones can still show as live. Add words to the search to narrow it.") }}
+<div class="scroll" tabindex="0" role="region" aria-label="Searches too wide"><table>
+  <thead><tr><th>Want</th><th>Search</th><th>Read</th></tr></thead>
+  <tbody>
+  {% for x in wide %}
+  <tr><td><a href="/wants/{{ x.want_id }}">{{ x.who }}</a></td><td data-label="Search">{{ 'PSA 10' if x.kind == 'psa' else 'Raw' }}</td><td data-label="Read">Only the first {{ x.returned }} results, cheapest first</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+</section>
+{% endif %}
 {% if dupes %}
 <section class="panel">
 {{ fkp.panel_head("Cards wanted twice", dupes | length, "card", lead="More than one want searches for each of these cards. A listing goes to only one of them, so switch off the copy you don't need.") }}

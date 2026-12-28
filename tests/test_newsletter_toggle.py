@@ -1,4 +1,4 @@
-"""Who gets the email: whoever opted in on the Settings page."""
+"""Who gets the email: everybody who has not turned it off on the Settings page."""
 
 from fieldkit import people
 from sleeper import summary
@@ -8,13 +8,13 @@ ME = {people.ACCOUNT: "me", people.EMAIL: "luke@example.com"}
 KIT = {people.ACCOUNT: "kit", people.EMAIL: "kit@example.test"}
 
 
-def test_the_summary_goes_to_whoever_opted_in(env):  # noqa: F811
+def test_the_summary_goes_to_everybody_who_has_it_on(env):  # noqa: F811
     _, _, client = env
     page = client.get("/settings", headers=ME).text
     assert "Opt in to newsletter" in page and "Sent to luke@example.com." in page
     assert "How each page opens" in page  # beside the app's own settings
-    assert "You get no emails" in client.get("/settings", headers=KIT).text  # not asked for
-    client.put("/api/v1/email", json={"on": True}, headers=KIT)
+    kits = client.get("/settings", headers=KIT).text
+    assert "Sent to kit@example.test." in kits  # on from the first visit
     client.post("/summary/send")
     client.post("/settings/newsletter", headers=ME)  # an unticked box sends nothing
     client.post("/summary/send")

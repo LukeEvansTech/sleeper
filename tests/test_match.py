@@ -412,3 +412,56 @@ def test_serialized_listing_is_not_a_lower_star_print():
     assert match.why_dropped(w, "psa", ok, "") is None
     stated = "Union Arena Attack on Titan Eren Jaeger SR★★ Signature non-serial PSA 10"
     assert match.why_dropped(w, "psa", stated, "") is None
+
+
+def test_a_psa_10_is_known_however_the_seller_writes_it():
+    w = {"_id": 1, "set": "PKM", "who": "Hoopa", "q": "hoopa psa 10", "nostar": True}
+    anyg = {**w, "grades": "any"}
+    for said in (
+        "PSA-10",
+        "PSA - 10",
+        "PSA: 10",
+        "PSA Mint 10",
+        "PSA Graded 10",
+        "(PSA) 10",
+        "PSA Gem-Mint 10",
+        "PSA GEM MINT",
+        "PSA10",
+        "PSA 10/Gem Mint",
+    ):
+        t = f"Hoopa 155/XY-P {said} Movie Promo"
+        assert match.why_dropped(w, "psa", t, "") is None, t
+        assert match.why_dropped(anyg, "psa", t, "") is None, t
+        assert match.bucket(anyg, "psa", t) == "-", t
+        assert match.why_dropped(w, "raw", t, "") == "graded", t
+    for said in (
+        "PSA POP 10",
+        "PSA 1",
+        "PSA-1",
+        "PSA-9",
+        "PSA: 9",
+        "PSA Mint 9",
+        "(PSA) 9 pop 10",
+        "PSA - 10/102",
+        "PSA Graded 100/102",
+        "PSA ready, 10 photos",
+        "(not PSA) lot of 10",
+    ):
+        t = f"Hoopa {said} Movie Promo"
+        assert match.why_dropped(w, "psa", t, "") == "grade", t
+    assert match.bucket(anyg, "psa", "Hoopa 155/XY-P PSA-9") == "g9"
+    assert match.bucket(anyg, "psa", "Hoopa 155/XY-P (PSA) 8.5") == "g8.5"
+
+
+def test_a_prospect_is_known_however_the_seller_writes_psa_10():
+    w = {"set": "PKM", "who": "Hoopa", "q": "hoopa psa 10"}
+    for t in (
+        "Hoopa 155/XY-P PSA-10 contender",
+        "Hoopa 155/XY-P potential PSA-10",
+        "Hoopa 155/XY-P PSA: 10?",
+        "Hoopa 155/XY-P PSA Mint 10 candidate",
+        "Hoopa 155/XY-P PSA Graded 10 potential",
+        "Hoopa 155/XY-P possible (PSA) 10",
+    ):
+        assert match.why_dropped(w, "psa", t, "") == "prospect", t
+    assert match.keep(w, "psa", "Hoopa 155/XY-P PSA-10 READY TO SHIP", "")

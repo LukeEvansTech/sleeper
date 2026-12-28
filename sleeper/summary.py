@@ -11,8 +11,9 @@ import json
 import logging
 import re
 import threading
+from dataclasses import replace
 
-from fieldkit import design, images, mail, notify
+from fieldkit import design, images, mail, notify, people
 from fieldkit import runs as ledger
 
 from . import fresh, sweep
@@ -212,8 +213,14 @@ def _settled(db: DB, s: Settings, wait: float = 3600) -> dict | None:
 
 def run(db: DB, s: Settings, render) -> str:
     """Gather once sweeps settle, send, and move the start point on only when the email went."""
+    if not people.addressed(db, s.common).mail_on:
+        return "off"
     with LOCK:
         g = _settled(db, s)
+        # Whoever has opted in by now: that can be an hour later.
+        s = replace(s, common=people.addressed(db, s.common))
+        if not s.common.mail_on:
+            return "off"
         if g is None:
             why = "a sweep ran for over an hour"
             res = f"failed: {why}"

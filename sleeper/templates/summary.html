@@ -5,6 +5,8 @@
 {% call fkp.page_head("Today's summary", level=1) %}{% if mail_on %}<form method="post" action="/summary/send">{{ fkp.button("Send it now") }}</form>{% endif %}{% endcall %}
 {% if mail_on %}
 {{ fkp.status_line([("ok", "Emailed to " ~ to ~ " " ~ summary_schedule | schedule_words ~ ", next " ~ next_at | until ~ (". Last: " ~ last_result if last_result))]) }}
+{% elif set_up %}
+{{ fkp.status_line([("", "Nobody gets the daily email. Opt in on the Settings page.")]) }}
 {% else %}
 {{ fkp.status_line([("warn", "The daily email is off: it needs SLEEPER_SMTP_HOST, SLEEPER_MAIL_FROM, SLEEPER_SUMMARY_TO and SLEEPER_PUBLIC_URL.")]) }}
 {% endif %}

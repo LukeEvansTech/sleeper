@@ -4,6 +4,7 @@
 {% block main %}
 {{ fkp.page_head("Settings", level=1) }}
 {% if saved %}{{ fkp.notices([("ok", "Saved.")]) }}{% endif %}
+{{ fkp.newsletter(newsletter) }}
 <p class="muted">How each page opens. The switch on a page changes that visit only. The phone has its own choices, under More, Settings.</p>
 <form class="panel filters" method="post" action="/settings" aria-label="How pages open">
   {% for key, name, _ in pages %}{{ fkp.select(key, name, view_choices, now[key]) }}

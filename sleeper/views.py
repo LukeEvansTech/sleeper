@@ -9,6 +9,8 @@ from typing import Any, Callable, Mapping
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fieldkit import people
+from fieldkit.config import Common
 
 from .cards import VIEW_LABELS
 from .db import DB
@@ -38,7 +40,9 @@ def now(db: DB, query: Mapping[str, str], name: str) -> str:
     return asked if asked in dict(CHOICES) else opens(db)[name]
 
 
-def add_routes(app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse]) -> None:
+def add_routes(
+    app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse], common: Common
+) -> None:
     """The Settings page, and what ``_views.html`` asks; ``env`` is the templates' own."""
     env.globals.update(
         view_choices=CHOICES,
@@ -54,9 +58,20 @@ def add_routes(app: FastAPI, env: Any, db: DB, page: Callable[..., HTMLResponse]
         anchor = urllib.parse.quote(name.replace(" ", "-"))
         return RedirectResponse(f"/wants?{request.query_params}#{anchor}", status_code=303)
 
+    # The newsletter toggle on that page. The owner of SLEEPER_SUMMARY_TO starts opted in to the
+    # email, anybody else opted out.
+    people.mount(app, db=db, common=common)
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings(request: Request, saved: int = 0) -> HTMLResponse:
-        return page(request, "settings.html", pages=PAGES, now=opens(db), saved=saved)
+        return page(
+            request,
+            "settings.html",
+            pages=PAGES,
+            now=opens(db),
+            saved=saved,
+            newsletter=people.state(request),
+        )
 
     @app.post("/settings")
     async def save(request: Request) -> RedirectResponse:

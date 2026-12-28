@@ -18,7 +18,7 @@ from fastapi.responses import (
     RedirectResponse,
 )
 from fastapi.templating import Jinja2Templates
-from fieldkit import design, guard, images, metrics, notify, pages
+from fieldkit import design, guard, images, metrics, notify, pages, people
 from fieldkit import runs as ledger
 from fieldkit import scheduler
 
@@ -229,7 +229,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             start("catch-up")
         fresh.watch(db, s, start)
         watchlist.start(db, s)
-        if s.common.mail_on:
+        if people.ready(s.common):
             scheduler.start(
                 s.summary_schedule,
                 s.common.timezone,
@@ -691,7 +691,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     )
     grading_web.add_routes(app, db, s.refs_dir, page)
     printings.add_routes(app, db, s)
-    views.add_routes(app, tpl.env, db, page)
+    views.add_routes(app, tpl.env, db, page, s.common)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
     # A delivered stop notice still links to its read-only result after a restart.
@@ -877,12 +877,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.get("/summary", response_class=HTMLResponse)
     def summary_page(request: Request):
+        c = people.addressed(db, s.common)
         return page(
             request,
             "summary.html",
             cap=summary.MAX_CARDS,
-            mail_on=s.common.mail_on,
-            to=s.common.mail_to,
+            mail_on=c.mail_on,
+            set_up=people.ready(s.common),
+            to=c.mail_to,
             summary_schedule=s.summary_schedule,
             next_at=scheduler.next_time(s.summary_schedule, s.common.timezone),
             last_result=db.get("summary_last_result", ""),
@@ -904,8 +906,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
 
     @app.post("/summary/send")
     def summary_send():
-        if not s.common.mail_on:
-            raise HTTPException(409, "the summary email is not configured")
+        if not people.addressed(db, s.common).mail_on:
+            raise HTTPException(409, "nobody gets the summary email")
         summary.run(db, s, render_summary)
         return RedirectResponse("/summary", status_code=303)
 

@@ -137,7 +137,9 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
                 continue
         found.append((name, uri, kind))
     if w.get("set") == "PKM":
-        for mark, asked in (("1st", "1st edition" in who), ("reverse", "reverse" in who)):
+        # a want from the catalogue keeps its finish apart from its name
+        reverse = "reverse" in who or w.get("pokemon_finish") == "Reverse Holofoil"
+        for mark, asked in (("1st", "1st edition" in who), ("reverse", reverse)):
             found = [f for f in found if (mark in f[2]) == asked]
         found = [f for f in found if not f[2]] or found
     elif w.get("set") == "DBS":

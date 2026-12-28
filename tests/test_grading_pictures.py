@@ -1,8 +1,8 @@
 """A grading card gets its own picture from its printing, with no want needed."""
 
+import asyncio
 import json
 import os
-import threading
 import time
 import urllib.error
 
@@ -166,22 +166,22 @@ def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(e
 def test_pasting_fetches_off_the_event_loop_and_only_the_cards_just_added(env, monkeypatch):
     s, db, calls = env
     app = create_app(s, db)
-    loop, fetched = [], []
+    on_loop = []
     real = photos._get  # pylint: disable=protected-access
 
-    @app.middleware("http")
-    async def where(request, call_next):
-        loop.append(threading.get_ident())
-        return await call_next(request)
-
     def noted(url):
-        fetched.append(threading.get_ident())
+        # asked of the thread itself: a thread's number is given out again once it has ended
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
         return real(url)
 
     monkeypatch.setattr(photos, "_get", noted)
     client = TestClient(app, base_url="http://localhost")
     client.post("/grading/cards", data={"cards": GONE, "owner": "me"})
-    assert calls == [API + "fca/42"] and not set(fetched) & set(loop)
+    assert calls == [API + "fca/42"] and on_loop == [False]
     calls.clear()
     client.post("/grading/cards", data={"cards": TIDUS, "owner": "me"})
     assert calls == [API + "fic/213", ART + "tidus.jpg"]  # the first card is not asked for again

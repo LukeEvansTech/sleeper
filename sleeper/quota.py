@@ -41,10 +41,12 @@ def last() -> int:
 PHOTO_CALLS = 25
 SPARE = 150  # retries, a stale balance and following up the finds of a newest-first search
 PAGES = 4  # one newest-first page per game
+MOST = 24 * 60  # sweeps counted ahead: one a minute for a day, about 20 ms of work
 
 
-def forecast(db: DB, s: Settings, now: dt.datetime, reset: str) -> tuple[int, int, int]:
-    """Estimate a full sweep, the number due before eBay resets, and hours left (rounded up)."""
+def forecast(db: DB, s: Settings, now: dt.datetime, reset: str) -> tuple[int, int | None, int]:
+    """Estimate a full sweep, the number due before eBay resets, and hours left (rounded up).
+    The number is None when more than ``MOST`` are due: no reserve is known to be enough then."""
     searches = {match.search_url(q) for w in db.watched() for _, q in match.searches(w)}
     # Shared searches count once. Allow a quarter more for pagination, then every outcome and photo.
     cost = math.ceil(len(searches) * 1.25) + outcomes.MAX_CHECKS + PHOTO_CALLS
@@ -57,11 +59,11 @@ def forecast(db: DB, s: Settings, now: dt.datetime, reset: str) -> tuple[int, in
         end = now + dt.timedelta(days=1)
     hours = math.ceil((end - now).total_seconds() / 3600)
     when = now
-    for count in range(32):
+    for count in range(MOST + 1):
         when = scheduler.next_time(s.schedule, s.common.timezone, when)
         if when >= end:
             return cost, count, hours
-    return cost, 32, hours
+    return cost, None, hours
 
 
 def optional(
@@ -75,6 +77,8 @@ def optional(
         return not s.ebay_api and not regional
     now = now or dt.datetime.now(dt.timezone.utc)
     cost, count, hours = forecast(db, s, now, reset)
+    if count is None:
+        return False
     free = calls - cost * count - SPARE
     # Keep the higher-priority newest searches at their usual five looks an hour if possible.
     normal = 5 * PAGES * hours
@@ -93,6 +97,8 @@ def short(db: DB, s: Settings) -> str:
     if calls < 0:
         return ""
     cost, count, _ = forecast(db, s, dt.datetime.now(dt.timezone.utc), again)
+    if count is None:
+        return "Not started: too many scheduled sweeps are due before eBay's count starts again."
     need = cost * (count + 1) + SPARE
     if calls >= need:
         return ""

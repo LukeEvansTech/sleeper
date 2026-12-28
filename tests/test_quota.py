@@ -79,6 +79,51 @@ def test_reserve_until_ebays_reset_in_the_sweep_timezone(env):  # noqa: F811
     assert quota.forecast(db, s, july, "2026-07-18T08:00:01Z")[1:] == (1, 2)
 
 
+def test_count_every_sweep_of_a_dense_schedule_before_the_reset(env, monkeypatch):  # noqa: F811
+    db, _ = env
+    s = config.Settings(ebay_client_id="example", ebay_client_secret="example")
+    s = replace(s, schedule="*/30 * * * *")
+    now = dt.datetime.fromisoformat("2026-12-18T00:05:00Z")
+    end = "2026-12-19T00:00:00.000Z"
+    # 00:30 to 23:30: the start at midnight is exactly at the reset and spends the next allowance.
+    cost, count, hours = quota.forecast(db, s, now, end)
+    assert (count, hours) == (47, 24)
+    assert quota.forecast(db, s, now.replace(minute=0), end)[1:] == (47, 24)  # a full day
+    assert quota.forecast(db, s, now, "2026-12-19T00:00:01Z")[1:] == (48, 24)
+    # A missing or stale reset counts a day ahead: 00:30 to 00:00.
+    assert quota.forecast(db, s, now, "")[1:] == (48, 24)
+    assert quota.forecast(db, s, now, "2026-12-18T00:00:00Z")[1:] == (48, 24)
+    assert quota.forecast(db, replace(s, schedule="0 2,8,14,20 * * *"), now, end)[1:] == (4, 24)
+
+    # Room for 40 sweeps is not room for the 47 due, so nothing optional may spend it.
+    monkeypatch.setattr(quota, "left", lambda _: (cost * 40 + quota.SPARE, end))
+    assert not quota.optional(db, s, now=now)
+    assert not quota.optional(db, s, regional=True, now=now)
+
+
+def test_withhold_optional_calls_when_the_reset_is_past_the_last_sweep_counted(
+    env, monkeypatch  # noqa: F811
+):
+    db, _ = env
+    s = config.Settings(ebay_client_id="example", ebay_client_secret="example")
+    now = dt.datetime.fromisoformat("2026-12-18T00:05:30Z")
+    end = "2026-12-19T00:05:30Z"
+    # short() reads the clock itself, so its reset is set from the real time
+    soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=23)).isoformat()
+    monkeypatch.setattr(quota, "left", lambda _: (10**9, end))
+    minutely = replace(s, schedule="* * * * *")  # the densest five-field schedule is still counted
+    assert quota.forecast(db, minutely, now, end)[1:] == (24 * 60, 24)
+    assert quota.optional(db, minutely, now=now)
+
+    secondly = replace(s, schedule="* * * * * *")  # croniter takes seconds as a sixth field
+    assert quota.forecast(db, secondly, now, end)[1:] == (None, 24)
+    assert not quota.optional(db, secondly, now=now)
+    assert not quota.optional(db, secondly, regional=True, now=now)
+    monkeypatch.setattr(quota, "left", lambda _: (10**9, soon))
+    assert not quota.short(db, minutely)
+    assert "too many scheduled sweeps" in quota.short(db, secondly)
+
+
 def test_spend_on_regions_last_and_reduce_newest_checks_first(env, monkeypatch):  # noqa: F811
     db, _ = env
     s = config.Settings(ebay_client_id="example", ebay_client_secret="example")

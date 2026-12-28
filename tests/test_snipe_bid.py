@@ -75,7 +75,7 @@ def test_custom_bid_refusals_leave_the_suggestion_and_ticket_alone(env):
 def reserve_other(env):
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,title,?,6500,delivery,median,
-               sales,ends,revision,'other','scheduled',1,updated,0,NULL FROM snipes""",
+               sales,ends,revision,'other','scheduled',1,updated,0,NULL,'' FROM snipes""",
         snipes.printing(env.w | {"who": "Different"}),
     )
 

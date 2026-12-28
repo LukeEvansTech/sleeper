@@ -272,7 +272,8 @@ Gixen. Sleeper sends an alert with the result. Sleeper uses the bundled Playwrig
 temporary browser session to check My Snipes, refreshes the auction through eBay and submits
 once. It confirms the item, bid and scheduled status in Gixen. A changed form, failed login
 or missing confirmation can stop the process. Check Gixen if the result is uncertain.
-Sleeper retries failed notifications. If it stops before submitting anything, a later sweep
+Sleeper retries a refused notification only at the destination that refused it, or at every
+destination if it cannot tell what arrived. If it stops before submitting anything, a later sweep
 can offer a fresh bid that needs its own approval. It never repeats a possible submission.
 While a bid is reserved, Sleeper blocks other bids for that want or printing. If either want
 lacks a collector number, Sleeper compares the name, set and language. The reserved total

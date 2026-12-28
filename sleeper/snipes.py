@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from fieldkit import notify, push
+from fieldkit import delivery, push
 from fieldkit.db import fingerprint
 
 from . import checklists, ebay_api, gixen, match, photos, slab, snipe_market, value
@@ -277,15 +277,18 @@ def update(db: DB, s: Settings, run_id: int) -> None:
         for q in choices.values():
             c.execute(
                 """INSERT INTO snipes(item_id,want_id,title,printing,bid,delivery,median,sales,ends,
-                      revision,ticket,state,updated)
+                      revision,ticket,state,updated,notice)
                       VALUES(:item_id,:want_id,:title,:printing,:bid,:delivery,:median,:sales,:ends,
-                      :revision,:ticket,'review',:now)
+                      :revision,:ticket,'review',:now,:ticket)
                       ON CONFLICT(item_id) DO UPDATE SET manual_kind=NULL,want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
                       ticket=:ticket,state='review',updated=:now,notifying_until=0,
                       notified=CASE WHEN :over THEN notified
                         WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
-                        AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END
+                        AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notified ELSE 0 END,
+                      notice=CASE WHEN :over THEN notice
+                        WHEN state!='stopped' AND want_id=:want_id AND printing=:printing AND title=:title
+                        AND bid=:bid AND delivery=:delivery AND ends=:ends THEN notice ELSE :ticket END
                       WHERE state='expired' OR (state='review' AND revision!=:revision)
                          OR (state='stopped' AND notified=1)""",
                 dict(q, ticket=secrets.token_urlsafe(24), now=now),
@@ -318,11 +321,13 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
         # later sweep recover after a crash. Only a successful send sets notified.
         now = int(time.time())
         until = now + 300
+        # A claim still set is a crash in the send. Its open receipt would block a retry for good.
+        notice = secrets.token_urlsafe(24) if row["notifying_until"] else row["notice"]
         with db.tx() as c:
             claimed = c.execute(
-                """UPDATE snipes SET notifying_until=? WHERE ticket=? AND state=?
+                """UPDATE snipes SET notifying_until=?,notice=? WHERE ticket=? AND state=?
                       AND notified=0 AND notifying_until<=?""",
-                (until, row["ticket"], row["state"], now),
+                (until, notice, row["ticket"], row["state"], now),
             ).rowcount
         if not claimed:
             continue
@@ -336,29 +341,44 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
             f"${(bid+row['delivery'])/100:.2f} with delivery before taxes and fees. "
             f"Ends {ends:%a %d %b %H:%M %Z}."
         )
-        status = ""
+        receipt = delivery.Result((), "unknown")
         try:
-            status = notify.send(
-                s.common.apprise_urls,
+            # FieldKit keeps a receipt for each destination. A retry of the same notice and state
+            # asks only those that refused it.
+            receipt = delivery.deliver(
+                db,
+                s.common,
+                f"snipe/{i}/{notice}/{row['state']}",
                 LABELS[row["state"]] if row["manual_kind"] else f"PSA 10 · {LABELS[row['state']]}",
                 body,
                 s.common.link(f"/snipes/{i}") if s.snipe_origin else "",
                 "Review snipe",
-                db=db,
-                common=s.common,
                 open=f"deals/{i}/{row['manual_kind'] or 'psa'}",
                 collapse=f"snipe/{i}",
             )
         finally:
+            # As for notify.send, the phone alone decides only when there is no channel.
+            status = receipt.required
+            # Only plain refusals keep the receipts. After a send the next alert is another one.
+            # FieldKit never repeats an unknown outcome, so that alert goes everywhere again: a
+            # repeat is better than an alert lost.
+            keep = status == "failed" and receipt.phone != "unknown"
             db.run(
-                """UPDATE snipes SET notified=?,notifying_until=0
+                """UPDATE snipes SET notified=?,notifying_until=0,notice=?
                       WHERE ticket=? AND state=? AND notifying_until=?""",
                 int(status == "sent"),
+                notice if keep else secrets.token_urlsafe(24),
                 row["ticket"],
                 row["state"],
                 until,
             )
-        results.append(status)
+        # health.DELIVERED reads the word before the colon: either is an alert still due.
+        results.append(
+            {
+                "failed": "failed: a snipe alert was refused",
+                "unknown": "failed: a snipe alert was not confirmed",
+            }.get(status, status)
+        )
     return results
 
 
@@ -440,12 +460,13 @@ def accept_draft(c: sqlite3.Connection, s: Settings, item: str, ticket: str, now
     # Only a confirmed approval reaches here. Never replace an existing reservation.
     changed = c.execute(
         """INSERT INTO snipes(item_id,want_id,title,printing,bid,delivery,median,sales,ends,
-                      revision,ticket,state,updated,manual_kind)
+                      revision,ticket,state,updated,manual_kind,notice)
                       VALUES(:item_id,:want_id,:title,:printing,0,:delivery,0,0,:ends,
-                      :revision,:ticket,'review',:now,:kind)
+                      :revision,:ticket,'review',:now,:kind,:ticket)
                       ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,
                       delivery=:delivery,median=0,sales=0,ends=:ends,revision=:revision,ticket=:ticket,
-                      state='review',updated=:now,manual_kind=:kind,notified=0,notifying_until=0
+                      state='review',updated=:now,manual_kind=:kind,notified=0,notifying_until=0,
+                      notice=:ticket
                       WHERE state IN ('expired','skipped','stopped')""",
         dict(r, ticket=ticket, now=now),
     )

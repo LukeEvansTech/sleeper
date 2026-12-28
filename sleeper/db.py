@@ -313,6 +313,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # A sweep and the approval worker can both see the same unsent result.
     fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
     fkdb.add_column(c, "snipes", "manual_kind", "TEXT")
+    # What the receipts of an unsent alert are kept under. '' is an alert from before the column.
+    fkdb.add_column(c, "snipes", "notice", "TEXT NOT NULL DEFAULT ''")
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")

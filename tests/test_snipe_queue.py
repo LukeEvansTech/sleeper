@@ -58,7 +58,7 @@ def test_queue_photos_and_review(env):
 def test_pending_bid_refresh_leaves_open_editor_alone(env):
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
-               sales,ends,revision,'other','checking',1,updated,0,NULL FROM snipes""",
+               sales,ends,revision,'other','checking',1,updated,0,NULL,'' FROM snipes""",
         snipes.printing(env.w | {"who": "Another"}),
     )
     listing = env.client.get("/snipes")
@@ -73,7 +73,7 @@ def test_pending_bid_refresh_leaves_open_editor_alone(env):
 def test_dismiss_only_the_reviewed_ticket(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',1,updated,0,NULL FROM snipes""")
+               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'' FROM snipes""")
     assert "Skip auction" not in env.client.get("/snipes?review=123456789013").text
     assert 'name="bid"' not in env.client.get(f"/snipes?review={ITEM}").text
     page = env.client.get("/snipes?p=2").text
@@ -185,7 +185,7 @@ def test_queue_search_reads_every_page_and_keeps_the_search(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,'Pokémon Óld Pike',printing,bid,delivery,
-               median,sales,ends,revision,'other','closed',1,updated,0,NULL FROM snipes"""
+               median,sales,ends,revision,'other','closed',1,updated,0,NULL,'' FROM snipes"""
     )
     first = env.client.get("/snipes").text
     assert PATH in first and "123456789013" not in first and 'data-live="reserved results"' in first
@@ -217,7 +217,7 @@ def test_a_bid_being_placed_does_not_drop_the_search(env):
     from playwright.sync_api import sync_playwright
 
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,'Old Pike',printing,bid,delivery,
-               median,sales,ends,revision,'other','sending',1,unixepoch(),0,NULL FROM snipes""")
+               median,sales,ends,revision,'other','sending',1,unixepoch(),0,NULL,'' FROM snipes""")
 
     reads = []
 

@@ -4,6 +4,7 @@ import html
 import re
 import smtplib
 import time
+import urllib.parse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -364,6 +365,30 @@ def test_a_block_link_in_a_mail_already_sent_still_works_and_undo_puts_it_back(e
     )
     assert "Put back" in back.text and not db.blocked()
     assert db.one("SELECT active FROM listings WHERE item_id = '2'")["active"] == 1
+
+
+def test_an_undo_leaves_a_later_block_that_got_the_same_row(env):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    path = pages.mail_link(db, s.common, "/mail/block", item="1", kind="psa")
+    path = path.removeprefix("https://sleeper.example")
+    here = {"Origin": "https://sleeper.example"}
+
+    def undo(page):
+        form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page.text))
+        return client.post("/mail/block", data=form | {"undo": "1"}, headers=here).text
+
+    first = client.post(
+        "/mail/block",
+        data=dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(path).query)),
+        headers=here,
+    )
+    assert "Put back" in undo(first)
+    client.post("/deal/1/psa/block", data={"reason": "again"}, headers=here)
+    db.run("UPDATE blocked SET created = '2099-01-01 00:00:00'")  # later than the first
+    assert db.one("SELECT rowid AS n FROM blocked")["n"] == 1  # the number the first one had
+    assert "Left as it is" in undo(first) and db.blocked() == {"1"}
+    assert db.one("SELECT active FROM listings WHERE item_id = '1'")["active"] == 0
 
 
 def test_an_unsent_mail_sends_one_quiet_alert_until_one_goes_out(env, monkeypatch):

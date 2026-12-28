@@ -17,6 +17,7 @@ from fieldkit import notify, runs
 from fieldkit.llm import LLM
 
 from . import (
+    ending,
     fresh,
     health,
     match,
@@ -220,8 +221,9 @@ def retire_unsearched(db: DB, w: dict) -> None:
 
 
 def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], run_id: int) -> None:
-    """Check official art for deals, scarce slabs and otherwise eligible low bids."""
+    """Check official art for deals, scarce slabs, fair auctions and otherwise eligible low bids."""
     scarce = {r["item_id"] for x in fresh.candidates(db, run_id).values() for r in x}
+    scarce |= {r["item_id"] for r in ending.auctions(db, run_id, wants, context(db)[0])}
     extra = scarce | snipes.candidates(db, s, run_id, checked=False).keys()
     rows = db.all(
         "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
@@ -697,6 +699,28 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     return sent, ", ".join(sorted(set(results)))
 
 
+def alert_ending(db: DB, s: Settings, run_id: int, wants: dict[int, dict], status: str) -> str:
+    """One quiet alert for each auction at a fair price that ends soon, once; the sweep's alert
+    status with theirs added. They are no deals, so they are not counted as such."""
+    results = []
+    for r in ending.auctions(db, run_id, wants, context(db)[0]):
+        w = wants[r["want_id"]]
+        if not (fresh.photo_ok(r) and fresh.label_ok(r, w, s)):
+            continue
+        headline, facts = ending.words(r, w)
+        key = f"{r['item_id']}/{r['kind']}"
+        told = notify.compose("FAIR PRICE", headline, [x for x in facts if x], "deal")
+        res = _tell(
+            db, s, told, f"/deal/{key}", f"deals/{key}", collapse=key, priority=notify.QUIET
+        )
+        results.append(res)
+        if res == "sent":
+            _mark(db, r, run_id)
+    if not results:
+        return status
+    return ", ".join(sorted(set(results + ([] if status == "nothing new" else [status]))))
+
+
 def _tell(db: DB, s: Settings, words: tuple[str, str, str], path: str, opens: str, **more) -> str:
     """One alert (title, body, button) to the channels and the phone, kept in the history."""
     c = s.common
@@ -928,6 +952,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             sent, status = baseline(db, s, run_id, deals)
         elif notify_on:
             sent, status = alert(db, s, run_id, by_id)
+            status = alert_ending(db, s, run_id, by_id, status)
         else:
             sent, status = 0, "off for this run"
         if tracking and notify_on:

@@ -288,6 +288,20 @@ def _market_rating(total: float, median: float) -> str:
     return "high"
 
 
+FAIR_SALES = 3  # sales a median needs before an auction over the max bid is called fair
+
+
+def fair_auction(total: float, comp: Comp, cheapest: float) -> bool:
+    """Is an auction's next bid a fair price: under the sold median, and at least 15% under the
+    cheapest copy to buy now? One far below the median is no price yet: it will be bid up."""
+    return (
+        comp.count >= FAIR_SALES
+        and total < comp.median
+        and _market_rating(total, comp.median) != "great"
+        and total <= cheapest * 0.85
+    )
+
+
 def _auction_outlook(usd: float, ship: float | None, median: float) -> str:
     if usd >= median:
         where = "at" if usd == median else "above"

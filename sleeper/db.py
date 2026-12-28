@@ -491,6 +491,17 @@ class DB(fkdb.DB):
         mine = self.owned()
         return [w for w in self.wants() if not w["_enabled"] and w["_id"] not in mine]
 
+    def still_on(self, wants: dict[int, dict]) -> dict[int, dict]:
+        """The wants a sweep read, without those paused, marked owned or deleted since. One it read
+        as paused stays while it is: the sweep was started for its bargains."""
+        on = {w["_id"] for w in self.wants(enabled_only=True)}
+        asleep = {w["_id"] for w in self.asleep()}
+        return {
+            i: w
+            for i, w in wants.items()
+            if i in on or (i in asleep and not w.get("_enabled", True))
+        }
+
     @staticmethod
     def want_again(c: sqlite3.Connection, want_id: int) -> None:
         c.execute("DELETE FROM owned WHERE want_id = ?", (want_id,))

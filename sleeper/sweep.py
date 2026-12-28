@@ -918,7 +918,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             found += offers
             for x in (found, sold):  # a tie between two prints goes to the first
                 x.sort(key=lambda f: f["want_id"])
-            uniq = assign(db, found, by_id)
+            on = db.still_on(by_id)  # one paused or bought during the searches does not come back
+            uniq = assign(db, [f for f in found if f["want_id"] in on], by_id)
             store(db, run_id, list(uniq.values()), sold, searched + ct_reads)
             for w in wants:
                 retire_unsearched(db, w)
@@ -944,6 +945,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
         if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
             snipes.update(db, s, run_id)
+        by_id = db.still_on(by_id)  # nor is one stopped since then told of
         row = db.one("SELECT count(*) AS n FROM feed_listings WHERE last_run = ? AND deal", run_id)
         deals = row["n"] if row else 0
         first = not db.get("baseline_done", False) and not only and not want_ids

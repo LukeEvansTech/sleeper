@@ -392,8 +392,21 @@ def test_the_want_form_keeps_a_grade_buckets_ceiling():
     form["extra"] = '{"grades": "any", "max": {"g9": 50, "any": 300}}'
     assert wantform.spec_from_form(form)["max"] == {"g9": 50, "any": 150.0}
     form["extra"] = '{"grades": "any", "max": {"g9": "oops"}}'
-    with pytest.raises(ValueError, match="grade's ceiling"):
+    with pytest.raises(ValueError, match="ceiling in Advanced JSON"):
         wantform.spec_from_form(form)
+
+
+def test_an_unchanged_save_keeps_every_ceiling_without_a_box():
+    from sleeper import wantform
+
+    w = {"who": "Duncan Idaho", "set": "DUNE", "q": "duncan idaho psa"}
+    w |= {"max": {"-": 30, "2": 90.0, "g9": 50}, "rawmax": {"-": 5, "any": 8.0}}
+    form = {k: w[k] for k in ("who", "set", "q")} | {"extra": wantform.advanced(w)}
+    form |= {f"{p}_{b}": str(w[p].get(b, "")) for p in ("max", "rawmax") for b in wantform.BUCKETS}
+    assert wantform.spec_from_form(form)["max"] == w["max"]
+    assert wantform.spec_from_form(form)["rawmax"] == w["rawmax"]
+    form["extra"] = "{}"  # taken out of Advanced: gone
+    assert wantform.spec_from_form(form)["max"] == {"2": 90.0}
 
 
 def test_a_slab_titled_with_a_grade_but_no_grader_is_not_a_raw_copy():

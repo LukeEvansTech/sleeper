@@ -83,8 +83,13 @@ OTHER_GRADER = re.compile(
 )
 # a grade written straight after the grader ("PSA10") still names a slab
 # or a slab's grade with no grader named: a CGC "Pristine 10" sat on a raw search (2026-12-13)
+# TAG, ACE and ARS need a grade or a slab's word next to them here too: "Tag Team", "ACE SPEC".
 GRADED = re.compile(
-    r"\b(psa|bgs|cgc|tag|ace|beckett|sgc|ars)(?:\b|(?=\d))"
+    r"\b(psa|bgs|cgc|beckett|sgc)(?:\b|(?=\d))"
+    r"|\b(?:tag|ace|ars)[\s:)-]*(?:grad|slab|gem|pristine"
+    r"|(?:mint[\s:-]*)?\d{1,2}(?:\.5)?\b(?![-/.]\w))"
+    r"|\bgraded by (?:tag|ace|ars)\b"
+    r"|(?<![\w/.#-])(?:10|[1-9](?:\.5)?)\s*\(?(?:tag|ace|ars)\b(?!\s+(?:team|spec)\b)"
     r"|\b(?:pristine|gem[- ]?(?:mint|mt))\s*10\b",
     re.I,
 )

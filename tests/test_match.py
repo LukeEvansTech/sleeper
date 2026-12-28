@@ -465,3 +465,41 @@ def test_a_prospect_is_known_however_the_seller_writes_psa_10():
     ):
         assert match.why_dropped(w, "psa", t, "") == "prospect", t
     assert match.keep(w, "psa", "Hoopa 155/XY-P PSA-10 READY TO SHIP", "")
+
+
+def test_tag_ace_and_ars_are_graders_only_before_a_grade():
+    w = {"_id": 1, "set": "PKM", "who": "Any", "q": "x psa 10", "rawq": "x", "nostar": True}
+    for t in (
+        "Pikachu & Zekrom GX Tag Team 33/181 Team Up NM",
+        "Pikachu & Zekrom GX (Tag Team) SM168 Black Star Promo",
+        "Gengar & Mimikyu TAG TEAM GX 53/181 Ultra Rare",
+        "Prime Catcher ACE SPEC 157/162 Temporal Forces NM",
+        "Master Ball ACE SPEC Rare Holo Near Mint",
+        "Gengar & Mimikyu SM 9 TAG TEAM 53/181",
+        "Pikachu & Zekrom GX #33 Tag Team",
+        "Final Fantasy Ace 10-131S NM",
+        "Final Fantasy Ace Mint condition",
+        "Ungraded Tag Team Reshiram & Charizard GX 20/214",
+    ):
+        assert match.why_dropped(w, "raw", t, "") is None, t
+    for t in (
+        "TAG 10 Pikachu",
+        "TAG10 Pikachu",
+        "TAG-9 Pikachu",
+        "Pikachu TAG: 8.5",
+        "Pikachu TAG GEM MINT 10",
+        "Pikachu TAG Mint 9",
+        "Pikachu TAG Pristine",
+        "Pikachu TAG Graded",
+        "Pikachu ACE slab",
+        "Pikachu graded by TAG",
+        "Pikachu ACE Grading 10",
+        "Pikachu & Zekrom GX Tag Team 33/181 TAG 10",
+        "Pikachu & Zekrom GX Tag Team 33/181 PSA 9",
+        "Pikachu & Zekrom GX Tag Team 33/181 CGC9.5",
+        "Pikachu ARS 10+",
+        "Pikachu 9.5 TAG",
+        "Pikachu 10 (TAG)",
+        "Pikachu & Zekrom GX Tag Team 33/181 9 TAG",
+    ):
+        assert match.why_dropped(w, "raw", t, "") == "graded", t

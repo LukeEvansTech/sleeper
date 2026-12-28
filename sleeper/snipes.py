@@ -280,7 +280,7 @@ def update(db: DB, s: Settings, run_id: int) -> None:
                       revision,ticket,state,updated)
                       VALUES(:item_id,:want_id,:title,:printing,:bid,:delivery,:median,:sales,:ends,
                       :revision,:ticket,'review',:now)
-                      ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,bid=:bid,
+                      ON CONFLICT(item_id) DO UPDATE SET manual_kind=NULL,want_id=:want_id,title=:title,printing=:printing,bid=:bid,
                       delivery=:delivery,median=:median,sales=:sales,ends=:ends,revision=:revision,
                       ticket=:ticket,state='review',updated=:now,notifying_until=0,
                       notified=CASE WHEN :over THEN notified
@@ -306,7 +306,7 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
     results = []
     for row in db.all(
         """SELECT s.*, l.usd, l.bids, l.active FROM snipes s
-             LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+             LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')
              WHERE s.notified=0 AND
              ((s.state IN ('scheduled','uncertain','stopped') AND (s.item_id=? OR ?=''))
               OR (s.state='review' AND l.active AND l.last_run=?))""",
@@ -340,13 +340,13 @@ def tell(db: DB, s: Settings, run_id: int | None = None, item: str = "") -> list
         try:
             status = notify.send(
                 s.common.apprise_urls,
-                f"PSA 10 · {LABELS[row['state']]}",
+                LABELS[row["state"]] if row["manual_kind"] else f"PSA 10 · {LABELS[row['state']]}",
                 body,
                 s.common.link(f"/snipes/{i}") if s.snipe_origin else "",
                 "Review snipe",
                 db=db,
                 common=s.common,
-                open=f"deals/{i}/psa",
+                open=f"deals/{i}/{row['manual_kind'] or 'psa'}",
                 collapse=f"snipe/{i}",
             )
         finally:
@@ -378,8 +378,89 @@ class BidRange(NamedTuple):
         return bid >= self.minimum
 
 
+def manual_terms(c: sqlite3.Connection, s: Settings, item: str, kind: str) -> tuple[dict, dict]:
+    """A user-selected listing, independent of automatic PSA recommendations."""
+    row = c.execute(
+        """SELECT * FROM feed_listings WHERE item_id=? AND kind=? AND active AND auction
+           AND item_id NOT IN (SELECT item_id FROM blocked)
+           AND item_id NOT IN (SELECT item_id FROM outcomes WHERE status IN ('sold','unsold'))""",
+        (item, kind),
+    ).fetchone()
+    if not row or not re.fullmatch(r"[0-9]{9,15}", item):
+        raise Refused("This auction is no longer available.")
+    r = dict(row)
+    w = DB.read_want(c, r["want_id"])
+    if not w or not w["_enabled"] or w["_owned"] or overlaps(printing(w), owned_prints(c)):
+        raise Refused("This card is already held or no longer wanted.")
+    if r["cur"] != "USD" or r["ship"] is None or not 0 <= r["ship"] < math.inf:
+        raise Refused("Bidding needs a USD auction with a known delivery cost.")
+    if (value.hours_left(r) or 0) * 3600 <= BUFFER.total_seconds():
+        raise Refused("The auction end is unknown or too close.")
+    if (
+        not r["img"]
+        or not r["gallery"]
+        or r["changed_photo"]
+        or not re.fullmatch(r"[0-9]+ bids?", r["bids"])
+        or not 0 < r["usd"] < math.inf
+    ):
+        raise Refused("Wait for Sleeper to check this listing again.")
+    basis = [
+        r[k]
+        for k in (
+            "item_id",
+            "kind",
+            "title",
+            "usd",
+            "ship",
+            "bids",
+            "ends",
+            "img",
+            "gallery",
+            "star",
+            "cap",
+        )
+    ]
+    r.update(
+        printing=printing(w),
+        delivery=round(r["ship"] * 100),
+        revision=fingerprint(json.dumps([basis, w, s.snipes.username], sort_keys=True)),
+    )
+    return r, w
+
+
+def accept_draft(c: sqlite3.Connection, s: Settings, item: str, ticket: str, now: int) -> None:
+    draft = c.execute(
+        "SELECT * FROM bid_drafts WHERE item_id=? AND ticket=? AND expires>?", (item, ticket, now)
+    ).fetchone()
+    if not draft:
+        raise Refused("This proposal changed. Review it again.")
+    r, _ = manual_terms(c, s, item, draft["kind"])
+    if r["revision"] != draft["revision"]:
+        raise Refused("The auction changed. Review it again.")
+    # Only a confirmed approval reaches here. Never replace an existing reservation.
+    changed = c.execute(
+        """INSERT INTO snipes(item_id,want_id,title,printing,bid,delivery,median,sales,ends,
+                      revision,ticket,state,updated,manual_kind)
+                      VALUES(:item_id,:want_id,:title,:printing,0,:delivery,0,0,:ends,
+                      :revision,:ticket,'review',:now,:kind)
+                      ON CONFLICT(item_id) DO UPDATE SET want_id=:want_id,title=:title,printing=:printing,
+                      delivery=:delivery,median=0,sales=0,ends=:ends,revision=:revision,ticket=:ticket,
+                      state='review',updated=:now,manual_kind=:kind,notified=0,notifying_until=0
+                      WHERE state IN ('expired','skipped','stopped')""",
+        dict(r, ticket=ticket, now=now),
+    )
+    if not changed.rowcount:
+        raise Refused("Check the existing snipe before bidding again.")
+    c.execute("DELETE FROM bid_drafts WHERE item_id=?", (item,))
+
+
 def current(c: sqlite3.Connection, db: DB, s: Settings, q: dict) -> BidRange | None:
     """Recompute from current data. The approval and submission checks hold a write lock."""
+    if kind := q.get("manual_kind"):
+        r, _ = manual_terms(c, s, q["item_id"], kind)
+        if r["revision"] != q["revision"]:
+            return None
+        return BidRange(next_bid(r), 0, {})
     w = DB.read_want(c, q["want_id"])
     r = c.execute(
         """SELECT * FROM listings WHERE item_id=? AND kind='psa' AND want_id=?
@@ -471,9 +552,11 @@ def decide(
     now = int(time.time())
     with db.tx() as c:
         c.execute("BEGIN IMMEDIATE")
+        if action == "approve" and bid is not None and ticket.startswith("manual-"):
+            accept_draft(c, s, item, ticket, now)
         row = c.execute(
             """SELECT s.*, l.ends AS listing_end FROM snipes s
-                   LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+                   LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')
                    WHERE s.item_id=? AND s.ticket=?""",
             (item, ticket),
         ).fetchone()
@@ -519,7 +602,11 @@ def submit(db: DB, s: Settings, q: dict) -> None:
         try:
             if time.time() - now > 90:
                 return False
-            listing = db.one("SELECT * FROM listings WHERE item_id=? AND kind='psa'", item)
+            listing = db.one(
+                "SELECT * FROM listings WHERE item_id=? AND kind=?",
+                item,
+                q.get("manual_kind") or "psa",
+            )
             if not listing or not has_recipient(db, s) or not live(s, q, dict(listing)):
                 return False
             with db.tx() as c:

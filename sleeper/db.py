@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS snipes (
     notified INTEGER NOT NULL DEFAULT 0,
     updated INTEGER NOT NULL
 );
+-- Opening a manual review creates no reservation or entry in Snipes.
+CREATE TABLE IF NOT EXISTS bid_drafts (
+    item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, revision TEXT NOT NULL,
+    ticket TEXT NOT NULL, expires INTEGER NOT NULL
+);
 -- A result belongs to a Gixen account, even for snipes placed outside Sleeper.
 CREATE TABLE IF NOT EXISTS snipe_results (
     account TEXT NOT NULL,
@@ -307,6 +312,7 @@ def retire_worn_offers(c: sqlite3.Connection) -> None:
 def migrate(c: sqlite3.Connection) -> None:
     # A sweep and the approval worker can both see the same unsent result.
     fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
+    fkdb.add_column(c, "snipes", "manual_kind", "TEXT")
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")

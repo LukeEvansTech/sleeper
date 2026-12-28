@@ -189,12 +189,13 @@ class Index:
                 if remote.get(item) in (None, "check", "outbid"):
                     remote[item] = result["result"]
         self.bids: dict[str, dict] = {}
+        self.manual_kinds: dict[str, str] = {}
         with db.tx() as c:
             c.execute("BEGIN")
             self.reserved = snipes.reserved(c)[0] / 100
             rows = c.execute(
                 """SELECT s.*, l.ends AS listing_end, l.active, l.usd, l.bids FROM snipes s
-                   LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+                   LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')
                    WHERE state IN (?,?,?,?) OR (? AND state='review')""",
                 (*snipes.RESERVED, s.sniping),
             )
@@ -216,6 +217,8 @@ class Index:
                         state == "uncertain" and remote.get(item) in RESULTS
                     ):
                         state = remote.get(item, "check")
+                if q["manual_kind"]:
+                    self.manual_kinds[item] = q["manual_kind"]
                 self.bids[item] = {
                     "title": q["title"],
                     "state": state,
@@ -246,7 +249,7 @@ class Index:
         favourites = []
         for row in rows:
             if bid := self.bids.get(row["item_id"]):
-                if "kind" not in bid or row["kind"] == "psa":
+                if "kind" not in bid or row["kind"] == self.manual_kinds.get(row["item_id"], "psa"):
                     bid["kind"] = row["kind"]
                     bid["image"] = pictures.url(row)
                     bid["image_full"] = pictures.preview(row)

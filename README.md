@@ -417,6 +417,12 @@ The `/api/v1` routes give a phone app the same figures the pages show. Prices ar
 `total` includes known delivery. CardTrader listings have IDs starting with `ct`, a null
 `delivery` and an asking price before delivery and fees in `total`.
 
+On the phone, Add to Gixen requests `GET /api/v1/snipes/{item}?manual={kind}` for an
+auction without a proposal. This returns an editable USD bid and a ten-minute ticket.
+It does not reserve money or enter the auction in Snipes. Only the signed-in approval
+POST with the exact bid can do that. Manual selection replaces automatic PSA screening.
+The server still checks the listing, delivery, minimum bid and reservations before submission.
+
 For a bid review, `GET /api/v1/snipes/{item}` includes a nullable `market` with the window,
 median, sale count, recent sales, fixed-price listings and the suggestion explanation.
 The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision

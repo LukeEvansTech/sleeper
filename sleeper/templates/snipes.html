@@ -18,7 +18,7 @@
 <section class="panel">
   <div class="scroll">
     <table>
-      <thead><tr><th>PSA 10 auction</th><th class="r">Bid</th><th class="r">Actions</th></tr></thead>
+      <thead><tr><th>{{ "Auction" if rows | selectattr("manual_kind") | list else "PSA 10 auction" }}</th><th class="r">Bid</th><th class="r">Actions</th></tr></thead>
       <tbody>
       {% for q in rows %}
         {% set pending = enabled and q.state == "review" %}

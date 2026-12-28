@@ -328,26 +328,20 @@ def _slab_due(r: Any, photo_name: str, want: dict | None = None) -> str:
     return "1" if slab.stale(v, want) else "~"  # read before labels were checked for this
 
 
-def _bare(read: dict, lang: dict | str | None) -> bool:
-    """Has this listing been seen as a bare card, with no PSA slab read since?"""
-    return bool(read.get("hold")) or (
-        "failed" not in read and slab.wrong(read, lang) == slab.NO_SLAB
-    )
-
-
 def _primary(item_id: str, photo_name: str) -> bool:
     """Was this the listing's main photo? Gallery photos are saved as <item>_<n>.jpg."""
     return photo_name in ("", f"{item_id}.jpg")
 
 
 def _block(c: Any, item_id: str, why: str) -> None:
-    """Block a listing for good and take it off the live and deal lists, inside the caller's tx.
-    A photo with no slab only holds the deal: the slab may be in a photo that was not read."""
-    if why == slab.NO_SLAB:
+    """Take a listing off for good, or off this want, or off the deals, inside the caller's tx."""
+    if slab.for_another(why):
+        printings.off_slab(c, item_id)
+    elif why == slab.NO_SLAB:  # the slab may be in a photo that was not read
         c.execute("UPDATE listings SET deal = 0 WHERE item_id = ? AND kind = 'psa'", (item_id,))
-        return
-    c.execute("INSERT OR REPLACE INTO blocked (item_id, reason) VALUES (?, ?)", (item_id, why))
-    c.execute("UPDATE listings SET active = 0, deal = 0 WHERE item_id = ?", (item_id,))
+    else:
+        c.execute("INSERT OR REPLACE INTO blocked (item_id, reason) VALUES (?, ?)", (item_id, why))
+        c.execute("UPDATE listings SET active = 0, deal = 0 WHERE item_id = ?", (item_id,))
 
 
 def lang_check(db: DB, s: Settings, run_id: int) -> int:
@@ -446,7 +440,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         key = _slab_due(r, art.get("photo") or "", langs.get(r["want_id"]))
         if key != "~":
             prev = json.loads(r["slab"]) if r["slab"] else {}
-            if _bare(prev, langs.get(r["want_id"])):
+            if slab.bare(prev, langs.get(r["want_id"])):
                 with db.tx() as c:  # a known bare card stays held until a new read clears it
                     _block(c, r["item_id"], slab.NO_SLAB)
             due.append((0 if r["deal"] else 1, key, r, art))
@@ -473,7 +467,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
         lang = langs.get(r["want_id"])
         if calls >= MAX_SLAB_READS:
             prev = json.loads(r["slab"]) if r["slab"] else {}
-            unfinished = prev.get("pending") or _bare(prev, lang) or slab.stale(prev, lang)
+            unfinished = prev.get("pending") or slab.bare(prev, lang) or slab.stale(prev, lang)
             if r["deal"] and (not r["slab"] or unfinished):  # unread or unfinished: no alert yet
                 db.run(
                     "UPDATE listings SET deal = 0 WHERE item_id = ? AND kind = ?",
@@ -483,7 +477,7 @@ def slab_check(db: DB, s: Settings, run_id: int) -> int:
             continue
         prev = json.loads(r["slab"]) if r["slab"] else {}
         pending = bool(prev.get("pending"))  # owes a read of the main photo: go straight to it
-        bare = _bare(prev, lang)  # seen as a bare card, with no PSA slab read since
+        bare = slab.bare(prev, lang)  # seen as a bare card, with no PSA slab read since
         main_path = s.photos_dir / f"{r['item_id']}.jpg"
         photo = s.photos_dir / art["photo"] if art.get("photo") and not pending else None
         if not (photo and photo.exists()):
@@ -629,12 +623,12 @@ def verdict_for(db: DB, s: Settings, listing: dict, w: dict, cmp: dict, pop: lis
 
 
 def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int, str]:
-    """Alert each deal, and each PSA 10 of a scarce card, once (and again 10% cheaper): (count, status)."""
+    """Alert each deal and scarce PSA 10 once, and again 10% cheaper or once a deal: (count, status)."""
     scarce = fresh.scarce(db, s, run_id)
     rows = [
         dict(r)
         for r in db.all(
-            """SELECT l.*, a.usd AS alerted_usd FROM feed_listings l
+            """SELECT l.*, a.usd AS alerted_usd, a.deal AS was_deal FROM feed_listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
                WHERE l.active = 1 AND l.last_run = ?
                  AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))""",
@@ -645,7 +639,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     news = []
     for r in rows:
         w = wants.get(r["want_id"])
-        if not w or not fresh.due(r, w, r["alerted_usd"]):
+        if not w or not fresh.due(r, w, r["alerted_usd"], r["was_deal"]):
             continue
         if not w.get("_enabled", True) and not fresh.can_retry(db, r):
             continue
@@ -666,7 +660,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     for r, v in scored[:alone]:
         art = json.loads(r["art"]) if r["art"] else {}
         tag = {"match": "art ✓", "unclear": "art ?"}.get(art.get("verdict", ""), "")
-        drop = " (price drop)" if r["alerted_usd"] else ""
+        drop = " (price drop)" if value.landed(r) < (r["alerted_usd"] or 0) else ""
         warn = match.caution(wants.get(r["want_id"]) or {}, r["kind"])
         facts = [
             warn and f"⚠ Fake risk: {warn}",
@@ -705,7 +699,7 @@ def alert_ending(db: DB, s: Settings, run_id: int, wants: dict[int, dict], statu
     results = []
     for r in ending.auctions(db, run_id, wants, context(db)[0]):
         w = wants[r["want_id"]]
-        if not (fresh.photo_ok(r) and fresh.label_ok(r, w, s)):
+        if not (fresh.photo_ok(r, printings.kept(db)) and fresh.label_ok(r, w, s)):
             continue
         key = f"{r['item_id']}/{r['kind']}"
         told, quiet = ending.words(r, w), notify.QUIET
@@ -743,7 +737,7 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
         told = [
             dict(r)
             for r in db.all(
-                "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
+                "SELECT item_id, kind, usd, ship, art, deal FROM feed_listings WHERE last_run = ? AND deal = 1",
                 run_id,
             )
             # A provisional photo mismatch stays out of the ledger so a later match can alert.
@@ -758,10 +752,10 @@ def _mark(db: DB, rows: list[dict], run_id: int, *, deal: bool = True, first: bo
     page and the summary list as deals. ``first``: the alert was the first sweep's summary."""
     with db.tx() as c:
         c.executemany(
-            "INSERT INTO alerts (item_id, kind, usd, run_id) VALUES (?, ?, ?, ?) "
+            "INSERT INTO alerts (item_id, kind, usd, run_id, deal) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(item_id, kind) DO UPDATE SET usd = excluded.usd, run_id = excluded.run_id, "
-            "sent = datetime('now')",
-            [(r["item_id"], r["kind"], r["usd"] + (r.get("ship") or 0), run_id) for r in rows],
+            "deal = excluded.deal, sent = datetime('now')",
+            [(r["item_id"], r["kind"], value.landed(r), run_id, r["deal"]) for r in rows],
         )
         if deal:
             c.executemany(
@@ -918,7 +912,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             found += offers
             for x in (found, sold):  # a tie between two prints goes to the first
                 x.sort(key=lambda f: f["want_id"])
-            uniq = assign(db, found, by_id)
+            on = db.still_on(by_id)  # one paused or bought during the searches does not come back
+            uniq = assign(db, [f for f in found if f["want_id"] in on], by_id)
             store(db, run_id, list(uniq.values()), sold, searched + ct_reads)
             for w in wants:
                 retire_unsearched(db, w)
@@ -944,6 +939,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             say(f"language check: {lang_check(db, s, run_id)} raw cards in another language")
         if tracking := snipes.tracking(db, s):  # Recover bids even if eBay is down.
             snipes.update(db, s, run_id)
+        by_id = db.still_on(by_id)  # nor is one stopped since then told of
         row = db.one("SELECT count(*) AS n FROM feed_listings WHERE last_run = ? AND deal", run_id)
         deals = row["n"] if row else 0
         first = not db.get("baseline_done", False) and not only and not want_ids

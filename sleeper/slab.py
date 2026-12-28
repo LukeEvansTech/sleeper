@@ -25,6 +25,7 @@ GRADERS = {"PSA", "CGC", "BGS", "SGC", "TAG", "ACE", "ARS", "OTHER", "NONE"}
 LANGS = {"JAPANESE", "CHINESE", "KOREAN", "INDONESIAN"}
 NO_SLAB = "no slab in the photo"
 NOT_FOIL = "slab does not say foil"
+SAYS = "slab says "  # and a language
 PROMPT_V = 2  # 2: sure may be true for NONE when the photo shows a bare card
 
 PROMPT = """This is a photo from an eBay listing of a graded trading card. Read the grading label on
@@ -137,6 +138,12 @@ def unsure(v: dict, want: dict | None = None) -> bool:
     return not v.get("sure") or v.get("grader") == "NONE" or not grade_of(v) or no_finish
 
 
+def for_another(why: str) -> bool:
+    """Is a ``wrong`` answer about this want alone (the card's language, its finish)? A want for that
+    one may take the slab; another grader's or a lower grade is right for none."""
+    return why == NOT_FOIL or why.startswith(SAYS)
+
+
 def wrong(v: dict | None, want: dict | str | None = None, star: str = "-") -> str:
     """Why a slab read rules out a PSA listing of a want, or ''. The want may be given as its
     language alone (None: English); a want with ``foil`` set takes only a label that says foil.
@@ -152,9 +159,14 @@ def wrong(v: dict | None, want: dict | str | None = None, star: str = "-") -> st
     said = (v.get("lang") or "").upper()
     # Cached reads skip parse(): one stored by the pre-2026-11-13 prompt can still say OTHER.
     if said in LANGS and said.lower() != (lang or "english"):
-        return f"slab says {said.title()}"
+        return f"{SAYS}{said.title()}"
     grade = grade_of(v)
     if grade is not None and grade < float(match.grade_of(star)):
         return f"slab is PSA {v['grade']}"
     # Titles leave the finish out; the label does not (a null read is inconclusive).
     return NOT_FOIL if ask.get("foil") and v.get("foil") is False else ""
+
+
+def bare(read: dict, want: dict | str | None) -> bool:
+    """Has this listing been seen as a bare card, with no PSA slab read since?"""
+    return bool(read.get("hold")) or ("failed" not in read and wrong(read, want) == NO_SLAB)

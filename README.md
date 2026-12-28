@@ -163,7 +163,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   cheapest Buy It Now of the same grade. A lower bid is no price yet. A card with a ceiling of zero, and an auction
   already alerted or proposed as a snipe, are left out.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
-  (or a deal now 10% cheaper than when alerted) gets its own alert, up to
+  (or a deal now 10% cheaper than when alerted, or one first told of as a new PSA 10 or a fair-price
+  auction) gets its own alert, up to
   `SLEEPER_ALERT_INDIVIDUAL` per sweep; the rest go in one digest that opens the sweep's page. A
   listing whose photo does not match the official art is held back. A listing is marked alerted
   only after the send succeeds.

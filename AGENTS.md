@@ -75,6 +75,9 @@ holds what the code does not say.
   Titles leave the finish out, so the label read decides; a label whose finish could not be read is
   inconclusive and the listing stays. A raw copy has no label, so its title must say foil. The key
   is set in the spec, not on the want form.
+- **A slab whose label names another language or finish is taken off that want only** (`printings.wrong`
+  asks the label as last read, so it does not lapse). A want for that one takes it at the next search.
+  Another grader's slab or a lower grade is blocked for every want.
 - **A want with `"grades": "any"` in its spec takes a PSA slab of any grade.** A slab below 10 keeps
   `kind` `psa` and carries its grade in its star bucket (`g9`, `g8.5`, `g9s2` with two stars, from the title), so its
   ceiling (`max.g9`, else `max.any`), sold comps and trend never mix with the PSA 10s. The label

@@ -185,9 +185,8 @@ def test_a_japanese_slab_for_an_english_want_is_dropped(env, monkeypatch):
     run_id = db.one("SELECT max(id) AS n FROM runs")["n"]
     assert sweep.slab_check(db, s, run_id) == 1
     assert len(asked) == 2
-    assert db.one("SELECT reason FROM blocked WHERE item_id = '111'")["reason"] == (
-        "slab says Japanese"
-    )
+    assert db.one("SELECT active FROM listings WHERE item_id = '111'")["active"] == 0
+    assert not db.blocked()  # a want for the Japanese card may still take it
     assert db.one("SELECT active FROM listings WHERE item_id = '333'")["active"] == 1
     assert sweep.slab_check(db, s, run_id) == 0
     assert len(asked) == 2  # read once more, not every sweep

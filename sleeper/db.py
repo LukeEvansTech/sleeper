@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from fieldkit import db as fkdb
-from fieldkit import llm_cache, runs
+from fieldkit import llm_cache, notify, runs
 
 from . import match
 
@@ -279,6 +279,21 @@ RETIRE_PAUSED = (
 )
 
 
+# For the alerts sent before the column: the history has the words of the last 1,000. One headed as a
+# new PSA 10 or a fair auction was no deal, but for a fixed price within the ceiling. Any other
+# counts as a deal, so that none is told twice.
+TOLD_NO_DEAL = """
+    UPDATE alerts SET deal = 0 WHERE EXISTS (
+        SELECT 1 FROM listings l JOIN fk_notifications n
+        ON n.open = 'deals/' || l.item_id || '/' || l.kind
+        WHERE l.item_id = alerts.item_id AND l.kind = alerts.kind
+        AND (l.auction OR l.cap IS NULL OR alerts.usd > l.cap)
+        AND n.status = 'sent' AND n.sent BETWEEN datetime(alerts.sent, '-5 minutes') AND alerts.sent
+        AND (n.title LIKE 'FIRST PSA 10:%' OR n.title LIKE 'RARE PSA 10:%'
+             OR n.title LIKE 'FAIR PRICE:%'))
+"""
+
+
 def retire_worn_offers(c: sqlite3.Connection) -> None:
     """Retire older offers once, before the first sweep with condition filters."""
     if not c.execute(
@@ -338,6 +353,9 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "owned", "paid_currency", "TEXT")
     # the search had more results than are read (health.too_wide), 2026-12-28
     fkdb.add_column(c, "want_runs", "cut", "INTEGER NOT NULL DEFAULT 0")
+    # whether the listing was a deal when its alert was sent, 2026-12-28
+    if fkdb.add_column(c, "alerts", "deal", "INTEGER NOT NULL DEFAULT 1"):
+        c.execute(TOLD_NO_DEAL)
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
     retire_worn_offers(c)
 
@@ -345,7 +363,9 @@ def migrate(c: sqlite3.Connection) -> None:
 class DB(fkdb.DB):
     def __init__(self, path: Path):
         super().__init__(
-            path, SCHEMA + llm_cache.SCHEMA + runs.SCHEMA + REPORT_RUNS.schema, migrate
+            path,
+            SCHEMA + llm_cache.SCHEMA + notify.SCHEMA + runs.SCHEMA + REPORT_RUNS.schema,
+            migrate,
         )
 
     def defaults(self) -> dict:
@@ -470,6 +490,17 @@ class DB(fkdb.DB):
         """The paused wants, owned cards apart: not swept, but a PSA 10 under value.ASLEEP is still told."""
         mine = self.owned()
         return [w for w in self.wants() if not w["_enabled"] and w["_id"] not in mine]
+
+    def still_on(self, wants: dict[int, dict]) -> dict[int, dict]:
+        """The wants a sweep read, without those paused, marked owned or deleted since. One it read
+        as paused stays while it is: the sweep was started for its bargains."""
+        on = {w["_id"] for w in self.wants(enabled_only=True)}
+        asleep = {w["_id"] for w in self.asleep()}
+        return {
+            i: w
+            for i, w in wants.items()
+            if i in on or (i in asleep and not w.get("_enabled", True))
+        }
 
     @staticmethod
     def want_again(c: sqlite3.Connection, want_id: int) -> None:

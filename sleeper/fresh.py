@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 
 from fieldkit import scheduler
 
-from . import match, pricecharting, quota, slab, value
+from . import match, pricecharting, printings, quota, slab, value
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -106,9 +106,10 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     before a later one."""
     wants = {w["_id"]: w for w in db.wants()}
     known = turned_up(db)
+    kept = printings.kept(db)
     out = {}
     for wid, rows in candidates(db, run_id).items():
-        new = [r for r in rows if photo_ok(r) and label_ok(r, wants[wid], s)]
+        new = [r for r in rows if photo_ok(r, kept) and label_ok(r, wants[wid], s)]
         if new:
             r = min(new, key=lambda r: (r["first_run"], r["usd"] + (r["ship"] or 0)))
             before = known(wants[wid], r["star"], [x["item_id"] for x in rows])
@@ -116,8 +117,11 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     return out
 
 
-def photo_ok(r) -> bool:
-    """Was the photo looked at, and not found to be another print?"""
+def photo_ok(r, kept: dict[str, int]) -> bool:
+    """Was the photo looked at, and not found to be another print? One put back on its want
+    (``printings.kept``) has no photo check."""
+    if kept.get(r["item_id"]) == r["want_id"]:
+        return True
     return bool(r["art"]) and json.loads(r["art"]).get("verdict") not in ("differs", "unwanted")
 
 
@@ -144,13 +148,15 @@ def names(q: str, title: str) -> bool:
 MAX_FAILURES = 3
 
 
-def due(r: dict, w: dict, previous: float | None) -> bool:
-    """Repeat at ten percent off or when the delivered price first crosses the limit for this want."""
+def due(r: dict, w: dict, previous: float | None, was_deal: int | None = 1) -> bool:
+    """Repeat at ten percent off, when the delivered price first crosses the limit for this want, or
+    when one told of for another reason is now a deal. A paused want has the first two alone."""
     limit = value.under(w)
     return (
         previous is None
         or r["usd"] + (r["ship"] or 0) <= previous * 0.9
         or (previous >= limit and r["deal"] and value.bargain(r, limit))
+        or bool(r["deal"] and not was_deal and w.get("_enabled", True))
     )
 
 
@@ -203,7 +209,7 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
     ]
     known = {r["item_id"]: r for r in db.all("SELECT * FROM listings WHERE kind = 'psa'")}
     turned = turned_up(db)
-    skip = db.blocked()
+    skip, off = db.blocked(), printings.wrong(db, s)
     failures: dict[str, dict[int, int]] = {}
     for row in db.all("SELECT * FROM paused_deliveries"):
         failures.setdefault(row["item_id"], {})[row["cents"]] = row["failures"]
@@ -229,6 +235,8 @@ def look(db: DB, s: Settings, start: Callable[..., object], tried: Counter, sour
             }
             at = f"{r['id']} {usd + (ship or 0):g}"
             for w, q in wants:
+                if r["id"] in off.get(w["_id"], ()):
+                    continue
                 if not (names(q, r["title"]) and match.keep(w, "psa", r["title"], r["text"])):
                     continue
                 star = match.bucket(w, "psa", r["title"])

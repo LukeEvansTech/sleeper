@@ -82,6 +82,13 @@ def set_of(v) -> set[str]:
     return {str(x) for x in v} if isinstance(v, list) else set()
 
 
+def boxless(spec: dict, key: str) -> dict:
+    """The ceilings with no box on the form, a grade's ("g9") or no star's ("-"): Advanced shows
+    them, and a save keeps them as the spec has them."""
+    held = spec.get(key)
+    return {k: v for k, v in held.items() if k not in BUCKETS} if isinstance(held, dict) else {}
+
+
 def spec_from_form(form: dict) -> dict:
     """Build a want from the form; the Advanced JSON box carries every other key."""
     try:
@@ -127,12 +134,9 @@ def spec_from_form(form: dict) -> dict:
         except re.error as e:
             raise ValueError(f"pop.row is not a valid regular expression: {e}") from e
     for key, prefix in (("max", "max_"), ("rawmax", "rawmax_")):
-        # a grade bucket's ceiling ("g9") has no box on the form: it is kept as the spec has it
-        held = spec.get(key)
-        held = held if isinstance(held, dict) else {}
-        vals = {k: v for k, v in held.items() if k.startswith("g")}
+        vals = boxless(spec, key)
         if not all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in vals.values()):
-            raise ValueError("A grade's ceiling in Advanced JSON must be a number of zero or more")
+            raise ValueError("A ceiling in Advanced JSON must be a number of zero or more")
         for b in BUCKETS:
             raw = str(form.get(prefix + b, "")).strip().lstrip("$").replace(",", "")
             if raw:
@@ -190,8 +194,7 @@ def save(db: DB, spec: dict, want_id: int | None, enabled: bool) -> int:
 def advanced(w: dict) -> str:
     """Settings without a dedicated field in the web editor."""
     extra = {k: v for k, v in w.items() if k not in FORM_KEYS and not k.startswith("_")}
-    held = {k: v for k, v in (w.get("max") or {}).items() if k.startswith("g")}
-    extra |= {"max": held} if held else {}  # a grade bucket's ceiling has no box of its own
+    extra |= {key: held for key in ("max", "rawmax") if (held := boxless(w, key))}
     return json.dumps(extra, indent=1, ensure_ascii=False)
 
 

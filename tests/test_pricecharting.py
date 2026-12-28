@@ -96,6 +96,9 @@ def test_the_finish_and_language_asked_for():
     both = [["Pikachu #25", "a"], ["Pikachu [Reverse Holo] #25", "b"]]
     assert pc.pages_of(want("Pikachu 025/165 · SV: 151 (Reverse Holo)"), both)[0][1] == "b"
     assert pc.pages_of(want("Pikachu 025/165 · SV: 151"), both) == [("Pikachu #25", "a")]
+    for finish, uri in (("Reverse Holofoil", "b"), ("Holofoil", "a"), ("Normal", "a")):
+        w = want("Pikachu 025/165 · SV: 151", pokemon_finish=finish)  # as a catalogue want has it
+        assert [u for _, u in pc.pages_of(w, both)] == [uri], finish
     assert pc.card_of(want("Eevee 210/184 · VMAX Climax", lang="japanese"))[0] == (
         "pokemon-japanese-vmax-climax"
     )

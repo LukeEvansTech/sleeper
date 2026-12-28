@@ -18,7 +18,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import match, photos
+from . import match, photos, printings
 from .db import DB
 
 ME = "me"
@@ -169,11 +169,12 @@ def picture(card, refs_dir: Path) -> str:
 
 
 def fetch_pictures(
-    db: DB, refs_dir: Path, ids: list[int] | None = None, pause: float = 0.1
+    db: DB, refs_dir: Path, ids: list[int] | None = None, pause: float | None = None
 ) -> list[tuple[dict, str]]:
     """Fetch the picture of each card (those in ids, else all) that has none yet:
     (card, file name or "" when its printing was not found). Cards with no printing to look up
-    come back with "" too, without a call; one failed call is that card's "", not the end."""
+    come back with "" too, without a call; one failed call is that card's "", not the end. A Magic
+    card keeps to Scryfall's pace and its hour's rest after a refusal, as in printings.py."""
     out = []
     for row in db.all("SELECT * FROM grading_cards ORDER BY id"):
         card = dict(row)
@@ -181,26 +182,30 @@ def fetch_pictures(
             continue
         found = printing(card)
         got = ""
-        if found:
+        magic = not pokemon(card)
+        if found and not (magic and db.get(printings.REFUSED, 0) > time.time() - 3600):
             try:
-                fetch = photos.fetch_pokemon if pokemon(card) else photos.fetch_printing
+                fetch = photos.fetch_printing if magic else photos.fetch_pokemon
                 got = fetch(*found, card["name"], refs_dir)
             except Exception as e:  # pylint: disable=broad-exception-caught
                 log.warning("picture of grading card %s not fetched: %s", card["id"], e)
-            time.sleep(pause)  # the printing service asks for a gap between calls
+                if magic and getattr(e, "code", 0) in (403, 429):
+                    db.put(printings.REFUSED, time.time())
+            gap = printings.PAUSE if magic else 0.1  # each service asks for one between calls
+            time.sleep(gap if pause is None else pause)
         out.append((card, got))
     return out
 
 
-def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple[int, int]:
-    """Store one card per non-blank line; (added, lines that could not be read)."""
-    added = unread = 0
+def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple[list[int], int]:
+    """Store one card per non-blank line; (their ids, how many lines could not be read)."""
+    added, unread = [], 0
     for line in (x.strip() for x in text.splitlines()):
         if not line:
             continue
         card = parse_line(line)
         unread += not card["name"]
-        db.run(
+        card_id = db.run(
             "INSERT INTO grading_cards (submission_id, owner, line, year, game, set_name, number, "
             "name, variant, want_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             submission_id,
@@ -209,7 +214,7 @@ def add_cards(db: DB, text: str, owner: str, submission_id: int | None) -> tuple
             *card.values(),
             want_for(db, card) if card["name"] else None,
         )
-        added += 1
+        added.append(card_id)
     return added, unread
 
 

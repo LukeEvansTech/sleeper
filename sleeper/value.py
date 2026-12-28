@@ -154,7 +154,7 @@ class Verdict:
     snipe: float | None = None
     limit_why: str = ""
     expected: float | None = None  # estimated winning bid before delivery, when there are comps
-    held: bool = False  # a running auction is never a deal on its bid so far
+    held: bool = False  # a running auction is never a deal on its bid so far, nor past its limit
     buy_to_grade: bool = False
     median: float | None = None  # same kind and star bucket, 90 days
     low: float | None = None
@@ -485,6 +485,7 @@ def assess(
                 if not running:
                     advice += f" Auction: max bid ${snipe:,.2f} keeps it a deal."
             else:
+                held = running  # no bid can win it within the limit, however good its price looks
                 max_bid = None
                 limit_why += ". The limit is already below the next minimum bid"
                 advice = (

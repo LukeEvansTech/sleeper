@@ -13,6 +13,8 @@ from fieldkit import mail, pages
 from .db import DB
 
 PATH = "/mail/block"
+# One block of a listing. The row's number alone is given out again once its row is deleted.
+VERSION = "rowid || ' ' || created"
 
 
 def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], None]) -> None:
@@ -37,8 +39,10 @@ def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], N
         ver = ""
         if fresh:
             block(item, "not wanted")
-            made = db.one("SELECT rowid AS v FROM blocked WHERE item_id = ?", item)
-            ver = str(made["v"]) if made else ""  # a later block is another row: Undo leaves it
+            made = db.one(
+                f"SELECT {VERSION} AS v FROM blocked WHERE item_id = ?", item  # nosec B608
+            )
+            ver = made["v"] if made else ""  # a later block has another: Undo leaves it
         return (
             "Blocked",
             f"{title} will not be listed again.",
@@ -50,8 +54,10 @@ def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], N
         item, kind, title = told(fields)
         back = f"/deal/{item}/{kind}"
         with db.tx() as c:
-            mine = (item, fields.get("ver") or "-1")
-            if not c.execute("DELETE FROM blocked WHERE item_id = ? AND rowid = ?", mine).rowcount:
+            mine = (item, fields.get("ver") or "")
+            if not c.execute(
+                f"DELETE FROM blocked WHERE item_id = ? AND {VERSION} = ?", mine  # nosec B608
+            ).rowcount:
                 return (
                     "Left as it is",
                     f"{title} was not blocked by this press, so nothing was changed.",

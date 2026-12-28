@@ -26,7 +26,7 @@
       {{ fkp.text("grade", "Grade", c.grade, maxlength=20) }}
       {{ fkp.text("cert", "Cert number", c.cert, maxlength=20, inputmode="numeric") }}
     </div>
-    {{ fkp.check("returned", "Returned ungraded", c.state == "returned") }}
+    {{ fkp.check("returned", "Returned ungraded", c.returned if c.returned is defined else c.state == "returned") }}
     <div class="row">{{ fkp.button("Save changes", "primary") }}</div>
   </form>
 </section>

@@ -402,7 +402,7 @@ def spec(row: dict) -> dict:
         "raw": False,
         "q": f"{query} {ident} psa 10",
         "match": max(re.findall(r"\w+", query), key=len, default=""),
-        "id": rf"(?<!psa )(?<!psa)(?<!\d)0*{re.escape(number(ident))}(?!\d)",
+        "id": rf"(?<!psa )(?<!psa)(?<!\d)0*{re.escape(number(ident))}(?!\w)",
     }
     if game == "pokemon":
         suffix = {"en": "", "ja": " (JP)", "zh-tw": " (CN)", "id": " (ID)"}[row["lang"]]

@@ -47,6 +47,21 @@ def test_feed_rows_and_failures():
     assert tcgplayer.listings(1, wait=0, post=refused) is None
 
 
+def test_each_finish_takes_its_own_copies(monkeypatch):
+    plain = {"id": "tcg1", "usd": 10.0, "ship": 0.0, "foil": False, "title": "Near Mint, non-foil"}
+    foil = plain | {"id": "tcg2", "foil": True, "title": "Near Mint, Foil"}
+    monkeypatch.setattr(tcgplayer, "listings", lambda _p: [plain, foil])
+
+    def taken(who, **more):
+        w = {"_id": 1, "who": who, "tcgplayer": 5, "raw_max": 30, **more}
+        return [r["item_id"] for r in tcgplayer.collect(w, set(), {}, {}, [], [])]
+
+    for said in ("Non-foil", "Nonfoil", "not foil"):
+        assert taken(f"Vivi FIN #44 {said}") == ["tcg1"], said
+    assert taken("Vivi FIN #44 Foil", foil=True) == ["tcg2"]
+    assert taken("Vivi FIN #44") == ["tcg1", "tcg2"]  # a want that names no finish takes both
+
+
 def test_condition_filter_before_page_limit_and_after_read():
     assert set(tcgplayer.BODY["filters"]["term"]["condition"]) == {"Mint", "Near Mint"}
     row = FEED["results"][0]["results"][0]

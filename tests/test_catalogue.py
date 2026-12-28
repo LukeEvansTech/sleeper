@@ -249,6 +249,49 @@ def test_magic_grade_is_not_a_number_and_nonfoil_stays_separate(env, monkeypatch
     assert not match.keep(w, "psa", "Minas Morgul #10 Foil PSA 10", "")
 
 
+def catalogue_want(game, name, no, **more):
+    row = {"game": game, "name": name, "no": no, "code": "", "finish": "", "lang": "en"}
+    return catalogue.spec(row | {"set_name": "Base Set"} | more)
+
+
+def test_a_grade_a_pop_count_or_an_edition_is_not_a_card_number():
+    mewtwo = catalogue_want("pokemon", "Mewtwo", "10/102")
+    cloud = catalogue_want("mtg", "Cloud, Planet's Champion", "10", code="FIN")
+    venusaur = catalogue_want("pokemon", "Venusaur", "3/102")
+    alakazam = catalogue_want("pokemon", "Alakazam", "1/102")
+    for w, wrong in (
+        (mewtwo, "Mewtwo EX 158/162 BREAKthrough PSA GEM MT 10"),
+        (mewtwo, "Mewtwo EX 158/162 PSA-10"),
+        (mewtwo, "Mewtwo EX 158/162 PSA 10 GEM MINT 10"),
+        (mewtwo, "Mewtwo 10th Anniversary 158/162 PSA 10"),
+        (cloud, "Cloud, Planet's Champion FIN 482 PSA GEM MT 10"),
+        (venusaur, "Venusaur PSA 10 Pop 3"),
+        (venusaur, "Venusaur 15/102 PSA 10 Population: 3"),
+        (alakazam, "Alakazam 1st Edition Fossil PSA 10"),
+    ):
+        assert match.why_dropped(w, "psa", wrong, "") == "id", wrong
+    for w, right in (
+        (mewtwo, "Mewtwo 10/102 PSA GEM MT 10"),
+        (mewtwo, "PSA 10 Mewtwo #010 Base Set Pop 10"),
+        (mewtwo, "Mewtwo 10 Base Set Holo PSA-10"),
+        (cloud, "Cloud Planet's Champion FIN #10 PSA GEM MT 10"),
+        (cloud, "Cloud FIN0010 PSA 10"),
+        (venusaur, "Venusaur 3/102 PSA 10 Pop 3"),
+        (alakazam, "Alakazam 1/102 1st Edition PSA 10"),
+    ):
+        assert match.why_dropped(w, "psa", right, "") is None, right
+
+
+def test_a_stored_catalogue_want_is_not_matched_on_a_grade_either():
+    w = catalogue_want("pokemon", "Mewtwo", "10/102")
+    w["id"] = r"(?<!psa )(?<!psa)(?<!\d)0*10(?!\d)"  # as wants were given it until 2026-12-28
+    assert not match.keep(w, "psa", "Mewtwo EX 158/162 PSA GEM MT 10", "")
+    assert match.keep(w, "psa", "Mewtwo 10/102 PSA GEM MT 10", "")
+    # A pattern written by hand is tried against the whole title, as it was.
+    own = {"who": "Mewtwo", "q": "mewtwo psa 10", "id": "gem mt 10"}
+    assert match.keep(own, "psa", "Mewtwo 10/102 PSA GEM MT 10", "")
+
+
 def test_magic_alias_spelling_and_front_face(env, monkeypatch):
     db, _, _ = env
     card = magic_print(

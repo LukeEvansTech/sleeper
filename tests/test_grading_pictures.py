@@ -1,7 +1,9 @@
 """A grading card gets its own picture from its printing, with no want needed."""
 
+import asyncio
 import json
 import os
+import time
 import urllib.error
 
 import cv2
@@ -9,7 +11,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from sleeper import __main__ as cli
-from sleeper import config, grading, photos
+from sleeper import config, grading, photos, printings
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -54,6 +56,7 @@ def fixture_env(tmp_path, monkeypatch):
         return json.dumps(CARDS[key]).encode()
 
     monkeypatch.setattr(photos, "_get", fake)
+    monkeypatch.setattr(printings, "PAUSE", 0)
     s = config.load()
     db = DB(s.common.db_path)
     return s, db, calls
@@ -158,3 +161,58 @@ def test_an_english_pokemon_card_is_found_by_psas_set_code_and_checked_by_name(e
     assert calls[:3] == [site + "MEP/31", ART + "MEP_031_R_EN_LG.png", site + "30C/149"]
     card = dict(db.one("SELECT * FROM grading_cards ORDER BY id"))
     assert grading.picture(card, s.refs_dir) == "print-pkm-mep-31.png"
+
+
+def test_pasting_fetches_off_the_event_loop_and_only_the_cards_just_added(env, monkeypatch):
+    s, db, calls = env
+    app = create_app(s, db)
+    on_loop = []
+    real = photos._get  # pylint: disable=protected-access
+
+    def noted(url):
+        # asked of the thread itself: a thread's number is given out again once it has ended
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real(url)
+
+    monkeypatch.setattr(photos, "_get", noted)
+    client = TestClient(app, base_url="http://localhost")
+    client.post("/grading/cards", data={"cards": GONE, "owner": "me"})
+    assert calls == [API + "fca/42"] and on_loop == [False]
+    calls.clear()
+    client.post("/grading/cards", data={"cards": TIDUS, "owner": "me"})
+    assert calls == [API + "fic/213", ART + "tidus.jpg"]  # the first card is not asked for again
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_a_refusal_stops_the_magic_cards_for_an_hour(env, monkeypatch, code):
+    s, db, _calls = env
+    grading.add_cards(db, "\n".join([TIDUS, VENOM, STAY]), grading.ME, None)
+    asked = []
+
+    def refuse(url):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, code, "no", None, None)
+
+    monkeypatch.setattr(photos, "_get", refuse)
+    assert [name for _, name in grading.fetch_pictures(db, s.refs_dir)] == ["", "", ""]
+    assert asked == [API + "fic/213"]
+    assert db.get(printings.REFUSED, 0) > time.time() - 60
+    grading.fetch_pictures(db, s.refs_dir)
+    assert len(asked) == 1
+    db.put(printings.REFUSED, time.time() - 3601)
+    grading.fetch_pictures(db, s.refs_dir)
+    assert len(asked) == 2
+
+
+def test_magic_cards_are_asked_for_at_the_pace_of_their_service(env, monkeypatch):
+    s, db, _calls = env
+    grading.add_cards(db, f"{GONE}\n{TIDUS}", grading.ME, None)
+    waits = []
+    monkeypatch.setattr(printings, "PAUSE", 7)
+    monkeypatch.setattr(grading.time, "sleep", waits.append)
+    grading.fetch_pictures(db, s.refs_dir)
+    assert waits == [7, 7]

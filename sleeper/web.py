@@ -42,6 +42,7 @@ from . import (
     printings,
     quota,
     reports,
+    scheduled,
     snipes,
     snipes_web,
     summary,
@@ -223,7 +224,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return html, "\n".join(lines)
 
     if start_scheduler:
-        scheduler.start(s.schedule, s.common.timezone, lambda: start("schedule"))
+        scheduler.start(s.schedule, s.common.timezone, lambda: scheduled.run(db, s, job))
         # a restart just before or during a sweep would otherwise cost it until the next time
         if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
             start("catch-up")

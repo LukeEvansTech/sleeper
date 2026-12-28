@@ -775,15 +775,15 @@ def _mark(db: DB, rows: list[dict], run_id: int, *, deal: bool = True, first: bo
 def load_export(db: DB, body: dict) -> dict:
     """Load {wants, defaults, gem_rates, ref_labels, block, pop, sold}; wants match on set and name."""
     added = updated = 0
-    existing = {(w.get("set"), w["who"]): w["_id"] for w in db.wants()}
+    existing = {(w.get("set"), w["who"]): w for w in db.wants()}
     for w in body.get("wants", []):
-        key = (w.get("set"), w["who"])
-        want_id = db.save_want(w, existing.get(key))
+        old = existing.get((w.get("set"), w["who"]))
+        if old:  # watched or paused, and until when, stays as Luke left it
+            w = {k: v for k, v in (w | {"resume": old.get("resume")}).items() if v or k != "resume"}
+        want_id = db.save_want(w, old["_id"] if old else None, enabled=not old or old["_enabled"])
         db.run("UPDATE listings SET art = NULL WHERE want_id = ?", want_id)
-        if key in existing:
-            updated += 1
-        else:
-            added += 1
+        updated += bool(old)
+        added += not old
     if isinstance(body.get("ref_labels"), dict):  # {image stem: printed rarity, e.g. "SR★★"}
         db.put("ref_labels", {**db.get("ref_labels", {}), **body["ref_labels"]})
     for setting in ("defaults", "gem_rates"):

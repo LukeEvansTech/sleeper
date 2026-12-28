@@ -31,17 +31,20 @@ def sold(c: sqlite3.Connection, w: dict, star: str, today: dt.date) -> list[dict
     return sales
 
 
-def offers(c: sqlite3.Connection, w: dict, star: str, now: dt.datetime) -> list[dict]:
-    """Show unknown delivery separately. Only a known delivered total can lower the limit."""
+def offers(
+    c: sqlite3.Connection, w: dict, star: str, now: dt.datetime, *, unstated: bool = False
+) -> list[dict]:
+    """Show unknown delivery separately. Only a known delivered total can lower the limit.
+    ``unstated`` takes rows with no currency too: a browser search reads none."""
     # Sweep timestamps are local ISO strings, to seconds for last_seen and minutes for ends.
     rows = c.execute(
         """SELECT item_id, title, usd, ship, art, slab FROM feed_listings l
            WHERE want_id=? AND kind='psa' AND star=? AND active AND NOT auction
-           AND NOT changed_photo AND cur='USD' AND last_seen >= ? AND (ends IS NULL OR ends > ?)
+           AND NOT changed_photo AND (cur='USD' OR ? AND cur='') AND last_seen >= ? AND (ends IS NULL OR ends > ?)
            AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.item_id=l.item_id)
            AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id=l.item_id AND status IN ('sold','unsold'))
            ORDER BY ship IS NULL, usd+ship, usd, item_id""",
-        (w["_id"], star, (now - dt.timedelta(days=1)).isoformat(), now.isoformat()),
+        (w["_id"], star, unstated, (now - dt.timedelta(days=1)).isoformat(), now.isoformat()),
     )
     result = []
     for row in rows:

@@ -108,7 +108,7 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     known = turned_up(db)
     out = {}
     for wid, rows in candidates(db, run_id).items():
-        new = [r for r in rows if _photo_ok(r) and _label_ok(r, wants[wid], s)]
+        new = [r for r in rows if photo_ok(r) and label_ok(r, wants[wid], s)]
         if new:
             r = min(new, key=lambda r: (r["first_run"], r["usd"] + (r["ship"] or 0)))
             before = known(wants[wid], r["star"], [x["item_id"] for x in rows])
@@ -116,12 +116,12 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     return out
 
 
-def _photo_ok(r) -> bool:
+def photo_ok(r) -> bool:
     """Was the photo looked at, and not found to be another print?"""
     return bool(r["art"]) and json.loads(r["art"]).get("verdict") not in ("differs", "unwanted")
 
 
-def _label_ok(r, w: dict, s: Settings) -> bool:
+def label_ok(r, w: dict, s: Settings) -> bool:
     """Was the slab's label read and nothing wrong found? A read that failed does not hold it."""
     read = json.loads(r["slab"]) if r["slab"] else None
     if read is None:

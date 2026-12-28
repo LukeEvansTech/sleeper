@@ -49,7 +49,7 @@ def test_the_other_want_takes_it_at_the_next_sweep_and_keeps_it(env, monkeypatch
     add(db, first, second)
     assert run(db, s) == [(1, 0, 0)]
     assert not sent and not db.blocked()
-    # its sale is no sale of the first want's card
+    # its sale is no sale of the card the first want asks for
     assert '"unwanted"' in db.one("SELECT art FROM listings")["art"]
     for _ in range(2):
         assert run(db, s) == [(2, 1, 1)]

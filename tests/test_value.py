@@ -174,6 +174,22 @@ def test_good_current_bid_cannot_make_an_unbiddable_auction_a_deal():
     assert not v.is_deal
 
 
+def test_a_raw_auction_past_its_limit_is_no_deal_however_well_grading_pays():
+    slabs = sold("psa", "2", 300)
+    for rows, hours in ((slabs + sold("raw", "2", 95), 30), (slabs, 0.5)):
+        cmp, rates = value.comps(rows, TODAY), {"FMA": 0.77}
+        over = auction(99, cap=100, hours=hours, kind="raw")  # next bid $100, max snipe $99.98
+        v = value.assess(over, W, cmp, [], rates, 39.99, 6, now=NOW)
+        assert v.snipe is None and "already below the next minimum bid" in v.advice
+        assert not v.is_deal, hours
+        under = auction(90, cap=100, hours=hours, kind="raw")
+        v = value.assess(under, W, cmp, [], rates, 39.99, 6, now=NOW)
+        assert v.snipe == 99.98 and v.is_deal, hours
+        # Once it has ended, or at a fixed price, there is no next bid to make.
+        fixed = {**over, "auction": 0}
+        assert value.assess(fixed, W, cmp, [], rates, 39.99, 6, now=NOW).is_deal
+
+
 def test_a_bid_at_the_median_does_not_claim_there_are_no_comps():
     cmp = value.comps(sold("psa", "2", 100), TODAY)
     v = value.assess(auction(100, cap=300), W, cmp, [], {}, 39.99, 6, now=NOW)

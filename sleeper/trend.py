@@ -54,7 +54,7 @@ def panels(db: DB, w: dict, kind: str = "", now: dt.date | None = None) -> list[
         (r["kind"], r["star"]): r["low"]
         for r in db.all(
             f"SELECT kind, star, min(usd) AS low FROM listings WHERE active = 1 AND want_id = ? "
-            f"AND {SHOWN} GROUP BY kind, star",
+            f"AND NOT auction AND {SHOWN} GROUP BY kind, star",
             w["_id"],
         )
     }

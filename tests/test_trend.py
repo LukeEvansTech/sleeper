@@ -71,15 +71,16 @@ def test_the_cheapest_live_listing_of_the_same_kind_is_the_level_line(env):
     _, db = env
     sell(db, [("a", 1, "psa", "-", 400, ago(2), "x"), ("b", 1, "psa", "-", 380, ago(5), "x")])
     with db.tx() as c:
-        for item, kind, usd, active in (
-            ("l1", "psa", 350, 1),
-            ("l2", "psa", 300, 0),
-            ("l3", "raw", 20, 1),
+        for item, kind, usd, active, auction in (
+            ("l1", "psa", 350, 1, 0),
+            ("l2", "psa", 300, 0, 0),
+            ("l3", "raw", 20, 1, 0),
+            ("l4", "psa", 0.99, 1, 1),  # a bid so far is no price
         ):
             c.execute(
                 "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, "
-                "last_seen, active) VALUES (?, ?, 1, 't', ?, '-', 'x', 'x', ?)",
-                (item, kind, usd, active),
+                "last_seen, active, auction) VALUES (?, ?, 1, 't', ?, '-', 'x', 'x', ?, ?)",
+                (item, kind, usd, active, auction),
             )
     refs = trend.panels(db, db.want(1), now=TODAY)[0]["chart"]["refs"]
     assert [r["label"] for r in refs] == ["Cheapest listed now $350"]

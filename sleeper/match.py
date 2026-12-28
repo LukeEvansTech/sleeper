@@ -63,11 +63,16 @@ LANG_PLACES = {
 }
 # Graders other than PSA. ACE, TAG and ARS are also words, so they count only before a grade
 # ("TAG 9", "TAG GEM MINT 10"), never before a card number ("Ace 10-131S").
+# "PSA" up to its grade: "PSA 9", "PSA-9", "PSA: 9", "(PSA) 9", "PSA MINT 9", "PSA NM-MT 8.5". Only a
+# grade's own words may sit between, so a pop count ("PSA POP 1") is not one.
+PSA_TO = r"psa[\s:)-]*(?:(?:gem|mint|mt|nm|ex|vg|graded?)[\s-]*)*"
 # A raw card sold on hope: "PSA 10 contender", "potential PSA 10", "PSA 10?", "PSA 10 ready!".
 PSA_HOPE = re.compile(
-    r"psa ?(?:10|[1-9](?:\.5)?)\+?\s*(?:(?:contender|candidate|potential|worthy|likely)\b|\?"
+    PSA_TO + r"(?:10|[1-9](?:\.5)?)\+?\s*(?:(?:contender|candidate|potential|worthy|likely)\b|\?"
     r"|ready\s*(?:[!?]|$|(?:to|for)\s+(?:be\s+)?(?:grad|psa|submi)))"
-    r"|(?:potential|possible|future|likely|could be|should be)\s+(?:a\s+)?psa ?(?:10|[1-9])",
+    r"|(?:potential|possible|future|likely|could be|should be)\s+(?:a\s+)?\(?"
+    + PSA_TO
+    + r"(?:10|[1-9])",
     re.I,
 )
 
@@ -78,8 +83,13 @@ OTHER_GRADER = re.compile(
 )
 # a grade written straight after the grader ("PSA10") still names a slab
 # or a slab's grade with no grader named: a CGC "Pristine 10" sat on a raw search (2026-12-13)
+# TAG, ACE and ARS need a grade or a slab's word next to them here too: "Tag Team", "ACE SPEC".
 GRADED = re.compile(
-    r"\b(psa|bgs|cgc|tag|ace|beckett|sgc|ars)(?:\b|(?=\d))"
+    r"\b(psa|bgs|cgc|beckett|sgc)(?:\b|(?=\d))"
+    r"|\b(?:tag|ace|ars)[\s:)-]*(?:grad|slab|gem|pristine"
+    r"|(?:mint[\s:-]*)?\d{1,2}(?:\.5)?\b(?![-/.]\w))"
+    r"|\bgraded by (?:tag|ace|ars)\b"
+    r"|(?<![\w/.#-])(?:10|[1-9](?:\.5)?)\s*\(?(?:tag|ace|ars)\b(?!\s+(?:team|spec)\b)"
     r"|\b(?:pristine|gem[- ]?(?:mint|mt))\s*10\b",
     re.I,
 )
@@ -174,11 +184,8 @@ def stars(title: str) -> str:
     return "-"
 
 
-# A PSA grade in a title: "PSA 9", "PSA9", "PSA MINT 9", "PSA NM-MT 8.5"; never a card number or
-# a pop count ("PSA POP 1"), so only a grade's own words may sit between.
-PSA_GRADE = re.compile(
-    r"\bpsa[\s:]*(?:(?:gem|mint|mt|nm|ex|vg|graded?)[\s-]*)*(10|[1-9](?:\.5)?)\b(?![-/.]\w)"
-)
+# A PSA grade in a title; never a card number ("PSA 10/102").
+PSA_GRADE = re.compile(r"\b" + PSA_TO + r"(10|[1-9](?:\.5)?)\b(?![-/.]\w)")
 
 
 def bucket(w: dict, kind: str, title: str) -> str:
@@ -384,6 +391,14 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     if any(x not in t for x in words):
         return "words"
     numbered = title
+    if w.get("magic_names") or w.get("catalogue"):
+        # Neither a slab's grade nor its population identifies a collector number.
+        numbered = re.sub(
+            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
+            " ",
+            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
+            flags=re.I,
+        )
     if w.get("magic_names"):
         title_words = _magic_words(t)
         if not any(_magic_name(name, title_words) for name in w["magic_names"]):
@@ -393,13 +408,6 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
                 return "finish"
         elif w.get("magic_finish") and NONFOIL.search(t):
             return "finish"
-        # Neither a slab's grade nor its population identifies a collector number.
-        numbered = re.sub(
-            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
-            " ",
-            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
-            flags=re.I,
-        )
         if other_magic_set(w, numbered, MAGIC_SET_CODES):
             return "printing"
     for key, subject in (("id", numbered), ("need", t)):
@@ -454,8 +462,9 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
             return "grader"  # PSA only: a CGC, BGS or "TAG 10, PSA 10 equivalent" slab
         if PSA_HOPE.search(t):
             return "prospect"  # a raw card titled as a PSA 10 prospect, not a slab
-        if w.get("grades") == "any" and PSA_GRADE.search(t):
-            return None  # this want takes a PSA slab of any grade
+        graded = PSA_GRADE.search(t)
+        if graded and (w.get("grades") == "any" or graded.group(1) == "10"):
+            return None  # a want of any grade takes every PSA slab
         return None if re.search(r"psa ?10|psa gem", t) else "grade"
     if GRADED.search(t):
         return "graded"

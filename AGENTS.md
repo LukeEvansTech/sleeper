@@ -120,8 +120,8 @@ holds what the code does not say.
 - **Its own listings ledger, not `seen`.** A listing is told again when its price drops and is
   retired by the search that found it, which `seen`'s one row per item does not hold.
 - **A second schedule.** The summary mail has its own time (`SLEEPER_SUMMARY_SCHEDULE`) and
-  recipients, apart from the sweeps: whoever has "Opt in to newsletter" on in Settings. The owner
-  of `SLEEPER_SUMMARY_TO` starts with it on, and anybody else with it off.
+  recipients, apart from the sweeps: whoever has "Opt in to newsletter" on in Settings. Everybody
+  starts with it on. An address in `SLEEPER_SUMMARY_TO` gets the mail even before its owner opens the app.
 - **The run's last success is `health.DELIVERED`**, not fieldkit's default: a sweep counts when it
   searched and no alert failed, whether or not it read a listing. `/metrics` and the phone's
   status share it.

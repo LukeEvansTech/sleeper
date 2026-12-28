@@ -58,9 +58,8 @@ def add_routes(
         anchor = urllib.parse.quote(name.replace(" ", "-"))
         return RedirectResponse(f"/wants?{request.query_params}#{anchor}", status_code=303)
 
-    # The newsletter toggle on that page. The owner of SLEEPER_SUMMARY_TO starts opted in to the
-    # email, anybody else opted out.
-    people.mount(app, db=db, common=common)
+    # The newsletter toggle on that page. Everybody gets the summary until they turn it off.
+    people.mount(app, db=db, common=common, default=True)
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings(request: Request, saved: int = 0) -> HTMLResponse:

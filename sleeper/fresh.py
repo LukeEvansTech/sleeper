@@ -144,13 +144,15 @@ def names(q: str, title: str) -> bool:
 MAX_FAILURES = 3
 
 
-def due(r: dict, w: dict, previous: float | None) -> bool:
-    """Repeat at ten percent off or when the delivered price first crosses the limit for this want."""
+def due(r: dict, w: dict, previous: float | None, was_deal: int | None = 1) -> bool:
+    """Repeat at ten percent off, when the delivered price first crosses the limit for this want, or
+    when one told of for another reason is now a deal. A paused want has the first two alone."""
     limit = value.under(w)
     return (
         previous is None
         or r["usd"] + (r["ship"] or 0) <= previous * 0.9
         or (previous >= limit and r["deal"] and value.bargain(r, limit))
+        or bool(r["deal"] and not was_deal and w.get("_enabled", True))
     )
 
 

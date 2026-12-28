@@ -1,5 +1,6 @@
 """The two alerts that do not wait: a PSA 10 under $50, and one of a scarce card."""
 
+import datetime as dt
 from dataclasses import replace
 
 import pytest
@@ -172,6 +173,54 @@ def test_a_slab_told_at_51_is_told_again_under_fifty_but_not_for_each_cent(env):
     for usd in (51, 49, 48):
         run(db, s, slab("7", "Zenos MTG PSA 10", usd))
     assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10", "UNDER $50"]
+
+
+@pytest.mark.parametrize("sales", [0, 5])
+def test_a_first_psa_10_is_told_again_once_when_it_becomes_a_deal(env, sales):
+    s, db, sent = env
+    db.run("UPDATE wants SET spec = json_set(spec, '$.max', json('{\"any\": 850}')) WHERE id = 2")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))  # over the ceiling
+    for i in range(sales):
+        db.run("INSERT INTO sold VALUES (?, 2, 'psa', '-', 1000, date('now'), 't')", f"s{i}")
+    for usd in (840, 840, 835):  # under it for the first time, but not ten percent off
+        run(db, s, slab("7", "Zenos MTG PSA 10", usd))
+    assert sent == ["FIRST PSA 10: Zenos PSA 10 $900", "GOOD: Zenos PSA 10 $840 (price drop)"]
+
+
+def test_an_auction_told_early_is_told_again_when_its_last_hours_make_it_a_deal(env):
+    s, db, sent = env
+    db.run("UPDATE wants SET spec = json_set(spec, '$.max', json('{\"any\": 850}')) WHERE id = 2")
+
+    def bid(usd, hours):
+        ends = (dt.datetime.now() + dt.timedelta(hours=hours)).isoformat(timespec="minutes")
+        return slab("7", "Zenos MTG PSA 10", usd, f"3 bids {hours}h left") | {"ends": ends}
+
+    for usd, hours in ((100, 90), (300, 40), (500, 3), (520, 1)):
+        run(db, s, bid(usd, hours))
+    assert sent == ["FIRST PSA 10: Zenos PSA 10 $100", "GOOD: Zenos PSA 10 $500"]  # no price drop
+
+
+def test_a_deal_whose_second_alert_failed_is_tried_again(env, monkeypatch):
+    s, db, sent = env
+    db.run("UPDATE wants SET spec = json_set(spec, '$.max', json('{\"any\": 850}')) WHERE id = 2")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 900))
+    send = sweep.notify.send
+    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: "failed")
+    run(db, s, slab("7", "Zenos MTG PSA 10", 840))
+    monkeypatch.setattr(sweep.notify, "send", send)
+    run(db, s, slab("7", "Zenos MTG PSA 10", 840))
+    assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10", "GOOD"]
+
+
+def test_a_paused_want_is_not_told_again_of_a_price_it_was_told(env):
+    s, db, sent = env
+    row = slab("7", "Aerith Ancient PSA 10", 55)
+    run(db, s, row)
+    assert [t.split(":")[0] for t in sent] == ["FIRST PSA 10"]  # over the ceiling of $30
+    db.run("UPDATE wants SET enabled = 0 WHERE id = 1")  # now a bargain is one under $60
+    assert not look(env, row)[0]
+    run(db, s, row, trigger=fresh.TRIGGER, want_ids=[1])
+    assert len(sent) == 1
 
 
 @pytest.mark.parametrize(

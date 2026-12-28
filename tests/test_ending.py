@@ -128,6 +128,20 @@ def test_no_alert_when_alerts_are_off_or_the_listing_is_already_known(env):
     assert not sent
 
 
+def test_a_fair_auction_that_becomes_a_deal_is_told_as_one(env):
+    _, db, sent = env
+    run(env, auction(), shop())
+    db.save_want(WANT | {"max": {"any": 500}}, 1)  # the ceiling was raised, as sales went up
+    db.run("UPDATE sold SET usd = usd + 150")
+    for _ in range(2):
+        run(env, auction(302), shop())
+    assert [a[1] for a, k in sent if k["collapse"] == f"{ITEM}/psa"] == [
+        "FAIR PRICE: Vivi PSA 10, next bid $304.99",
+        "GREAT: Vivi PSA 10 $302",
+    ]
+    assert len(db.all("SELECT * FROM run_alerts WHERE item_id = ?", ITEM)) == 1
+
+
 @pytest.mark.parametrize("verdict,told", [("differs", 0), ("unwanted", 0), ("match", 1)])
 def test_its_photo_is_checked_first(env, monkeypatch, verdict, told):
     _, _, sent = env

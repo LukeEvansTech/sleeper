@@ -629,12 +629,12 @@ def verdict_for(db: DB, s: Settings, listing: dict, w: dict, cmp: dict, pop: lis
 
 
 def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int, str]:
-    """Alert each deal, and each PSA 10 of a scarce card, once (and again 10% cheaper): (count, status)."""
+    """Alert each deal and scarce PSA 10 once, and again 10% cheaper or once a deal: (count, status)."""
     scarce = fresh.scarce(db, s, run_id)
     rows = [
         dict(r)
         for r in db.all(
-            """SELECT l.*, a.usd AS alerted_usd FROM feed_listings l
+            """SELECT l.*, a.usd AS alerted_usd, a.deal AS was_deal FROM feed_listings l
                LEFT JOIN alerts a ON a.item_id = l.item_id AND a.kind = l.kind
                WHERE l.active = 1 AND l.last_run = ?
                  AND (l.deal = 1 OR l.kind = 'psa' AND l.item_id IN (SELECT value FROM json_each(?)))""",
@@ -645,7 +645,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     news = []
     for r in rows:
         w = wants.get(r["want_id"])
-        if not w or not fresh.due(r, w, r["alerted_usd"]):
+        if not w or not fresh.due(r, w, r["alerted_usd"], r["was_deal"]):
             continue
         if not w.get("_enabled", True) and not fresh.can_retry(db, r):
             continue
@@ -666,7 +666,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
     for r, v in scored[:alone]:
         art = json.loads(r["art"]) if r["art"] else {}
         tag = {"match": "art ✓", "unclear": "art ?"}.get(art.get("verdict", ""), "")
-        drop = " (price drop)" if r["alerted_usd"] else ""
+        drop = " (price drop)" if value.landed(r) < (r["alerted_usd"] or 0) else ""
         warn = match.caution(wants.get(r["want_id"]) or {}, r["kind"])
         facts = [
             warn and f"⚠ Fake risk: {warn}",
@@ -743,7 +743,7 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
         told = [
             dict(r)
             for r in db.all(
-                "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
+                "SELECT item_id, kind, usd, ship, art, deal FROM feed_listings WHERE last_run = ? AND deal = 1",
                 run_id,
             )
             # A provisional photo mismatch stays out of the ledger so a later match can alert.
@@ -758,10 +758,10 @@ def _mark(db: DB, rows: list[dict], run_id: int, *, deal: bool = True, first: bo
     page and the summary list as deals. ``first``: the alert was the first sweep's summary."""
     with db.tx() as c:
         c.executemany(
-            "INSERT INTO alerts (item_id, kind, usd, run_id) VALUES (?, ?, ?, ?) "
+            "INSERT INTO alerts (item_id, kind, usd, run_id, deal) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(item_id, kind) DO UPDATE SET usd = excluded.usd, run_id = excluded.run_id, "
-            "sent = datetime('now')",
-            [(r["item_id"], r["kind"], r["usd"] + (r.get("ship") or 0), run_id) for r in rows],
+            "deal = excluded.deal, sent = datetime('now')",
+            [(r["item_id"], r["kind"], value.landed(r), run_id, r["deal"]) for r in rows],
         )
         if deal:
             c.executemany(

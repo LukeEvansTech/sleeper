@@ -707,15 +707,12 @@ def alert_ending(db: DB, s: Settings, run_id: int, wants: dict[int, dict], statu
         w = wants[r["want_id"]]
         if not (fresh.photo_ok(r) and fresh.label_ok(r, w, s)):
             continue
-        headline, facts = ending.words(r, w)
         key = f"{r['item_id']}/{r['kind']}"
-        told = notify.compose("FAIR PRICE", headline, [x for x in facts if x], "deal")
-        res = _tell(
-            db, s, told, f"/deal/{key}", f"deals/{key}", collapse=key, priority=notify.QUIET
-        )
+        told, quiet = ending.words(r, w), notify.QUIET
+        res = _tell(db, s, told, f"/deal/{key}", f"deals/{key}", collapse=key, priority=quiet)
         results.append(res)
         if res == "sent":
-            _mark(db, r, run_id)
+            _mark(db, r, run_id, deal=False)
     if not results:
         return status
     return ", ".join(sorted(set(results + ([] if status == "nothing new" else [status]))))
@@ -754,7 +751,8 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     return 0, f"baseline {res}"
 
 
-def _mark(db: DB, r: dict, run_id: int) -> None:
+def _mark(db: DB, r: dict, run_id: int, deal: bool = True) -> None:
+    """The listing was told of. ``run_alerts`` is what the sweep's page and the summary list as deals."""
     db.run(
         "INSERT INTO alerts (item_id, kind, usd, run_id) VALUES (?, ?, ?, ?) "
         "ON CONFLICT(item_id, kind) DO UPDATE SET usd = excluded.usd, run_id = excluded.run_id, "
@@ -764,6 +762,8 @@ def _mark(db: DB, r: dict, run_id: int) -> None:
         r["usd"] + (r.get("ship") or 0),
         run_id,
     )
+    if not deal:
+        return
     db.run(
         "INSERT OR IGNORE INTO run_alerts (run_id, item_id, kind) VALUES (?, ?, ?)",
         run_id,

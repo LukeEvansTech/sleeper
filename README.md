@@ -157,10 +157,10 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   up to five times an hour for these (of Pokémon only those under $60; one of a scarce card waits for a sweep). A
   new want sends no scarce-card alert for a day: the sweep is finding what was there already.
   A paused want is searched by no sweep, but a PSA 10 of it to buy now under $60 is still told.
-- **Fair price, ending soon**: a PSA 10 auction that is no deal, because it is over the ceiling or the max
-  bid, still gets one quiet alert when it ends within eight hours and its next bid is a fair price:
+- **Fair price, ending soon**: a PSA 10 auction (or a lower grade, for a want that takes them) that is no
+  deal, because it is over the ceiling or the max bid, still gets one quiet alert when it ends within eight hours and its next bid is a fair price:
   under the 90-day sold median (three sales or more) but over 75% of it, and at least 15% under the
-  cheapest Buy It Now. A lower bid is no price yet. A card with a ceiling of zero, and an auction
+  cheapest Buy It Now of the same grade. A lower bid is no price yet. A card with a ceiling of zero, and an auction
   already alerted or proposed as a snipe, are left out.
 - **Alerts**: the first sweep records a baseline and sends one summary. After that each new deal
   (or a deal now 10% cheaper than when alerted) gets its own alert, up to

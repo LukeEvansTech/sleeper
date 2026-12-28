@@ -59,6 +59,7 @@ def test_a_fair_auction_over_the_ceiling_is_told_quietly_and_once(env):
     assert (kw["open"], kw["collapse"]) == (f"deals/{ITEM}/psa", f"{ITEM}/psa")
     assert (got["alerts"], got["deals"], got["new_deals"]) == ("sent", 0, 0)
     assert db.one("SELECT usd FROM alerts WHERE item_id = ?", ITEM)["usd"] == 299.99
+    assert not db.all("SELECT * FROM run_alerts")  # the sweep's page lists those as deals
     assert run(env, auction(), shop())["alerts"] == "nothing new"
     assert len(sent) == 1
 
@@ -91,6 +92,21 @@ def test_only_a_ceiling_of_zero_rules_a_card_out(env, ceiling, told):
     run(env, auction(), shop())
     assert len(sent) == told
     assert not told or "over your ceiling" not in sent[0][0][2]
+
+
+def test_a_browser_search_reads_no_currency(env):
+    run(env, auction() | {"cur": ""}, shop() | {"cur": ""})
+    assert len(env[2]) == 1
+
+
+@pytest.mark.parametrize("sales,told", [("g9", 1), ("-", 0)])
+def test_a_lower_grade_is_compared_with_its_own(env, sales, told):
+    _, db, sent = env
+    db.save_want(WANT | {"q": "vivi chocobo psa", "grades": "any", "max": {"g9": 150}}, 1)
+    db.run("UPDATE sold SET star = ?", sales)
+    nine = [{**r, "title": "Vivi Chocobo PSA 9"} for r in (auction(), shop())]
+    run(env, *nine)
+    assert [a[1] for a, _ in sent] == ["FAIR PRICE: Vivi PSA 9, next bid $304.99"] * told
 
 
 def test_a_failed_send_shows_on_the_run_and_is_tried_again(env, monkeypatch):

@@ -82,7 +82,8 @@ holds what the code does not say.
   that want for its bargains alone; no full sweep searches it, and the next one retires what the
   look left live. With a date to resume or without one; an owned card is told of nothing.
 - **An auction at a fair price that ends soon is told quietly, whatever the ceiling** (owner's
-  decision, 2026-12-28, `ending.py`): it is no deal, so it is not counted or listed as one. A bid under 75%
+  decision, 2026-12-28, `ending.py`): it is no deal, so it is not counted or listed as one
+  (`run_alerts` leaves it out). A lower grade counts for a want that takes it. A bid under 75%
   of the median stays silent: hours before the end it says nothing about the final price. The
   window (`ending.HOURS`) must stay longer than the widest gap between sweeps.
 - **`"foil": true` is not for a print that exists only in foil.** PSA labels a Chocobo Track foil

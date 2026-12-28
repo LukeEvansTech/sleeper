@@ -1,7 +1,10 @@
-"""PSA 10 auctions at a fair price that end soon. They are over the ceiling or the max bid, so they are
+"""PSA auctions at a fair price that end soon: PSA 10s, and lower grades of a want that takes them,
+each against its own grade. They are over the ceiling or the max bid, so they are
 no deal and no bid is proposed, but copies usually sell for more and cost more to buy now."""
 
 import datetime as dt
+
+from fieldkit import notify
 
 from . import match, snipe_market, snipes, value
 from .db import DB
@@ -31,7 +34,7 @@ def auctions(db: DB, run_id: int, wants: dict[int, dict], cmp: dict) -> list[dic
             continue
         comp = cmp.get((match.comp_id(w), "psa", r["star"]))
         with db.tx() as c:
-            offers = snipe_market.offers(c, w, r["star"], now)
+            offers = snipe_market.offers(c, w, r["star"], now, unstated=True)
         if not comp or not offers:
             continue
         # Delivery that is not shown counts as nothing on either side.
@@ -44,8 +47,8 @@ def auctions(db: DB, run_id: int, wants: dict[int, dict], cmp: dict) -> list[dic
     return out
 
 
-def words(r: dict, w: dict) -> tuple[str, list[str]]:
-    """What the alert says of one: its headline, and the facts under it."""
+def words(r: dict, w: dict) -> tuple[str, str, str]:
+    """The alert about one: title, body and button."""
     name = " ".join(
         x for x in (w["who"], match.star_label(r["star"]), match.label("psa", r["star"])) if x
     )
@@ -54,10 +57,11 @@ def words(r: dict, w: dict) -> tuple[str, list[str]]:
         f"${r['total']:,.2f} with delivery" if r["ship"] is not None else "delivery not shown"
     )
     over = r["total"] - cap if cap is not None else 0
-    return f"{name}, next bid ${r['next']:,.2f}", [
+    facts = [
         delivery,
         f"below the ${comp.median:,.0f} sold median ({comp.count} sales in 90 days)",
         f"{1 - r['total'] / r['cheapest']:.0%} under the cheapest Buy It Now (${r['cheapest']:,.2f})",
         f"over your ceiling of ${cap:,.0f} by ${over:,.2f}" if over > 0 else "",
         f"auction {r['bids']} {r['time_left']}",
     ]
+    return notify.compose("FAIR PRICE", f"{name}, next bid ${r['next']:,.2f}", facts, "deal")

@@ -336,6 +336,8 @@ def migrate(c: sqlite3.Connection) -> None:
     # The actual purchase, independent of price guides and sold listings.
     fkdb.add_column(c, "owned", "paid_minor", "INTEGER")
     fkdb.add_column(c, "owned", "paid_currency", "TEXT")
+    # the search had more results than are read (health.too_wide), 2026-12-28
+    fkdb.add_column(c, "want_runs", "cut", "INTEGER NOT NULL DEFAULT 0")
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
     retire_worn_offers(c)
 

@@ -152,8 +152,9 @@ def drop_reason(w: dict, kind: str, r: dict) -> str | None:
 
 
 def tally(w: dict, rows_for: dict[str, list[dict] | None], blocked: set[str]) -> list[dict]:
-    """Per search the want ran: rows returned, rows kept, and drop reasons. ``rows_for`` maps a kind to
-    the rows its search returned (None when the search failed, which is left out)."""
+    """Per search the want ran: rows returned, rows kept, drop reasons, and whether the list was cut.
+    ``rows_for`` maps a kind to the rows its search returned (None when the search failed, which is
+    left out)."""
     out = []
     for kind, rows in rows_for.items():
         if rows is None:
@@ -170,20 +171,23 @@ def tally(w: dict, rows_for: dict[str, list[dict] | None], blocked: set[str]) ->
             else:
                 reasons[why] += 1
         out.append({"kind": kind, "returned": len(rows), "kept": kept, "reasons": dict(reasons)})
+        if getattr(rows, "cut", False):
+            out[-1]["cut"] = True
     return out
 
 
 def record(db: DB, run_id: int, want_id: int, tallies: list[dict]) -> None:
     for t in tallies:
         db.run(
-            "INSERT OR REPLACE INTO want_runs (run_id, want_id, kind, returned, kept, reasons) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO want_runs (run_id, want_id, kind, returned, kept, reasons, cut) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             run_id,
             want_id,
             t["kind"],
             t["returned"],
             t["kept"],
             json.dumps(t["reasons"]),
+            int(t.get("cut", False)),
         )
 
 
@@ -236,6 +240,30 @@ def never_matches(db: DB) -> list[dict[str, Any]]:
     return sorted(out, key=lambda x: (x["who"], x["kind"]))
 
 
+def too_wide(db: DB) -> list[dict[str, Any]]:
+    """Searches of enabled wants whose last answer was cut at the row limit: the listings past it are
+    not seen, and none is retired (sweep.py)."""
+    wants = {w["_id"]: w for w in db.wants(enabled_only=True)}
+    rows = db.all(  # with max(), SQLite takes the other columns from that newest row
+        "SELECT want_id, kind, returned, cut, max(run_id) FROM want_runs GROUP BY want_id, kind"
+    )
+    return sorted(
+        (
+            {
+                "want_id": r["want_id"],
+                "who": wants[r["want_id"]]["who"],
+                "kind": r["kind"],
+                "returned": r["returned"],
+            }
+            for r in rows
+            if r["cut"]
+            and r["want_id"] in wants
+            and r["kind"] in {k for k, _ in match.searches(wants[r["want_id"]])}
+        ),
+        key=lambda x: (x["who"], x["kind"]),
+    )
+
+
 RAW_OFF_NOTE = "This card is graded only: its search for raw copies does not run."
 
 
@@ -280,7 +308,11 @@ def duplicates(db: DB, refs_dir: Path) -> list[dict[str, Any]]:
 
 def ops_panel(db: DB, refs_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """The want checks the ops page shows."""
-    return {"never": never_matches(db), "dupes": duplicates(db, refs_dir)}
+    return {
+        "never": never_matches(db),
+        "wide": too_wide(db),
+        "dupes": duplicates(db, refs_dir),
+    }
 
 
 def check_searches(db: DB, s: Settings, w: dict) -> dict:

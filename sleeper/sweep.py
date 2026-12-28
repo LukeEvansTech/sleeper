@@ -80,7 +80,8 @@ def collect(
                 cache[url] = None
             else:
                 saved = SearchRows({**r, "seen": seen} for r in got)
-                saved.partial = isinstance(got, SearchRows) and got.partial
+                if isinstance(got, SearchRows):
+                    saved.partial, saved.cut = got.partial, got.cut
                 cache[url] = saved
         return cache[url]
 
@@ -908,7 +909,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
                 n += len(ok) + len(bad)
                 found += f
                 sold += so
-                searched += [(w["_id"], k) for k in ok]
+                wide = {k for k, got in rows_for.items() if got and got.cut}  # these retire nothing
+                searched += [(w["_id"], k) for k in ok if k not in wide]
                 failed += [f"{w['who']} ({k})" for k in bad]
                 say(f"[{i}/{len(wants)}] {w['who']}: {len(f)} listings, {len(so)} sold")
             ct = [] if trigger == fresh.TRIGGER else [w for w in wants if w["_enabled"]]

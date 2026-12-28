@@ -64,7 +64,8 @@ def env(tmp_path, monkeypatch):
     }
     calls = []
     notices = []
-    monkeypatch.setattr(sweep.notify, "send", lambda *a, **k: notices.append((a, k)) or "sent")
+    for name in ("send", "channel_result"):  # a snipe's alert asks each channel by itself
+        monkeypatch.setattr(sweep.notify, name, lambda *a, **k: notices.append((a, k)) or "sent")
     monkeypatch.setattr(
         sweep.photos, "check", lambda *a: {"verdict": "match", "score": 90, "photo": "main.jpg"}
     )
@@ -123,7 +124,6 @@ def test_low_snipe_without_a_deal_and_exact_approval(env):
     assert not e.db.one("SELECT deal FROM listings")["deal"]
     assert e.q()["state"] == "review" and e.q()["bid"] == 3398 and e.q()["delivery"] == 500
     assert len(e.notices) == 1 and e.notices[0][0][3] == URL + PATH
-    assert e.notices[0][1]["open"] == f"deals/{ITEM}/psa"
     assert "bid $33.98, $38.98 with delivery" in e.notices[0][0][2]
     e.run()
     assert len(e.notices) == 1 and e.q()["notified"]
@@ -259,7 +259,7 @@ def test_disabled_sniping_finishes_tracking_once_a_stop_is_reported(env):
 def test_snipe_pages_put_uncertain_bids_first(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',1,updated,0,NULL FROM snipes""")
+               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'' FROM snipes""")
     first = env.client.get("/snipes").text
     second = env.client.get("/snipes?p=2").text
     assert snipes.LABELS["uncertain"] in first and PATH not in first
@@ -323,11 +323,11 @@ def test_stale_approval_rejected(env, change):
 def test_new_quote_replaces_ticket_and_failed_notice_retries(env, monkeypatch):
     old = env.q()["ticket"]
     env.db.save_want(env.w | {"max": {"any": 30}}, 1)
-    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+    monkeypatch.setattr(sweep.notify, "channel_result", lambda *_: "failed")
     env.run()
     assert env.q()["bid"] == 2427 and not env.q()["notified"]
     assert env.q()["ticket"] != old and env.post(ticket=old).status_code == 409
-    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "sent")
+    monkeypatch.setattr(sweep.notify, "channel_result", lambda *_: "sent")
     env.run(notify_on=False)
     assert not env.q()["notified"]
     env.run()
@@ -357,7 +357,7 @@ def test_only_one_reservation_for_the_same_want_or_printing(env):
     q = env.q()
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',want_id,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',0,updated,0,NULL FROM snipes"""
+               sales,ends,revision,'other','uncertain',0,updated,0,NULL,'' FROM snipes"""
     )
     assert env.post().status_code == 409
     env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
@@ -393,10 +393,10 @@ def test_replaced_photos_expire_the_bid_even_with_cached_checks(env):
 
 def test_crash_reserves_the_bid_and_alerts_without_retry(env, monkeypatch):
     env.db.run("UPDATE snipes SET state='sending', updated=updated-310")
-    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+    monkeypatch.setattr(sweep.notify, "channel_result", lambda *_: "failed")
     env.run()
     assert env.q()["state"] == "uncertain" and not env.q()["notified"]
-    monkeypatch.setattr(snipes.notify, "send", lambda *a, **k: "sent")
+    monkeypatch.setattr(sweep.notify, "channel_result", lambda *_: "sent")
     env.run()
     assert env.q()["notified"] and not env.calls
     assert env.post().status_code == 409
@@ -590,7 +590,7 @@ def test_stopped_needs_a_new_sweep_and_fresh_approval(env, monkeypatch):
     ticket = env.q()["ticket"]
     with monkeypatch.context() as patch:
         patch.setattr(snipes, "live", lambda *_args: False)
-        patch.setattr(snipes.notify, "send", lambda *a, **k: "failed: test")
+        patch.setattr(sweep.notify, "channel_result", lambda *_: "failed")
         assert env.post(bid="25").status_code == 303
         env.run()
         assert env.q()["state"] == "stopped" and not env.q()["notified"]
@@ -625,14 +625,14 @@ def test_sweep_during_submission_result_alert(env, monkeypatch):
     sent = []
     run = env.db.one("SELECT last_run FROM listings")["last_run"]
 
-    def send(*args, **_kwargs):
+    def send(*args):
         sent.append(args[1])
         if len(sent) == 1:
             assert not env.q()["notified"]
             assert not snipes.tell(env.db, env.s, run_id=run)
         return "sent"
 
-    monkeypatch.setattr(snipes.notify, "send", send)
+    monkeypatch.setattr(sweep.notify, "channel_result", send)
     assert env.post().status_code == 303
     assert sent == ["PSA 10 · Scheduled on Gixen"]
     assert env.q()["notified"] and not env.q()["notifying_until"]
@@ -656,7 +656,7 @@ def test_numbered_and_unnumbered_wants_share_the_reservation(env):
     assert not snipes.overlaps(numbered, {snipes.printing(env.w | {"set": "Other"})})
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
-               sales,ends,revision,'other','scheduled',1,updated,0,NULL FROM snipes""",
+               sales,ends,revision,'other','scheduled',1,updated,0,NULL,'' FROM snipes""",
         numbered,
     )
     assert "Approve bid" not in env.client.get(PATH).text
@@ -676,7 +676,7 @@ def test_a_set_code_in_one_name_does_not_hide_the_same_card(env, who, held):
     else:
         env.db.run(
             """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
-                   sales,ends,revision,'other','scheduled',1,updated,0,NULL FROM snipes""",
+                   sales,ends,revision,'other','scheduled',1,updated,0,NULL,'' FROM snipes""",
             snipes.printing(same),
         )
     assert env.post().status_code == 409 and not env.calls

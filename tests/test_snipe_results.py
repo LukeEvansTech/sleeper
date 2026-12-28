@@ -6,11 +6,14 @@ from types import SimpleNamespace
 import pytest
 import test_snipes
 from fieldkit import delivery, notify, push
-from sleeper import gixen, watchlist
+from sleeper import ebay_api, gixen, snipes, sweep, watchlist
+from sleeper.db import DB
+from test_web import FakeBrowser
 
 ITEM = test_snipes.ITEM
 URL = test_snipes.URL
 env = test_snipes.env
+SEND, CHANNEL = notify.send, notify.channel_result  # the real ones: env replaces them
 
 
 @pytest.fixture
@@ -328,3 +331,141 @@ def test_pending_alert_survives_an_account_switch_without_crossing_accounts(env,
     assert not env.notices
     poll({ITEM: "won"})
     assert [args[2] for args, _ in env.notices] == ["You won the auction"]
+
+
+@pytest.fixture
+def out(poll, monkeypatch):  # pylint: disable=unused-argument
+    """What each destination answers next, below the choice between send and deliver."""
+    out = SimpleNamespace(channel=["sent"], phone=[200], channels=[], phones=[])
+
+    def answer(answers):
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    def channel(*args):
+        out.channels.append(args[1])
+        return answer(out.channel)
+
+    def phone(*args, **kwargs):
+        out.phones.append((args[2], kwargs["open"]))
+        return [push.Result("example", answer(out.phone), "")]
+
+    monkeypatch.setattr(notify, "send", SEND)
+    monkeypatch.setattr(notify, "channel_result", CHANNEL)
+    monkeypatch.setattr(notify, "_apprise", channel)
+    monkeypatch.setattr(push, "send", phone)
+    return out
+
+
+def test_snipe_status_retries_only_the_channel_that_refused(env, out):
+    out.channel = [notify.REFUSED, "sent"]
+    approved = snipes.decide(env.db, env.s, ITEM, env.q()["ticket"], "approve")
+    snipes.submit(env.db, env.s, approved)
+    title = "PSA 10 · Scheduled on Gixen"
+    assert env.q()["state"] == "scheduled" and not env.q()["notified"]
+    assert out.phones == [(title, f"deals/{ITEM}/psa")] and out.channels == [title]
+    assert snipes.tell(env.db, env.s) == ["sent"]
+    assert len(out.phones) == 1 and out.channels == [title] * 2
+    assert env.q()["notified"] and not env.q()["notifying_until"]
+    assert not snipes.tell(env.db, env.s) and env.calls == [(ITEM, 3398)]
+    history, _ = notify.history(env.db, 10)
+    assert [h["title"] for h in history].count(title) == 2  # one an attempt, as for results
+    env.db.run("UPDATE snipes SET state='uncertain',notified=0")
+    assert snipes.tell(env.db, env.s) == ["sent"]
+    assert len(out.phones) == 2 and out.phones[1][0] == out.channels[2]
+    assert "Check My Snipes" in out.phones[1][0]
+
+
+def test_a_refused_proposal_keeps_its_receipts_until_the_bid_changes(env, out):
+    def sweep_now():
+        sweep.run(env.db, env.s, browser=lambda: FakeBrowser([ebay_api.row(env.item)]))
+        return env.q()
+
+    env.db.run("UPDATE snipes SET notified=0")
+    out.channel = [notify.REFUSED]
+    first = sweep_now()
+    assert len(out.phones) == len(out.channels) == 1 and not first["notified"]
+    alerts = env.db.one("SELECT alerts FROM runs ORDER BY id DESC LIMIT 1")["alerts"]
+    assert alerts.startswith("failed: ")  # the sweep is no success (health.DELIVERED)
+    # Another ticket for the same bid: the phone has this proposal already.
+    env.db.run("UPDATE snipes SET revision='older'")
+    second = sweep_now()
+    assert second["ticket"] != first["ticket"] and not second["notified"]
+    assert len(out.phones) == 1 and len(out.channels) == 2
+    # Another bid is another proposal, and going back to the first is one more.
+    for n, cap in enumerate([30, 60], 2):
+        env.db.save_want(env.w | {"max": {"any": cap}}, 1)
+        assert sweep_now()["bid"] == {30: 2427, 60: 3398}[cap]
+        assert len(out.phones) == n and len(out.channels) == n + 1
+    out.channel = ["sent"]
+    assert sweep_now()["notified"] and len(out.phones) == 3
+    sweep_now()
+    assert len(out.phones) == 3 and len(out.channels) == 5
+
+
+def test_a_second_stop_of_the_same_auction_is_told_again(env, out):
+    env.item["currentBidPrice"]["value"] = "40.00"
+    for n in (1, 2):
+        env.db.run("UPDATE snipes SET state='stopped',notified=0")
+        assert snipes.tell(env.db, env.s) == ["sent"] and len(out.phones) == n
+        sweep.run(env.db, env.s, browser=lambda: FakeBrowser([ebay_api.row(env.item)]))
+        assert env.q()["state"] == "review" and len(out.phones) == n
+
+
+def test_a_manual_bid_after_a_stop_nobody_was_told_of_is_a_new_alert(env, out, monkeypatch):
+    monkeypatch.setattr(snipes, "live", lambda *_: False)
+    env.db.run("UPDATE snipes SET state='skipped'")
+    out.channel = [notify.REFUSED]
+    for n in (1, 2):
+        terms = env.client.get(f"/api/v1/snipes/{ITEM}?manual=psa").json()
+        approved = snipes.decide(env.db, env.s, ITEM, terms["ticket"], "approve", "35")
+        snipes.submit(env.db, env.s, approved)
+        assert env.q()["state"] == "stopped" and not env.q()["notified"]
+        assert len(out.phones) == len(out.channels) == n
+    assert not env.calls
+
+
+def test_an_unconfirmed_snipe_alert_is_sent_again(env, out):
+    """A repeated alert is a nuisance. A missing one can cost a second bid."""
+    settings = replace(env.s, common=replace(env.s.common, apprise_urls=""))
+    push.register(env.db, "a" * 64, "sandbox")
+    env.db.run("UPDATE snipes SET state='uncertain',notified=0")
+    out.phone = [0, 200]
+    assert snipes.tell(env.db, settings)[0].startswith("failed: ")
+    assert not env.q()["notified"]
+    assert snipes.tell(env.db, settings) == ["sent"]
+    assert env.q()["notified"] and len(out.phones) == 2
+
+
+def test_an_outage_of_both_destinations_retries_both(env, out):
+    """Only the channel can say it refused. A phone that timed out must not count as told."""
+    env.db.run("UPDATE snipes SET state='uncertain',notified=0")
+    out.channel, out.phone = [notify.REFUSED, "sent"], [0, 200]
+    assert snipes.tell(env.db, env.s)[0].startswith("failed: ")
+    assert snipes.tell(env.db, env.s) == ["sent"]
+    assert env.q()["notified"] and len(out.phones) == len(out.channels) == 2
+
+
+def test_an_unsent_alert_survives_the_upgrade(env, out):
+    env.db.run("UPDATE snipes SET state='scheduled',notified=0")
+    env.db.run("ALTER TABLE snipes DROP COLUMN notice")
+    db = DB(env.s.common.db_path)
+    out.channel = [notify.REFUSED, "sent"]
+    assert snipes.tell(db, env.s)[0].startswith("failed: ")
+    assert snipes.tell(db, env.s) == ["sent"] and not snipes.tell(db, env.s)
+    assert len(out.phones) == 1 and len(out.channels) == 2
+    assert db.one("SELECT notified FROM snipes")["notified"]
+
+
+def test_a_send_cut_off_by_a_crash_is_repeated_at_once(env, out, monkeypatch):
+    env.db.run("UPDATE snipes SET state='uncertain',notified=0")
+    with monkeypatch.context() as patch:
+        # The process dies in the send: the claim and an open receipt are all that is left.
+        run = env.db.run
+        patch.setattr(env.db, "run", lambda sql, *a: "UPDATE snipes" in sql or run(sql, *a))
+        patch.setattr(notify, "_apprise", lambda *_a: (_ for _ in ()).throw(SystemExit))
+        with pytest.raises(SystemExit):
+            snipes.tell(env.db, env.s)
+    assert env.q()["notifying_until"] and not snipes.tell(env.db, env.s)
+    env.db.run("UPDATE snipes SET notifying_until=1")
+    assert snipes.tell(env.db, env.s) == ["sent"]
+    assert env.q()["notified"] and len(out.channels) == 1

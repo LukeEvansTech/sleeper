@@ -1,6 +1,7 @@
 """Cards in grading: PSA's lines read into parts, one card per line, Move to Owned only for Luke's
 graded cards and only once. Every card name here is made up."""
 
+import re
 import sqlite3
 
 import pytest
@@ -359,3 +360,21 @@ def test_the_import_command_counts_and_dry_run_stores_nothing(tmp_path, monkeypa
     cli.main(["grading", "import", str(f), "--submission", "90000004"])
     assert db.one("SELECT count(*) AS n FROM grading_cards")["n"] == 6
     assert db.one("SELECT count(*) AS n FROM submissions")["n"] == 1
+
+
+def test_a_refused_save_keeps_the_returned_tick_as_it_was_sent(env):
+    db, client = env
+    grading.add_cards(db, SKY, "me", None)
+    path, bad = "/grading/cards/1", {"version": 1, "owner": "me", "declared": "abc"}
+
+    def ticked(page):
+        box = re.search(r'<input[^>]*name="returned"[^>]*>', page.text)
+        return " checked" in box[0]
+
+    refused = client.post(path, data=bad | {"returned": "on"})
+    assert refused.status_code == 400 and ticked(refused)
+    assert "<b>In grading</b>" in refused.text  # the heading says what is stored
+    client.post(path, data=bad | {"declared": "5", "returned": "on"})
+    assert ticked(client.get(path))
+    refused = client.post(path, data=bad | {"version": 2})  # unticked, and the amount refused
+    assert refused.status_code == 400 and not ticked(refused)

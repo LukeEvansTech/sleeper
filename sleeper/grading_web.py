@@ -488,6 +488,7 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
                 return card_page(request, stored(card_id), str(e), 409)
             echo = card | {k: form.get(k, "") for k in ("owner", "declared", "grade", "cert")}
             echo |= {k: _int(form.get(k)) for k in ("submission_id", "want_id")}
+            echo["returned"] = bool(form.get("returned"))  # its state stays what is stored
             return card_page(request, echo, str(e), 400)
         return RedirectResponse(f"/grading/cards/{card_id}?done=saved", status_code=303)
 

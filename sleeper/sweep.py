@@ -684,7 +684,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
             fresh.delivered(db, r, res)
         if res == "sent":
             sent += 1
-            _mark(db, r, run_id)
+            _mark(db, [r], run_id)
     rest = scored[alone:]
     if rest:
         # one deal a line, not compose's one line of facts: up to 15 of them are read as a list
@@ -694,8 +694,7 @@ def alert(db: DB, s: Settings, run_id: int, wants: dict[int, dict]) -> tuple[int
         results.append(res)
         if res == "sent":
             sent += len(rest)
-            for r, _ in rest:
-                _mark(db, r, run_id)
+            _mark(db, [r for r, _ in rest], run_id)
     return sent, ", ".join(sorted(set(results)))
 
 
@@ -712,7 +711,7 @@ def alert_ending(db: DB, s: Settings, run_id: int, wants: dict[int, dict], statu
         res = _tell(db, s, told, f"/deal/{key}", f"deals/{key}", collapse=key, priority=quiet)
         results.append(res)
         if res == "sent":
-            _mark(db, r, run_id, deal=False)
+            _mark(db, [r], run_id, deal=False)
     if not results:
         return status
     return ", ".join(sorted(set(results + ([] if status == "nothing new" else [status]))))
@@ -740,36 +739,36 @@ def baseline(db: DB, s: Settings, run_id: int, deals: int) -> tuple[int, str]:
     words = notify.compose("sleeper is watching", f"{deals} deals live now", [fact], "deals")
     res = _tell(db, s, words, f"/run/{run_id}", "deals")
     if res == "sent":
-        for r in db.all(
-            "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
-            run_id,
-        ):
+        told = [
+            dict(r)
+            for r in db.all(
+                "SELECT item_id, kind, usd, ship, art FROM feed_listings WHERE last_run = ? AND deal = 1",
+                run_id,
+            )
             # A provisional photo mismatch stays out of the ledger so a later match can alert.
-            if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs":
-                _mark(db, dict(r), run_id)
-        db.put("baseline_done", True)
+            if (json.loads(r["art"]) if r["art"] else {}).get("verdict") != "differs"
+        ]
+        _mark(db, told, run_id, first=True)
     return 0, f"baseline {res}"
 
 
-def _mark(db: DB, r: dict, run_id: int, deal: bool = True) -> None:
-    """The listing was told of. ``run_alerts`` is what the sweep's page and the summary list as deals."""
-    db.run(
-        "INSERT INTO alerts (item_id, kind, usd, run_id) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(item_id, kind) DO UPDATE SET usd = excluded.usd, run_id = excluded.run_id, "
-        "sent = datetime('now')",
-        r["item_id"],
-        r["kind"],
-        r["usd"] + (r.get("ship") or 0),
-        run_id,
-    )
-    if not deal:
-        return
-    db.run(
-        "INSERT OR IGNORE INTO run_alerts (run_id, item_id, kind) VALUES (?, ?, ?)",
-        run_id,
-        r["item_id"],
-        r["kind"],
-    )
+def _mark(db: DB, rows: list[dict], run_id: int, *, deal: bool = True, first: bool = False) -> None:
+    """The listings one sent alert told of, all or none of them. ``run_alerts`` is what the sweep's
+    page and the summary list as deals. ``first``: the alert was the first sweep's summary."""
+    with db.tx() as c:
+        c.executemany(
+            "INSERT INTO alerts (item_id, kind, usd, run_id) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(item_id, kind) DO UPDATE SET usd = excluded.usd, run_id = excluded.run_id, "
+            "sent = datetime('now')",
+            [(r["item_id"], r["kind"], r["usd"] + (r.get("ship") or 0), run_id) for r in rows],
+        )
+        if deal:
+            c.executemany(
+                "INSERT OR IGNORE INTO run_alerts (run_id, item_id, kind) VALUES (?, ?, ?)",
+                [(run_id, r["item_id"], r["kind"]) for r in rows],
+            )
+        if first:  # not db.put: its own connection would wait for this one
+            c.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('baseline_done', 'true')")
 
 
 def load_export(db: DB, body: dict) -> dict:

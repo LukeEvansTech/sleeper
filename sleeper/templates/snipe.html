@@ -2,7 +2,7 @@
 {% import "fieldkit_page.html" as fkp %}
 {% block title %}{{ labels[q.state] }} · {{ q.title }}{% endblock %}
 {% block main %}
-{{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("PSA 10", "")]) }}
+{{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("Manual bid" if q.manual_kind else "PSA 10", "")]) }}
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if not enabled %}<p>Sniping is off. This page is read-only. Check Gixen for active bids and results.</p>{% endif %}
 {% set editable = enabled and q.state == 'review' and not why %}
@@ -34,7 +34,7 @@
             <dt>Already reserved</dt><dd>{{ (reserved / 100) | bid }}</dd>
           </dl>
           {% if m and m.explanation %}<p>{{ m.explanation }}</p>{% endif %}
-          <p><a href="/deal/{{ q.item_id }}/psa">Check the slab and sale history</a></p>
+          <p><a href="/deal/{{ q.item_id }}/{{ q.manual_kind or 'psa' }}">Check the listing and sale history</a></p>
           <p class="muted">Reservations include delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
         </div>
         <div class="stack">

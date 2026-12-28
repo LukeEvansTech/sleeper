@@ -75,7 +75,7 @@ def test_custom_bid_refusals_leave_the_suggestion_and_ticket_alone(env):
 def reserve_other(env):
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,title,?,6500,delivery,median,
-               sales,ends,revision,'other','scheduled',1,updated,0 FROM snipes""",
+               sales,ends,revision,'other','scheduled',1,updated,0,NULL FROM snipes""",
         snipes.printing(env.w | {"who": "Different"}),
     )
 
@@ -257,3 +257,37 @@ def test_edit_bid_in_chromium(env):
         assert approve.inner_text() == "Approve bid" and not page.locator("#total").inner_text()
         assert not page.locator("body").get_attribute("data-submitted")
         browser.close()
+
+
+@pytest.mark.parametrize("kind", ["raw", "psa"])
+def test_manual_bid_needs_confirmation(env, kind):
+    env.db.run("DELETE FROM snipes")
+    env.db.run("UPDATE listings SET kind=?", kind)
+    path = "/api/v1" + PATH
+    review = env.client.get(path, params={"manual": kind})
+    assert review.status_code == 200, review.text
+    terms = review.json()
+    assert terms["manual"] and terms["minimum_bid"] and terms["delivery"] == 5
+    assert not env.calls and not env.db.one("SELECT 1 FROM snipes")
+    data = {"decision": "approve", "bid": "33.41", "ticket": terms["ticket"]}
+    assert env.client.post(path, json=data).status_code == 403
+    assert (
+        env.client.post(path, json=data | {"bid": "0.10"}, headers={"origin": URL}).status_code
+        == 409
+    )
+    assert not env.calls
+    result = env.client.post(path, json=data, headers={"origin": URL})
+    assert result.status_code == 200, result.text
+    assert env.client.get(path).json()["state"] == "scheduled"
+    assert env.client.post(path, json=data, headers={"origin": URL}).status_code == 409
+    assert env.calls == [(ITEM, 3341)]
+
+
+def test_manual_bid_rechecks_listing(env):
+    env.db.run("DELETE FROM snipes")
+    path = "/api/v1" + PATH
+    terms = env.client.get(path + "?manual=psa").json()
+    env.db.run("UPDATE listings SET ship=20")
+    data = {"decision": "approve", "bid": "35", "ticket": terms["ticket"]}
+    assert env.client.post(path, json=data, headers={"origin": URL}).status_code == 409
+    assert not env.calls and not env.db.one("SELECT 1 FROM snipes")

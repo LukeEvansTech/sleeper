@@ -13,14 +13,14 @@ from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Reques
 from fastapi.responses import JSONResponse, RedirectResponse
 from fieldkit import pages
 
-from . import api, pictures, snipe_market, snipes, value
+from . import api, pictures, snipe_market, snipes, sweep, value
 from .config import Settings
 from .db import DB
 
 PER_PAGE = 50
 LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.bids, l.active, l.star, l.want_id AS listing_want,
                      l.ends AS listing_end FROM snipes s
-              LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'"""
+              LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')"""
 
 
 def links(db: DB, s: Settings, rows: list[dict]) -> None:
@@ -28,15 +28,15 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     bids = {
         x["item_id"]: x
         for x in db.all(
-            """SELECT s.item_id,s.bid,s.state,l.usd,l.bids,l.active FROM snipes s
-               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind='psa'
+            """SELECT s.item_id,s.manual_kind,s.bid,s.state,l.usd,l.bids,l.active FROM snipes s
+               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')
                WHERE s.state IN (?,?,?,?) OR (? AND s.state='review')""",
             *snipes.RESERVED,
             s.sniping,
         )
     }
     for r in rows:
-        if r["kind"] == "psa" and (q := bids.get(r["item_id"])):
+        if (q := bids.get(r["item_id"])) and r["kind"] == (q["manual_kind"] or "psa"):
             r["review"] = s.common.link(f"/snipes/{r['item_id']}")
             r["snipe_label"] = snipes.LABELS[q["state"]]
             if not snipes.passed(dict(q)):
@@ -83,6 +83,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             w = DB.read_want(c, q["want_id"])
             if (
                 w
+                and not q["manual_kind"]
                 and q["listing_want"] == w["_id"]
                 and not q["star"].startswith("g")
                 and snipes.printing(w) == q["printing"]
@@ -99,9 +100,58 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     q["market"]["explanation"] = ""
         return q, why, reserved[0], limits
 
+    def manual_review(item: str, kind: str):
+        if not s.sniping:
+            raise HTTPException(409, "Snipes are off.")
+        if not snipes.has_recipient(db, s):
+            raise HTTPException(
+                409, "Register a phone or configure notifications before approving a bid."
+            )
+        with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
+            existing = c.execute("SELECT state FROM snipes WHERE item_id=?", (item,)).fetchone()
+            if existing and existing["state"] not in ("expired", "skipped", "stopped"):
+                raise HTTPException(409, "Check the existing snipe before bidding again.")
+            try:
+                r, w = snipes.manual_terms(c, s, item, kind)
+            except snipes.Refused as exc:
+                raise HTTPException(409, str(exc)) from exc
+            total, held, prints = snipes.reserved(c)
+            if r["want_id"] in held or snipes.overlaps(r["printing"], prints):
+                raise HTTPException(409, "Another snipe for this want is reserved.")
+            now = int(time.time())
+            c.execute("DELETE FROM bid_drafts WHERE expires<=?", (now,))
+            ticket = c.execute(
+                """INSERT INTO bid_drafts VALUES(?,?,?,?,?)
+                    ON CONFLICT(item_id) DO UPDATE SET kind=excluded.kind,revision=excluded.revision,
+                    ticket=CASE WHEN revision=excluded.revision THEN ticket ELSE excluded.ticket END,
+                    expires=excluded.expires RETURNING ticket""",
+                (item, kind, r["revision"], "manual-" + secrets.token_urlsafe(24), now + 600),
+            ).fetchone()[0]
+        verdict = sweep.verdict_for(db, s, r, w, *sweep.context(db))
+        minimum = snipes.next_bid(r)
+        r.update(
+            bid=round(verdict.snipe * 100) if verdict.snipe else minimum,
+            ticket=ticket,
+            state="review",
+            manual_kind=kind,
+            median=0,
+            sales=0,
+            market=None,
+            passed=0 if verdict.snipe else minimum,
+        )
+        return (
+            r,
+            "",
+            total,
+            snipes.BidRange(minimum, round(verdict.limit * 100) if verdict.limit else 0, {}),
+        )
+
     @app.get("/api/v1/snipes/{item}")
-    def phone_review(item: str):
-        q, why, total, limits = proposal(item)
+    def phone_review(item: str, manual: str | None = None):
+        q, why, total, limits = (
+            manual_review(item, manual) if manual is not None else proposal(item)
+        )
         return JSONResponse(
             {
                 "item_id": item,
@@ -116,7 +166,10 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 "bid": q["bid"] / 100,
                 "common_endings": value.COMMON_ENDINGS,
                 "minimum_bid": limits.minimum / 100 if limits and not why else None,
-                "maximum_bid": limits.maximum / 100 if limits and not why else None,
+                "manual": bool(q["manual_kind"]),
+                "maximum_bid": (
+                    limits.maximum / 100 if limits and limits.maximum and not why else None
+                ),
                 "next_bid": q["passed"] / 100 or None,
                 "delivery": q["delivery"] / 100,
                 "delivered": (q["bid"] + q["delivery"]) / 100,

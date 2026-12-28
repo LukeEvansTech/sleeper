@@ -53,7 +53,7 @@ def test_the_parser_reads_psa_lines_into_parts():
 def test_lines_are_kept_as_written_duplicates_and_unreadable_ones_too(env):
     db, _ = env
     added, unread = grading.add_cards(db, f"{SKY}\n\n{SKY}\n{BAD}\n", "me", None)
-    assert (added, unread) == (3, 1)
+    assert (len(added), unread) == (3, 1)
     rows = db.all("SELECT line, name FROM grading_cards ORDER BY id")
     assert [r["line"] for r in rows] == [SKY, SKY, BAD] and rows[2]["name"] == ""
 

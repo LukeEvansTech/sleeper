@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fieldkit import api, pages
 
@@ -436,8 +437,8 @@ def add_routes(app: FastAPI, db: DB, refs_dir: Path, page: Callable[..., HTMLRes
         added, unread = grading.add_cards(
             db, str(form.get("cards") or ""), grading.owner_of(str(form.get("owner") or "")), sub_id
         )
-        grading.fetch_pictures(db, refs_dir)
-        return RedirectResponse(f"/grading?added={added}&unread={unread}", status_code=303)
+        await run_in_threadpool(grading.fetch_pictures, db, refs_dir, added)
+        return RedirectResponse(f"/grading?added={len(added)}&unread={unread}", status_code=303)
 
     @app.post("/wants/{want_id}/to-submit")
     def want_to_submit(want_id: int):

@@ -137,7 +137,7 @@ def grading_import(db: DB, a: argparse.Namespace, s: config.Settings) -> int:
         )
     added, unread = grading.add_cards(db, text, grading.owner_of(a.owner), sub_id)
     got = sum(1 for _, name in grading.fetch_pictures(db, s.refs_dir) if name)
-    print(f"added {added}, unparsed {unread}, pictures fetched {got}")
+    print(f"added {len(added)}, unparsed {unread}, pictures fetched {got}")
     return 0
 
 

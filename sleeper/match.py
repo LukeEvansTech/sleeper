@@ -391,6 +391,14 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
     if any(x not in t for x in words):
         return "words"
     numbered = title
+    if w.get("magic_names") or w.get("catalogue"):
+        # Neither a slab's grade nor its population identifies a collector number.
+        numbered = re.sub(
+            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
+            " ",
+            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
+            flags=re.I,
+        )
     if w.get("magic_names"):
         title_words = _magic_words(t)
         if not any(_magic_name(name, title_words) for name in w["magic_names"]):
@@ -400,13 +408,6 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
                 return "finish"
         elif w.get("magic_finish") and NONFOIL.search(t):
             return "finish"
-        # Neither a slab's grade nor its population identifies a collector number.
-        numbered = re.sub(
-            r"\b(?:gem(?:[- ]?(?:mint|mt))?\s*10|pop(?:ulation)?\s*[:.-]?\s*\d+)\b",
-            " ",
-            re.sub(PSA_GRADE.pattern, " ", title, flags=re.I),
-            flags=re.I,
-        )
         if other_magic_set(w, numbered, MAGIC_SET_CODES):
             return "printing"
     for key, subject in (("id", numbered), ("need", t)):

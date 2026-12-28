@@ -5,7 +5,7 @@ import datetime as dt
 import json
 
 import pytest
-from sleeper import config, sweep, value
+from sleeper import config, printings, sweep, value
 from sleeper.db import DB
 from test_web import ROW, FakeBrowser
 
@@ -154,6 +154,18 @@ def test_its_photo_is_checked_first(env, monkeypatch, verdict, told):
     monkeypatch.setattr(sweep.photos, "check", check)
     run(env, auction(), shop())
     assert (seen, len(sent)) == ([ITEM], told)
+
+
+def test_one_put_back_needs_no_photo_check(env):
+    _, db, sent = env
+    db.run(
+        "INSERT INTO printing_checks (item_id, want_id, basis, other, made) VALUES (?, 1, ?, '', 0)",
+        *(ITEM, printings.KEPT),
+    )
+    for _ in range(2):
+        run(env, auction(), shop())
+    assert [a[1].split(":")[0] for a, _ in sent] == ["FAIR PRICE"]
+    assert db.one("SELECT art FROM listings WHERE item_id = ?", ITEM)["art"] is None
 
 
 def test_a_wrong_label_holds_it(env):

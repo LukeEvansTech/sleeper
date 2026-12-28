@@ -705,7 +705,7 @@ def alert_ending(db: DB, s: Settings, run_id: int, wants: dict[int, dict], statu
     results = []
     for r in ending.auctions(db, run_id, wants, context(db)[0]):
         w = wants[r["want_id"]]
-        if not (fresh.photo_ok(r) and fresh.label_ok(r, w, s)):
+        if not (fresh.photo_ok(r, printings.kept(db)) and fresh.label_ok(r, w, s)):
             continue
         key = f"{r['item_id']}/{r['kind']}"
         told, quiet = ending.words(r, w), notify.QUIET

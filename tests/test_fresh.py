@@ -4,7 +4,7 @@ import datetime as dt
 from dataclasses import replace
 
 import pytest
-from sleeper import config, fresh, match, summary, sweep, value
+from sleeper import config, fresh, match, printings, summary, sweep, value
 from sleeper.db import DB
 from sleeper.ebay_api import BrowseAPI
 from test_web import ROW, FakeBrowser
@@ -357,6 +357,18 @@ def test_the_photo_of_a_first_psa_10_over_its_ceiling_is_checked(env, monkeypatc
     )
     run(db, s, slab("7", "Aerith Ancient PSA 10", 900))
     assert "7" in asked and not sent  # another print: no first PSA 10
+
+
+@pytest.mark.parametrize("want,told", [(2, 1), (1, 0)])
+def test_a_first_psa_10_put_back_on_its_want_needs_no_photo_check(env, want, told):
+    s, db, _ = env
+    got = run(db, s, slab("7", "Zenos MTG PSA 10", 900), notify_on=False)
+    db.run("UPDATE listings SET art = NULL")
+    db.run(
+        "INSERT INTO printing_checks (item_id, want_id, basis, other, made) VALUES ('7', ?, ?, '', 0)",
+        *(want, printings.KEPT),
+    )
+    assert len(fresh.scarce(db, s, got)) == told
 
 
 def test_an_old_row_without_a_run_counts_as_seen_before(env):

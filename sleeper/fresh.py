@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 
 from fieldkit import scheduler
 
-from . import match, pricecharting, quota, slab, value
+from . import match, pricecharting, printings, quota, slab, value
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -106,9 +106,10 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     before a later one."""
     wants = {w["_id"]: w for w in db.wants()}
     known = turned_up(db)
+    kept = printings.kept(db)
     out = {}
     for wid, rows in candidates(db, run_id).items():
-        new = [r for r in rows if photo_ok(r) and label_ok(r, wants[wid], s)]
+        new = [r for r in rows if photo_ok(r, kept) and label_ok(r, wants[wid], s)]
         if new:
             r = min(new, key=lambda r: (r["first_run"], r["usd"] + (r["ship"] or 0)))
             before = known(wants[wid], r["star"], [x["item_id"] for x in rows])
@@ -116,8 +117,11 @@ def scarce(db: DB, s: Settings, run_id: int) -> dict[str, str]:
     return out
 
 
-def photo_ok(r) -> bool:
-    """Was the photo looked at, and not found to be another print?"""
+def photo_ok(r, kept: dict[str, int]) -> bool:
+    """Was the photo looked at, and not found to be another print? One put back on its want
+    (``printings.kept``) has no photo check."""
+    if kept.get(r["item_id"]) == r["want_id"]:
+        return True
     return bool(r["art"]) and json.loads(r["art"]).get("verdict") not in ("differs", "unwanted")
 
 

@@ -18,8 +18,8 @@ UA_RARITY = re.compile(r"\b(UR|SR|R|U|C|AP)(★*)(?=\s*(?:\(|,|$))")
 # Sellers also write "FOIL (NONE SURGE FOIL)" for an ordinary foil.
 # A negative in another sentence ("Damage: none. Surge foil") describes something else.
 NOT_SURGE = re.compile(
-    r"\b(?:non|none|not|no|without|isn['’]t)[ \t‐‑–—-]*"
-    r"(?:(?:an?|the|in)[ \t]+)?(?:borderless[ \t]+)?surge(?:d|foils?)?\b",
+    r"\b(?:non|none|not|no|without|isn['’]?t)[ \t‐‑–—-]*"
+    r"(?:(?:an?|the|in)[ \t-]+)?\(?(?:(?:borderless|extended art)[ \t]+)?(surge(?:d|foils?)?)\b",
     re.I,
 )
 # Magic treatments, most specific first: a want names its print in its title.

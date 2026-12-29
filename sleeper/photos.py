@@ -21,10 +21,11 @@ from pathlib import Path
 from . import match
 from .config import Settings
 from .match import PRINT_ID, card_numbers
+from .printing_data import UA_TAGS
+from .printing_data import face as _face
 
 MATCH, DIFFERS = 40, 15  # inlier thresholds: >= MATCH same art, < DIFFERS different art
 SMALL_REF = 400  # px on the long side
-UA_TAGS = ("FMA", "EVA", "CSM", "AOT")
 UA_SITE = "https://www.unionarena-tcg.com"
 PRINTS = "prints"  # refs subfolder: every official print of a wanted card number, wanted or not
 SIDE = 840  # px, most a reference is scaled to when one print is weighed against another
@@ -159,11 +160,6 @@ MTG_API = "https://api.scryfall.com/cards"  # one Magic printing by set code and
 def printing_file(set_code: str, number: str) -> str:
     """The refs file a Magic printing's art is kept in, named so a page finds it without asking."""
     return f"print-{set_code}-{number}.jpg"
-
-
-def _face(name: str) -> str:
-    """A card's first face as letters only: "Cloud, EX-Soldier" and "Cloud, Ex-SOLDIER" agree."""
-    return re.sub(r"[^a-z]", "", re.split(r"\s*//?\s*", name, maxsplit=1)[0].lower())
 
 
 def fetch_printing(set_code: str, number: str, name: str, refs_dir: Path) -> str:

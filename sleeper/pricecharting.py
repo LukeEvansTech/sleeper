@@ -150,7 +150,7 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         surge = [f for f in found if "surge" in f[2]]
         if groups.NOT_SURGE.search(who):
             found = [f for f in found if f not in surge]
-        elif "surge" in who:  # some sets' surge foils are listed as plain "Foil"
+        elif match.wants_surge(w):  # some sets' surge foils are listed as plain "Foil"
             found = surge or found
         else:
             found = [f for f in found if f not in surge] or found

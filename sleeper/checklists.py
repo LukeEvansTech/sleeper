@@ -10,7 +10,6 @@ same shape with set, n and name.
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
 import json
 import re
@@ -23,23 +22,18 @@ from pathlib import Path
 
 from fieldkit import images
 
-from . import config, grading, groups, printings
+from . import config, grading, groups, printing_data, printings
 from .cards import OTHER, of, pills
 from .db import DB
 from .export import print_set
+from .printing_data import FILE, load
 
-FILE = Path(__file__).with_name("checklists.json")
 ART = "https://cards.scryfall.io/"
 # the collector number a want names: "FIN #0543", "#551a", "RFIN #J2", "PPRO #2025-1"
 NUMBER = re.compile(r"#\s*0*([0-9]+(?:-\d+|[a-z])?|[a-z]\d+)\b", re.I)
 # a held copy's words on its card; "Raw" alone would read as the listing's own kind on Deals
 RAW, AWAY, SLAB = "Have raw", "In grading", "Have slab"
 WORDS = {"To submit": RAW, "In grading": AWAY, "Graded": SLAB}
-
-
-@functools.cache
-def load() -> list[dict]:
-    return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else []
 
 
 def art_name(url: str) -> str:
@@ -103,17 +97,9 @@ def printing(db: DB, w: dict | None) -> dict:
     if ref := printings.own(w):
         code, n = ref
         number = f"{code.upper()} #{n.upper() if n[:1].isalpha() else n}"  # "J2", but "551a"
-        details = next(
-            (
-                c["details"]
-                for sub in load()
-                for c in sub["cards"]
-                if "details" in c
-                and (c["set"].lower(), c["n"].lower()) == ref
-                and printings.matches_card(w, c["name"])
-            ),
-            {},
-        ) or printings.others(db, w, ask=False).get("details", {})
+        details = printing_data.details(w, load()) or printings.others(db, w, ask=False).get(
+            "details", {}
+        )
     finish = groups.finish(w, details.get("finish", ""))
     frame = details.get("frame") or ""
     if not frame and re.search(r"\bborderless\b", (w.get("who") or "").partition("#")[2], re.I):

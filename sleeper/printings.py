@@ -26,9 +26,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fieldkit import pages
 
-from . import match, photos, slab
+from . import match, photos, printing_data, slab
 from .config import Settings
 from .db import DB
+from .printing_data import own
 
 log = logging.getLogger(__name__)
 
@@ -50,21 +51,9 @@ FOILS = {
     "textured": "Textured foil",
 }
 NONE: dict = {"names": [], "numbers": [], "same_number": [], "art": []}
-PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
 TITLE_NO = re.compile(r"(?:(#)\s*|(?<![\w$.,/]))(\d{1,4}[a-z]?)(?![\w%]|[.,]\d)", re.I)
 NOISE = re.compile(r"\bpop\W*\d+|\d+\s*/\s*\d+", re.I)  # how many PSA graded, a serial number
-
-
-def own(w: dict) -> tuple[str, str] | None:
-    """(set code, collector number) of a Magic want named "Terra FIC #212", or "Cloud #0564" with
-    its set kept apart, else None."""
-    if w.get("set") in ("PKM", "DBS", *photos.UA_TAGS):
-        return None
-    who = w.get("who") or ""
-    m = PRINT.search(who) or re.search(r"()#([\w-]+)", who)
-    code = m[1] or w.get("set") or "" if m else ""
-    return (code.lower(), m[2].lstrip("0").lower()) if m and code else None
 
 
 def special_foil(card: dict) -> str:
@@ -91,17 +80,6 @@ def details(card: dict) -> dict:
         "rarity": "Mythic rare" if rarity == "mythic" else rarity.capitalize(),
         "language": {"en": "English", "ja": "Japanese"}.get(card.get("lang", ""), ""),
     }
-
-
-def _is(w: dict, names: list[str]) -> bool:
-    """Is the want for a card of one of these names? "Kefka FIN #543" is Kefka, Court Mage."""
-    name = photos._face(re.split(r"\s(?:\w{3,4}\s+)?#", w["who"], maxsplit=1)[0])
-    return bool(name) and any(n in name or name in n for n in names)
-
-
-def matches_card(w: dict, name: str) -> bool:
-    face = photos._face(name)
-    return bool(face) and _is(w, [face])
 
 
 def _wanted(w: dict) -> set[str]:
@@ -154,7 +132,9 @@ def fetch(code: str, number: str) -> dict:
             art.setdefault(drawing, [name, url, []])[2].append(name)
     face = (card.get("card_faces") or [card])[0]
     names = {
-        photos._face(str(x.get(k) or "")) for x in (card, face) for k in ("name", "flavor_name")
+        printing_data.face(str(x.get(k) or ""))
+        for x in (card, face)
+        for k in ("name", "flavor_name")
     }
     return {
         "names": sorted(names - {""}),
@@ -187,7 +167,7 @@ def others(db: DB, w: dict, ask: bool = True) -> dict:
             else:  # this card alone: asked again tomorrow, not for each of its listings
                 got = NONE | (got or {}) | {"at": time.time() - (DAYS - 1) * 86400}
                 db.put(name, got)
-    return got if got and _is(w, got["names"]) else NONE
+    return got if got and printing_data.has_name(w, got["names"]) else NONE
 
 
 def named(w: dict, title: str, numbers: list[str]) -> str:

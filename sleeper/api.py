@@ -182,6 +182,16 @@ def held_key(word: str) -> str:
     return next(k for k, fits in grading_web.HELD.items() if fits(word))
 
 
+def ended_counts(rows: list[dict]) -> dict:
+    """Totals cover the entire search, even when the page holds only a few of its rows."""
+    sold = sum(1 for r in rows if r["outcome"]["status"] == "sold")
+    tally = {
+        k: sum(1 for r in rows if (r.get("hindsight") or {}).get("result") == k)
+        for k in ("open", "range", "lost")
+    }
+    return {"rows": rows, "total": len(rows), "sold": sold, "tally": tally}
+
+
 def views_json(items: list[dict]) -> dict[str, Any]:
     """What every list adds for the Cards view: its franchise headings and the switch's words."""
     return {"franchises": cards.order(items), "view_labels": cards.VIEW_LABELS}
@@ -348,6 +358,13 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         ]
         return {"wants": wants_out, "deals": deals_out}
 
+    def listing_page(rows: list[dict], offset: int) -> dict:
+        tile = make_tile()
+        end = offset + LISTING_LIMIT
+        shown = [tile(r) for r in rows[offset:end]]
+        more = {"next_offset": end} if end < len(rows) else {}
+        return {"deals": shown, **more, **views_json(shown)}
+
     @app.get("/api/v1/deals")
     def deals(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         show: str = "deals",
@@ -368,7 +385,6 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         got = views.listed(
             show, want, set, kind, buy, sort or ("new" if show == "new" else ""), max, q, held
         )
-        tile = make_tile()
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         rows = got["rows"]
         return {
@@ -393,18 +409,13 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 if last
                 else None
             ),
-            **(
-                {"next_offset": offset + LISTING_LIMIT}
-                if len(rows) > offset + LISTING_LIMIT
-                else {}
-            ),
-            "deals": (shown := [tile(r) for r in rows[offset : offset + LISTING_LIMIT]]),
+            **listing_page(rows, offset),
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
             "cardtrader": got["cardtrader"],
             # one card's printing, as rows of badges, and its finish alone for older phones
             **got["printing"],
-        } | views_json(shown)
+        }
 
     @app.get("/api/v1/deals/{item_id}/{kind}")
     def deal(item_id: str, kind: str) -> dict:
@@ -471,16 +482,10 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         return {"blocked": item_id}
 
     @app.get("/api/v1/ended")
-    def ended(q: str = "") -> dict:
+    def ended(q: str = "", offset: int = Query(0, ge=0)) -> dict:
         """Deals and alerts whose listing has ended, newest first, with how each finished."""
         got = views.ended(q)
-        tile = make_tile()
-        return {
-            "total": got["total"],
-            "sold": got["sold"],
-            "tally": got["tally"],
-            "deals": (shown := [tile(r) for r in got["rows"]]),
-        } | views_json(shown)
+        return listing_page(got.pop("rows"), offset) | got
 
     @app.get("/api/v1/wants")
     def wants(q: str = "") -> dict:

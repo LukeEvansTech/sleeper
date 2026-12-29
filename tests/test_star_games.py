@@ -1,0 +1,88 @@
+"""Only games with star rarities use star prices."""
+
+import pytest
+from sleeper import match, sweep, value
+from sleeper.db import DB, DEFAULTS
+
+POKEMON = {"set": "PKM", "who": "Umbreon VMAX", "catalogue": "pokemon|en|swsh7|215"}
+
+
+@pytest.mark.parametrize("extra", ["", "Alt Art", "Parallel", "Signature", "Serial", "★★"])
+def test_a_pokemon_title_cannot_change_the_cap_or_hide_the_sales(extra):
+    want = POKEMON | {"_id": 1}
+    title = f"Umbreon VMAX 215/203 {extra} PSA 10"
+    star = match.bucket(want, "psa", title)
+    cap = match.ceiling(want, "psa", star, DEFAULTS)
+    assert star == "-" and cap is None
+    row = {"kind": "psa", "star": star, "usd": 70, "ship": 0, "cap": cap, "auction": 0}
+    comp = value.Comp(40, 9, "2026-12-01", 35, 45)
+    verdict = value.assess(row, want, {(1, "psa", "-"): comp}, [], {}, 40, 6)
+    assert not verdict.is_deal and verdict.rating == "high"
+
+
+def test_star_words_are_whole_words_and_star_games_still_use_them():
+    for title in ("FIN #552 Starter Kit", "553 Starter Kit", "11 stars", "2-Starters"):
+        assert match.stars(title) == "-"
+    assert match.bucket({"set": "DBS"}, "raw", "2-Star") == "2"
+    assert match.bucket({"catalogue": "ua|en|test|12"}, "psa", "1 star") == "1"
+    assert match.bucket({"set": "EVA"}, "psa", "Alt Art") == "1"
+    assert match.bucket({"set": "FIN"}, "raw", "Alt Art") == "-"
+    assert match.bucket(POKEMON | {"grades": "any"}, "psa", "Alt Art PSA 9") == "g9"
+
+
+def test_browser_sales_keep_grades_but_no_unrelated_stars(tmp_path):
+    db = DB(tmp_path / "data.db")
+    db.save_want(POKEMON)
+    sale = POKEMON | {"kind": "psa", "usd": 50, "date": "2026-12-01", "title": "Alt Art"}
+    assert sweep.import_sold(db, {"1": sale | {"star": "1"}, "2": sale | {"star": "g9s1"}}) == 2
+    assert [r["star"] for r in db.all("SELECT star FROM sold ORDER BY item_id")] == ["-", "g9"]
+
+
+def test_migration_corrects_live_caps_preserves_history_and_runs_once(tmp_path):
+    path = tmp_path / "data.db"
+    db = DB(path)
+    wid = db.save_want(POKEMON)
+    ua = db.save_want({"set": "EVA", "who": "Rei", "family": 99})
+    db.run("DELETE FROM kv WHERE key = 'stars_by_game'")
+    for item, owner, active, star, price, deal in [
+        ("1", wid, 1, "1", 70, 1),
+        ("2", wid, 1, "1", 30, 1),
+        ("3", wid, 0, "1", 70, 1),
+        ("4", wid, 1, "g9s2", 30, 0),
+        ("5", ua, 1, "1", 70, 1),
+        ("6", wid, 1, "1", 30, 0),
+    ]:
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, active, title, usd, star, cap, deal, first_seen, last_seen) "
+            "VALUES (?, 'psa', ?, ?, 'Alt Art', ?, ?, 80, ?, 'x', 'x')",
+            item,
+            owner,
+            active,
+            price,
+            star,
+            deal,
+        )
+    for item, owner, star in [("1", wid, "1"), ("2", wid, "g9s2"), ("3", 99, "2"), ("4", 100, "1")]:
+        db.run(
+            "INSERT INTO sold VALUES (?, ?, 'psa', ?, 30, '2026-12-01', 'Alt Art')",
+            item,
+            owner,
+            star,
+        )
+    db = DB(path)
+    assert [tuple(r) for r in db.all("SELECT star, cap, deal FROM listings ORDER BY item_id")] == [
+        ("-", None, 0),
+        ("-", None, 1),
+        ("-", 80, 1),
+        ("g9", None, 0),
+        ("1", 80, 1),
+        ("-", None, 0),
+    ]
+    assert [r["star"] for r in db.all("SELECT star FROM sold ORDER BY item_id")] == [
+        "-",
+        "g9",
+        "2",
+        "1",
+    ]
+    db.run("UPDATE sold SET star = '2' WHERE item_id = '1'")
+    assert DB(path).one("SELECT star FROM sold WHERE item_id = '1'")["star"] == "2"

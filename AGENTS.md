@@ -78,6 +78,8 @@ holds what the code does not say.
 - **A slab whose label names another language or finish is taken off that want only** (`printings.wrong`
   asks the label as last read, so it does not lapse). A want for that one takes it at the next search.
   Another grader's slab or a lower grade is blocked for every want.
+- **Only Union Arena and Dragon Ball Super use star prices.** Star words on other games do
+  not set a ceiling or split sale history. A lower PSA grade keeps its own bucket.
 - **A want with `"grades": "any"` in its spec takes a PSA slab of any grade.** A slab below 10 keeps
   `kind` `psa` and carries its grade in its star bucket (`g9`, `g8.5`, `g9s2` with two stars, from the title), so its
   ceiling (`max.g9`, else `max.any`), sold comps and trend never mix with the PSA 10s. The label
@@ -132,9 +134,10 @@ holds what the code does not say.
 - **A second schedule.** The summary mail has its own time (`SLEEPER_SUMMARY_SCHEDULE`) and
   recipients, apart from the sweeps: whoever has "Opt in to newsletter" on in Settings. Everybody
   starts with it on. An address in `SLEEPER_SUMMARY_TO` gets the mail even before its owner opens the app.
-- **The run's last success is `health.DELIVERED`**, not fieldkit's default: a sweep counts when it
-  searched and no alert failed, whether or not it read a listing. `/metrics` and the phone's
-  status share it.
+- **The run's last success is `health.DELIVERED`**, not fieldkit's default: only a full sweep that searched
+  and delivered its alerts counts, even when it found no listings. A successful part sweep
+  still appears as the latest run on the phone. It leaves the last success on the phone and
+  in `/metrics` unchanged.
 - **An alert about several deals opens the phone's Deals list** (`open="deals"`): it has no one
   item to open. The "N more" alert keeps one deal a line as its body.
 - **The summary mail's auction end is a clock time** (the `when` filter, "14:05 today"): a mail is

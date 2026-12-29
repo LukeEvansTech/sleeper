@@ -486,7 +486,7 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
     assert match.star_label("g9") == "" and match.star_label("2") == "2★"
     assert match.star_label("-") == "" and match.star_label("") == ""
     # stars stay apart within a grade
-    assert match.bucket(anyg, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
+    assert match.bucket(anyg | {"set": "FMA"}, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
     assert match.label("psa", "g9s2") == "PSA 9" and match.star_label("g9s2") == "2★"
     caps = {**anyg, "max": {"g9": 50, "any": 300}}
     assert (

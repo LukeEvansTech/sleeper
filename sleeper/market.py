@@ -106,7 +106,7 @@ def evidence(db: DB, w: dict) -> dict:
 
 def target(w: dict) -> tuple[str, str]:
     grade = (w.get("_owned") or {}).get("grade", "PSA 10").split(" x")[0]
-    single = match.print_of(w)
+    single = match.print_of(w) if match.uses_stars(w) else None
     return grade, single[1] if single and single[1] else "-"
 
 

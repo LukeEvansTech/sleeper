@@ -819,7 +819,8 @@ def import_sold(db: DB, sold: dict) -> int:
         item_id = match.ebay_id(raw_id)
         want = wants.get((x.get("set"), x.get("who")))
         if item_id and want and x.get("usd") and not match.wrong_finish(want, x["title"]):
-            sale = (x["kind"], x["star"], float(x["usd"]), x["date"], x["title"][:200])
+            star = match.sale_bucket(want, x["star"])
+            sale = (x["kind"], star, float(x["usd"]), x["date"], x["title"][:200])
             rows.append((item_id, match.comp_id(want), *sale))
     with db.tx() as c:
         before = c.total_changes

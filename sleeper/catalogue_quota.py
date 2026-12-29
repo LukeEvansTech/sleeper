@@ -155,9 +155,10 @@ def record(db: DB, service: str, call: int, response: net.Response) -> Status:
         c.execute("BEGIN IMMEDIATE")
         now = time()
         state = _read(c, service, now)
-        if response.status in (401, 403, 429):
+        if response.status in (401, 403, 429, 503):
             requested = _pause(response.headers.get("retry-after", ""), now)
-            state["pause"] = max(state["pause"], now + HOUR, requested)
+            minimum = now if response.status == 503 else now + HOUR
+            state["pause"] = max(state["pause"], minimum, requested)
         for period, count in remaining.items():
             # The monthly anniversary isn't returned. Recheck on demand after midnight
             # UTC. The local 31-day bound applies continuously across every reset.

@@ -55,7 +55,8 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
     A set list, search and image each cost one PokeWallet request. Cache hits cost nothing.
     Each attempt counts before it leaves Sleeper. Restarts keep the balance, and smaller
     allowances reported by either provider take precedence. After a refusal, Sleeper waits
-    at least an hour and honours longer Retry-After values. A paused lookup shows a retry
+    at least an hour and honours longer Retry-After values. For a temporary outage (503),
+    Sleeper honours Retry-After without the one-hour minimum. A paused lookup shows a retry
     time in UTC. Only a fresh request can trigger another call.
 - **Import Collectr CSV** (`/collectr` from Owned) previews a dated USD export for graded Pokémon
   and Magic cards. Only newer prices on matching holdings start checked. Select individual new

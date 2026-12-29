@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sqlite3
 import time
 
 from fastapi import FastAPI, HTTPException
@@ -76,6 +77,7 @@ def poll(db: DB, s: Settings) -> None:
         # On upgrade only a previously scheduled bid is known to have been live.
         previous = last.get("items", {})
         with db.tx() as c:
+            c.execute("BEGIN IMMEDIATE")
             for item, result in rows.items():
                 if result in RESULTS:
                     due = last.get("results") or previous.get(item) == "scheduled"
@@ -88,9 +90,39 @@ def poll(db: DB, s: Settings) -> None:
                            WHERE result!=excluded.result""",
                         (account, item, result, now, now, "pending" if due else "baseline"),
                     )
+            _release_losses(c, account, rows, now)
         last = {"items": rows, "checked": now, "retry": now + POLL_INTERVAL, "results": True}
     db.put("my_snipes", last | {"account": account})
     _tell_results(db, s, account)
+
+
+def _release_after(q: dict, changed: int) -> int | None:
+    """A correction to lost starts a fresh week. An old result cannot settle a new bid."""
+    end = snipes.final_minute_end(q)
+    if end is None or changed <= q["updated"]:
+        return None
+    return max(changed + WEEK, end)
+
+
+def _release_losses(c: sqlite3.Connection, account: str, rows: dict, now: int) -> None:
+    """Run after corrections in a successful poll, under the same write lock."""
+    candidates = c.execute(
+        """SELECT s.item_id,s.ends,s.updated,l.ends AS listing_end,r.changed
+           FROM snipes s JOIN snipe_results r ON r.item_id=s.item_id AND r.account=s.gixen_account
+           LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')
+           WHERE s.state IN ('scheduled','uncertain') AND r.account=?
+             AND r.result='lost' AND r.changed<=?""",
+        (account, now - WEEK),
+    ).fetchall()
+    for q in candidates:
+        # Gixen can remove a settled row before the week is up. An explicit
+        # conflicting status still blocks release, including an unreadable mirror.
+        item = q["item_id"]
+        if rows.get(item) not in (None, "lost"):
+            continue
+        due = _release_after(dict(q), q["changed"])
+        if due is not None and now >= due:
+            c.execute("UPDATE snipes SET state='closed',updated=? WHERE item_id=?", (now, item))
 
 
 def _tell_results(db: DB, s: Settings, account: str) -> None:
@@ -189,16 +221,19 @@ class Index:
         )
         self.checked = _stamp(checked)
         remote = last.get("items", {})
+        losses = {}
         if last:
             # Keep a result for a week after confirmation and while money is still reserved.
             for result in db.all(
-                """SELECT item_id,result FROM snipe_results WHERE account=? AND
+                """SELECT item_id,result,changed FROM snipe_results WHERE account=? AND
                    (observed>=? OR item_id IN (SELECT item_id FROM snipes
                                                 WHERE state IN ('scheduled','uncertain')))""",
                 last["account"],
                 int(time.time()) - WEEK,
             ):
                 item = result["item_id"]
+                if result["result"] == "lost":
+                    losses[item] = result["changed"]
                 if remote.get(item) in (None, "check", "outbid"):
                     remote[item] = result["result"]
         self.bids: dict[str, dict] = {}
@@ -223,9 +258,14 @@ class Index:
                     or end <= dt.datetime.now().astimezone() + snipes.BUFFER
                 ):
                     continue
-                if checked > q["updated"]:
-                    # Show the outcome independently of the reservation. Even an uncertain
-                    # submission stays locked until the owner releases it.
+                if (
+                    state in ("scheduled", "uncertain")
+                    and q["gixen_account"]
+                    and last
+                    and q["gixen_account"] != last["account"]
+                ):
+                    state = "check"
+                elif checked > q["updated"]:
                     if state == "scheduled" or (
                         state == "uncertain" and remote.get(item) in RESULTS
                     ):
@@ -241,6 +281,9 @@ class Index:
                     "ends": end.isoformat() if end else None,
                     "url": s.common.link(f"/snipes/{item}") if s.snipe_origin else MY_SNIPES,
                 }
+                if state == "lost" and item in losses and q["gixen_account"]:
+                    if due := _release_after(q, losses[item]):
+                        self.bids[item]["release_after"] = _stamp(due)
         for item, state in remote.items():
             self.bids.setdefault(item, {"state": state, "url": MY_SNIPES})
         for item, bid in self.bids.items():

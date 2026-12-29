@@ -259,7 +259,7 @@ def test_disabled_sniping_finishes_tracking_once_a_stop_is_reported(env):
 def test_snipe_pages_put_uncertain_bids_first(env, monkeypatch):
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'' FROM snipes""")
+               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'',NULL FROM snipes""")
     first = env.client.get("/snipes").text
     second = env.client.get("/snipes?p=2").text
     assert snipes.LABELS["uncertain"] in first and PATH not in first
@@ -357,7 +357,7 @@ def test_only_one_reservation_for_the_same_want_or_printing(env):
     q = env.q()
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',want_id,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',0,updated,0,NULL,'' FROM snipes"""
+               sales,ends,revision,'other','uncertain',0,updated,0,NULL,'',NULL FROM snipes"""
     )
     assert env.post().status_code == 409
     env.db.run("UPDATE snipes SET want_id=2 WHERE ticket='other'")
@@ -656,7 +656,7 @@ def test_numbered_and_unnumbered_wants_share_the_reservation(env):
     assert not snipes.overlaps(numbered, {snipes.printing(env.w | {"set": "Other"})})
     env.db.run(
         """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
-               sales,ends,revision,'other','scheduled',1,updated,0,NULL,'' FROM snipes""",
+               sales,ends,revision,'other','scheduled',1,updated,0,NULL,'',NULL FROM snipes""",
         numbered,
     )
     assert "Approve bid" not in env.client.get(PATH).text
@@ -676,7 +676,7 @@ def test_a_set_code_in_one_name_does_not_hide_the_same_card(env, who, held):
     else:
         env.db.run(
             """INSERT INTO snipes SELECT '123456789013',2,title,?,bid,delivery,median,
-                   sales,ends,revision,'other','scheduled',1,updated,0,NULL,'' FROM snipes""",
+                   sales,ends,revision,'other','scheduled',1,updated,0,NULL,'',NULL FROM snipes""",
             snipes.printing(same),
         )
     assert env.post().status_code == 409 and not env.calls

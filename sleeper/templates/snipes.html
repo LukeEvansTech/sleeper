@@ -38,6 +38,7 @@
         {% if b.bid is defined %}
         <div class="row">
           <small>Your max {{ b.bid | bid }} · {{ b.delivered | bid }} still reserved</small>
+          {% if b.release_after %}<small>Automatic release after {{ b.release_after | when }}</small>{% endif %}
           <a href="/snipes/{{ b.item_id }}">View reservation</a>
         </div>
         {% endif %}

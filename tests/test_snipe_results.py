@@ -115,7 +115,7 @@ def test_manual_snipe_result_opens_ended_listing_once(env, poll, result):
 
 
 @pytest.mark.parametrize("state", ["scheduled", "uncertain"])
-def test_confirmed_result_never_frees_a_reservation(env, poll, state):
+def test_confirmed_result_does_not_immediately_free_a_reservation(env, poll, state):
     env.db.run("UPDATE snipes SET state=?", state)
     before = env.q()
     poll({ITEM: "scheduled"})
@@ -616,7 +616,7 @@ def test_results_are_only_on_the_first_page(env, poll, monkeypatch):
 
     monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
     env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
-               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'' FROM snipes""")
+               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'',NULL FROM snipes""")
     env.db.run("UPDATE snipes SET state='scheduled', ends='2001-01-01T00:00' WHERE item_id=?", ITEM)
     env.db.run("UPDATE listings SET ends='2001-01-01T00:00'")
     poll({"123456789014": "won", ITEM: "scheduled"})
@@ -634,3 +634,129 @@ def test_fixed_price_listing_has_no_winning_bid(env, poll):
     env.db.run("UPDATE listings SET auction=0")
     env.db.run("INSERT INTO outcomes VALUES(?,44.59,'USD',3,1,'sold',NULL,'','')", ITEM)
     assert "final" not in poll({ITEM: "won"})["snipes"][0]
+
+
+@pytest.fixture
+def reservation(env):
+    approved = snipes.decide(env.db, env.s, ITEM, env.q()["ticket"], "approve")
+    snipes.submit(env.db, env.s, approved)
+    assert env.q()["state"] == "scheduled" and len(env.calls) == 1
+    env.db.run("UPDATE snipes SET ends='2001-01-01T00:00', updated=updated-310")
+    env.db.run("UPDATE listings SET ends='2001-01-01T00:00', active=0")
+    return env
+
+
+@pytest.mark.parametrize("state", ["scheduled", "uncertain"])
+@pytest.mark.parametrize("remains", [True, False])
+def test_release_only_after_a_full_week_of_confirmed_loss(reservation, poll, state, remains):
+    env = reservation
+    env.db.run("UPDATE snipes SET state=?", state)
+    lost = {ITEM: "lost"}
+    poll({ITEM: "scheduled"})
+    page = poll(lost)
+    assert page["snipes"][0]["release_after"]
+    assert "Automatic release after" in env.client.get("/snipes").text
+    assert "first successful Gixen check" in env.client.get(test_snipes.PATH).text
+    before = env.q()
+    history = dict(env.db.one("SELECT * FROM snipe_results"))
+    alerts = len(env.notices)
+    poll(lost, seconds=watchlist.WEEK - watchlist.POLL_INTERVAL)
+    assert poll(lost, seconds=watchlist.POLL_INTERVAL - 1)["reserved"] == 38.98
+    assert env.q() == before
+    rows = lost if remains else {}
+    page = poll(rows, seconds=1)
+    assert page["reserved"] == 0
+    assert env.q()["state"] == "closed"
+    assert env.q()["updated"] == history["changed"] + watchlist.WEEK
+    with env.db.tx() as c:
+        assert snipes.reserved(c) == (0, set(), set())
+    assert "still reserved" not in env.client.get("/snipes").text
+    assert "Reservation released" in env.client.get(test_snipes.PATH).text
+    closed = env.q()
+    poll(rows)
+    assert env.q() == closed and dict(env.db.one("SELECT * FROM snipe_results")) == history
+    assert len(env.notices) == alerts and len(env.calls) == 1
+
+
+def test_loss_correction_restarts_the_week(reservation, poll):
+    poll({ITEM: "lost"})
+    page = poll({ITEM: "won"}, seconds=watchlist.WEEK)
+    assert "release_after" not in page["snipes"][0]
+    assert poll({}, seconds=2 * watchlist.WEEK)["reserved"] == 38.98
+    assert poll({ITEM: "lost"})["reserved"] == 38.98
+    assert poll({}, seconds=watchlist.WEEK - 3600)["reserved"] == 38.98
+    assert poll({})["reserved"] == 0 and reservation.q()["state"] == "closed"
+
+
+@pytest.mark.parametrize("status", ["check", "scheduled", "outbid", None])
+def test_conflicting_reads_and_outages_delay_release(reservation, poll, status):
+    poll({ITEM: "lost"})
+    rows = None if status is None else {ITEM: status}
+    assert poll(rows, seconds=watchlist.WEEK)["reserved"] == 38.98
+    assert reservation.q()["state"] == "scheduled"
+    assert poll({ITEM: "lost"})["reserved"] == 0
+
+
+def test_missing_mirror_or_unconfirmed_outcome_never_settles(reservation, poll):
+    poll({ITEM: "scheduled"}, mirror=True)
+    assert poll({}, seconds=2 * watchlist.WEEK)["reserved"] == 38.98
+    poll({ITEM: "lost"}, mirror=True)
+    assert poll({ITEM: "lost"}, seconds=watchlist.WEEK)["reserved"] == 38.98
+    assert poll({ITEM: "lost"}, mirror=True)["reserved"] == 0
+    assert reservation.q()["state"] == "closed"
+
+
+def test_loss_on_another_account_cannot_release_a_reservation(reservation, poll):
+    env = reservation
+    other = replace(env.s, snipes=replace(env.s.snipes, username="another"))
+    poll({ITEM: "lost"}, other)
+    poll({}, other, seconds=watchlist.WEEK)
+    assert env.q()["state"] == "scheduled"
+    assert poll({})["reserved"] == 38.98
+    poll({ITEM: "lost"})
+    off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
+    assert poll({}, off, seconds=watchlist.WEEK)["reserved"] == 0
+
+
+def test_confirmed_loss_respects_a_later_end_and_a_newer_reservation(reservation, poll):
+    env = reservation
+    poll({ITEM: "lost"})
+    loss = env.db.one("SELECT changed FROM snipe_results")["changed"]
+    env.db.run("UPDATE listings SET ends='2099-01-01T00:00'")
+    assert poll({}, seconds=watchlist.WEEK)["reserved"] == 38.98
+    env.db.run("UPDATE listings SET ends='2001-01-01T00:00'")
+    env.db.run("UPDATE snipes SET updated=?", loss + 1)
+    assert poll({ITEM: "lost"}, seconds=watchlist.WEEK)["reserved"] == 38.98
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_upgrade_only_releases_a_loss_linked_to_an_existing_account(reservation, poll, known):
+    env = reservation
+    if known:
+        poll({ITEM: "lost"})
+        poll({})
+    env.db.run("ALTER TABLE snipes DROP COLUMN gixen_account")
+    DB(env.s.common.db_path)
+    assert bool(env.q()["gixen_account"]) is known
+    poll({ITEM: "lost"})
+    assert poll({}, seconds=watchlist.WEEK)["reserved"] == (0 if known else 38.98)
+
+
+def test_manual_release_before_due_is_not_repeated(reservation, poll):
+    env = reservation
+    poll({ITEM: "lost"})
+    assert env.post("release").status_code == 303
+    closed = env.q()
+    assert closed["state"] == "closed"
+    assert poll({ITEM: "lost"}, seconds=watchlist.WEEK)["reserved"] == 0
+    assert env.q() == closed and len(env.calls) == 1
+
+
+def test_upgrade_does_not_guess_between_two_accounts(reservation, poll):
+    env = reservation
+    poll({ITEM: "won"}, replace(env.s, snipes=replace(env.s.snipes, username="another")))
+    poll({ITEM: "lost"})
+    env.db.run("ALTER TABLE snipes DROP COLUMN gixen_account")
+    DB(env.s.common.db_path)
+    assert env.q()["gixen_account"] is None
+    assert poll({ITEM: "lost"}, seconds=watchlist.WEEK)["reserved"] == 38.98

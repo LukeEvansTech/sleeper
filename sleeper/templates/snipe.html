@@ -48,6 +48,8 @@
         <div class="stack">
           {% if result %}
             <p>Gixen confirmed you {{ observed.status.state }} this auction.{% if q.state in ("scheduled", "uncertain") %} {{ ((q.bid + q.delivery) / 100) | bid }} is still reserved.{% endif %}</p>
+            {% if observed.release_after %}<p>Sleeper releases this reservation automatically at the first successful Gixen check from {{ observed.release_after | when }} if the loss still stands.</p>{% endif %}
+            {% if q.state == "closed" %}<p>Reservation released.</p>{% endif %}
           {% elif why %}<p>{{ why }}</p>
           {% elif q.state in ('checking', 'sending', 'uncertain') %}
             <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>

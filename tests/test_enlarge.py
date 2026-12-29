@@ -82,6 +82,36 @@ def test_listing_tables_open_the_listing_photo_at_eBays_largest_size(env):
     listing_pictures(client.get("/ended").text)
 
 
+def test_deals_draws_official_art_only_where_the_photo_matched(env):
+    db, client, _ = env
+    want = db.one("SELECT want_id FROM listings WHERE item_id = '111'")["want_id"]
+    small = 'src="/small/a.jpg"'
+    for art, shown in (
+        ({"verdict": "match", "ref": "a.jpg"}, True),
+        ({"verdict": "match", "ref": "gone.jpg"}, False),
+        ({"verdict": "match", "ref": None}, False),
+        ({"verdict": "unclear", "ref": "a.jpg"}, False),
+        ({"verdict": "differs", "ref": "a.jpg"}, False),
+    ):
+        db.run("UPDATE listings SET art = ? WHERE item_id = '111'", json.dumps(art))
+        for view in ("table", "cards"):
+            page = client.get(f"/?show=all&view={view}").text
+            loupe, listings = page.split("</fk-loupe>")
+            assert (small in loupe, small in listings) == (shown, shown), (art, view)
+            assert BIG in listings  # the seller's photo is still what a click opens
+        assert "s-l300.jpg" in client.get(f"/?show=all&want={want}&view=table").text
+    # a match that no longer holds: the photo changed, the art is unticked, or belongs to another want
+    db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))
+    assert small in client.get("/?show=all").text
+    db.run("UPDATE listings SET changed_photo = 1")
+    assert small not in client.get("/?show=all").text
+    db.run("UPDATE listings SET changed_photo = 0")
+    spec = db.wants()[0]
+    for change in ({"skip": ["a.jpg"]}, {"refs": ["b.jpg"]}):
+        db.save_want({k: v for k, v in spec.items() if k[0] != "_"} | change, want)
+        assert small not in client.get("/?show=all").text, change
+
+
 def test_a_deal_pages_other_listings_open_larger(env):
     _, client, _ = env
     page = client.get("/deal/222/psa").text

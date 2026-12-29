@@ -47,8 +47,28 @@ def with_card_art(rows: list[dict], refs_dir: Path) -> list[dict]:
     return rows
 
 
+def with_official_art(rows: list[dict], refs_dir: Path) -> list[dict]:
+    """Draw a listing as its card's official art, only where the photo check matched the two: any
+    other listing keeps the seller's photo, which may show a different card."""
+    wanted: dict[int, set[str]] = {}  # the art of each want, read once however many listings it has
+    for r in rows:
+        # A verdict is kept when the seller changes the photo, and when another want takes the listing.
+        if r["artd"].get("verdict") != "match" or r.get("changed_photo"):
+            continue
+        w = r["want"]
+        if w["_id"] not in wanted:
+            names = {p.name for p in photos.refs_for(w, refs_dir)}
+            wanted[w["_id"]] = names - set(w.get("skip") or [])
+        name = r["artd"].get("ref")
+        if name in wanted[w["_id"]] and NAME.fullmatch(name):
+            r["official"] = f"/small/{name}"
+    return rows
+
+
 def url(r: dict, size: int = SIZE) -> str:
     """A listing thumbnail. CardTrader has official art when there is no seller photo."""
+    if r.get("official"):
+        return r["official"]
     if r.get("pic"):
         return f"/img/{r['pic']}"
     return sized(r.get("img") or "", size) or r.get("card_art", "")

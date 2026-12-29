@@ -180,6 +180,13 @@ On iPhone, tap the heart on a listing to save it to **Watchlist**. The phone gro
 favourites into auctions, buy-it-now listings and listings no longer live. Removing a
 favourite leaves any bid and its reservation alone. Ended is under **More**.
 
+**More → Settings → Deadline reminders** controls email and phone alerts for saved
+auctions. Reminders start on at 24 hours, one hour and 15 minutes before the end.
+You can also choose six hours, 30 minutes and five minutes. Turning reminders off
+keeps your selected times. The server checks every minute even without Gixen and
+skips earlier reminders if you save late. Removing the heart stops future alerts.
+Known scheduled bids and pending submissions are skipped. Reminders never place a bid.
+
 Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes once an hour,
 even with approvals off. Results and notifications can take about an hour to appear.
 A failed read keeps the last result, shows a warning and waits an hour. Each further

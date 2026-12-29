@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import sqlite3
 import time
+from html import escape
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
-from fieldkit import delivery, scheduler
+from fieldkit import delivery, mail, notify, people, reminders, runs, scheduler
 from fieldkit.db import fingerprint
 
 from . import gixen, pictures, snipes
@@ -183,7 +186,93 @@ def _tell_results(db: DB, s: Settings, account: str) -> None:
         )
 
 
+WINDOWS = {
+    86400: reminders.Window("day", "24 hours before"),
+    21600: reminders.Window("six_hours", "6 hours before", False),
+    3600: reminders.Window("hour", "1 hour before"),
+    1800: reminders.Window("half_hour", "30 minutes before", False),
+    900: reminders.Window("final", "15 minutes before"),
+    300: reminders.Window("five_minutes", "5 minutes before", False),
+}
+
+
+def remind(db: DB, s: Settings) -> None:
+    """Read the saved auctions independently of shop sweeps and Gixen credentials."""
+    if not reminders.enabled(db):
+        return
+    with runs.only(db, name="reminders") as mine:
+        if not mine:
+            return
+        windows = reminders.selected(db, WINDOWS)
+        if not windows:
+            return
+        remote = snapshot(db, s).get("items", {})
+        for row in db.all("""SELECT l.item_id, l.kind, l.title, l.ends FROM favourites f
+               JOIN listings l USING(item_id, kind)
+               WHERE l.active AND l.auction AND l.ends IS NOT NULL
+               ORDER BY l.ends, l.kind='psa' DESC"""):
+            item = row["item_id"]
+            if remote.get(item) in ("scheduled", "won", "lost"):
+                continue
+            if db.one(
+                """SELECT 1 FROM snipes WHERE item_id=?
+                   AND state IN ('checking','sending','uncertain','scheduled')""",
+                item,
+            ):
+                continue
+            end = _end(row["ends"])
+            if not end or not reminders.enabled(db):
+                continue
+            left = end.timestamp() - time.time()
+            window = reminders.stage(left, windows)
+            if window and left > 0:
+                _alert(db, s, dict(row), end, window, left)
+
+
+def _alert(db: DB, s: Settings, row: dict, end: dt.datetime, window: str, left: float) -> None:
+    c = s.common
+    item = row["item_id"]
+    event = f"auction-reminder/{item}/{int(end.timestamp())}/{window}"
+    path = f"{item}/{row['kind']}"
+    link = c.link(f"/deal/{path}")
+    minutes = math.ceil(left / 60)
+    title = f"Auction ends in {minutes} min" if minutes < 60 else "Auction ending soon"
+    local = end.astimezone(ZoneInfo(c.timezone))
+    body = f"{row['title']} · Ends {local:%a %d %b at %H:%M %Z}"
+    if snipes.has_recipient(db, s):
+        delivery.deliver(
+            db,
+            c,
+            event,
+            title,
+            body,
+            link,
+            "Open listing",
+            open=f"deals/{path}",
+            collapse=f"auction/{item}",
+        )
+    c = people.addressed(db, c)
+    if not c.mail_on or db.get(event, "") in ("sent", "unknown"):
+        return
+    # A crash during SMTP leaves acceptance uncertain. Only retry a definite refusal.
+    db.put(event, "unknown")
+    result = mail.send(
+        c.smtp_host,
+        c.smtp_port,
+        c.mail_from,
+        c.mail_to,
+        f"Sleeper · {title}",
+        f'<p>{escape(body)}</p><p><a href="{escape(link)}">Open listing</a></p>',
+        f"{body}\n{link}",
+        from_name="Sleeper",
+    )
+    if result == "sent" or mail.outcome(result) == mail.Outcome.REJECTED:
+        db.put(event, result)
+    notify.keep(db, title, body, result, link=link, common=c)
+
+
 def start(db: DB, s: Settings) -> None:
+    scheduler.start("* * * * *", s.common.timezone, lambda: remind(db, s), name="Reminders")
     if connected(s):
         # Check on the next minute after startup. The persisted deadline limits actual logins.
         scheduler.start("* * * * *", s.common.timezone, lambda: poll(db, s), name="Gixen")

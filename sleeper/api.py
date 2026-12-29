@@ -283,6 +283,15 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
 ) -> None:
     # GET /api/v1/status, runs and notifications, the phones' device routes, {"error": ...} for
     # every failure under /api/v1, and which phone app versions call it (for /metrics)
+    api.deadline_reminders(
+        app,
+        db,
+        windows=watchlist.WINDOWS,
+        schedule=(
+            "Email and phone alerts for saved auctions. Auctions with a bid already set "
+            "are skipped."
+        ),
+    )
     api.mount(
         app,
         name="sleeper",

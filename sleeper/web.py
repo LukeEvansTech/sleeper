@@ -153,7 +153,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         today = dt.datetime.now(ZoneInfo(s.common.timezone)).date()
         if at.date() == today:
             return f"{at:%H:%M} today"
-        return f"{at:%a %H:%M}" if (at.date() - today).days < 6 else f"{at:%a %-d %b %H:%M}"
+        return f"{at:%a %H:%M}" if abs((at.date() - today).days) < 6 else f"{at:%a %-d %b %H:%M}"
 
     tpl.env.filters["when"] = when
     tpl.env.filters["day"] = lambda at: f"{at.astimezone(ZoneInfo(s.common.timezone)):%A %-d %B}"

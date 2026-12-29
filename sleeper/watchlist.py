@@ -168,6 +168,15 @@ def _end(iso: str | None) -> dt.datetime | None:
         return None
 
 
+def status(bid: dict, ends: str | None = None) -> dict:
+    """eBay end times are stored to the minute. Only Gixen can settle a bid."""
+    current = bid["status"]
+    if current["state"] == "scheduled" and (end := _end(bid.get("ends") or ends)):
+        if time.time() >= end.timestamp() + 60:
+            return current | {"state": "awaiting", "label": LABELS["awaiting"]}
+    return current
+
+
 class Index:
     """Combine local reservations and Gixen observations for the phone and the site."""
 
@@ -245,7 +254,7 @@ class Index:
         item, kind = listing["item_id"], listing["kind"]
         listing["saved"] = (item, kind) in self.saved
         if bid := self.bids.get(item):
-            listing["snipe"] = bid["status"]
+            listing["snipe"] = status(bid, listing.get("ends"))
             listing["gixen_url"] = bid["status"]["url"]
         return listing
 
@@ -278,10 +287,7 @@ class Index:
                 favourites.append(row)
         for bid in self.bids.values():
             bid.setdefault("title", f"eBay item {bid['item_id']}")
-            # eBay end times are stored to the minute. Only Gixen can settle the bid.
-            if bid["status"]["state"] == "scheduled" and (end := _end(bid.get("ends"))):
-                if time.time() >= end.timestamp() + 60:
-                    bid["status"].update(state="awaiting", label=LABELS["awaiting"])
+            bid["status"] = status(bid)
         return {
             "connected": connected(s),
             "approvals": s.sniping,

@@ -38,9 +38,10 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     observed = watchlist.Index(db, s).bids
     for r in rows:
         bid = observed.get(r["item_id"])
-        if bid and bid["status"]["state"] in watchlist.RESULTS:
+        status = watchlist.status(bid, r.get("ends")) if bid else None
+        if status and status["state"] in (*watchlist.RESULTS, "awaiting"):
             r["review"] = s.common.link(f"/snipes#snipe-{r['item_id']}")
-            r["snipe_label"] = bid["status"]["label"]
+            r["snipe_label"] = status["label"]
         elif (q := bids.get(r["item_id"])) and r["kind"] == (q["manual_kind"] or "psa"):
             r["review"] = s.common.link(f"/snipes/{r['item_id']}")
             r["snipe_label"] = snipes.LABELS[q["state"]]
@@ -161,8 +162,16 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
         q, why, total, limits = (
             manual_review(item, manual) if manual is not None else proposal(item)
         )
+        result = {}
+        if manual is None:
+            index = watchlist.Index(db, s)
+            bid = index.bids.get(item)
+            if bid and bid["status"]["state"] in watchlist.RESULTS:
+                index.page(db, s)
+                result = {"observed": bid["status"], "final": bid.get("final")}
         return JSONResponse(
             {
+                **result,
                 "item_id": item,
                 "title": q["title"],
                 "image": pictures.url(q),

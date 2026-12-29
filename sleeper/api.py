@@ -451,7 +451,9 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
                 for x in c["recent"]
             ],
             "others": [tile(x) for x in c["others"]],
-            "links": [{"label": label, "url": url} for label, url in c["links"]],
+            "links": [
+                {"label": label, "url": url} for label, url in c["links"] if "/snipes#" not in url
+            ],
             "alerted": (
                 {"sent": utc(alerted["sent"]), "price": alerted["usd"]} if alerted else None
             ),

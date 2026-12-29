@@ -24,8 +24,9 @@ holds what the code does not say.
   restricts direct access. Origin and ticket checks alone cannot authenticate the user.
   Recheck the auction, exact amount and reservation before Add. Never retry a submission, even
   after a crash. Scheduled and uncertain bids hold the delivered amount and block the same want
-  or printing until the owner checks Gixen and releases the reservation. Never release a
-  confirmed bid before the end of the auction's final minute.
+  or printing until manual release or seven days after a confirmed loss. Only a successful
+  check of the same Gixen account can release a loss automatically. Wins and unconfirmed
+  outcomes stay reserved. Never release a confirmed bid before the end of the auction's final minute.
 - **A crashed sweep says so at once**: `Problem: the sweep crashed`, with the error's name only,
   unless the sweep ran with `--no-notify`. The cluster's alert on the last success is the net
   under it.

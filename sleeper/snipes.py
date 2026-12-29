@@ -551,14 +551,22 @@ def auction_end(q: dict) -> str:
     return max(q["ends"], q.get("listing_end") or "")
 
 
+def final_minute_end(q: dict) -> int | None:
+    """Browse stores local time truncated to minutes. Wait out the later minute at a DST fold."""
+    try:
+        end = dt.datetime.fromisoformat(auction_end(q)).replace(fold=1)
+        return math.ceil(end.timestamp()) + 60
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def releasable(q: dict) -> bool:
     now = int(time.time())
     if now - q["updated"] < 300:
         return False
     if q["state"] == "scheduled":
-        # Browse stores local time truncated to minutes. Wait out the whole ending minute.
-        end = dt.datetime.fromisoformat(auction_end(q)).replace(fold=1)
-        return now >= end.timestamp() + 60
+        end = final_minute_end(q)
+        return end is not None and now >= end
     return q["state"] == "uncertain"
 
 
@@ -607,8 +615,8 @@ def decide(
         if not limits.allows(q["bid"]):
             raise Refused("The bid is below the next minimum for this auction.")
         c.execute(
-            "UPDATE snipes SET state='checking',bid=?,updated=? WHERE ticket=?",
-            (q["bid"], now, ticket),
+            "UPDATE snipes SET state='checking',bid=?,updated=?,gixen_account=? WHERE ticket=?",
+            (q["bid"], now, fingerprint(s.snipes.username), ticket),
         )
 
     return q | {"updated": now}

@@ -190,14 +190,21 @@ results last. Search by title or result. A winning bid is the final
 auction price before delivery, shown only when eBay confirms a sale in USD with bids.
 Sleeper checks the mirror when available before reporting a loss. A live outbid,
 a missing snipe or an unrecognized status never counts as a loss. Results stay visible
-for a week from the first confirmation even if Gixen removes them sooner. A result with
-a reservation stays visible until you release it.
+for a week from the first confirmation even if Gixen removes them sooner, and longer
+while a reservation remains open.
+
+Sleeper releases a reservation automatically seven days after Gixen confirms a loss.
+It uses the first successful check of the same account after that time, even if Gixen has
+removed the ended auction. A conflicting status delays release. A correction to **Won**
+stops it, and a later correction back to **Lost** starts a new week. Wins, unconfirmed
+outcomes and older reservations without a known account still need manual review.
+The reservation only blocks duplicate bids in Sleeper. It does not hold funds.
 
 The first successful check for an account is silent. On upgrade, only previously scheduled
 snipes can trigger an alert on that first check. After that, Sleeper sends a notification
 for each new result and labels corrections. Tap it to open the listing if Sleeper has it.
-Sleeper retries rejected deliveries for up to a week. Reading My Snipes never changes a
-reservation or places a bid.
+Sleeper retries rejected deliveries for up to a week. Checking My Snipes never
+places a bid.
 
 Approvals are off by default. Once enabled, open **Snipes** and tap the listing photo
 to enlarge it. **Dismiss** removes just that auction from the queue, even after another sweep.
@@ -275,7 +282,8 @@ Set the following in the service environment and restart Sleeper.
 Set `SLEEPER_SNIPES=0` and restart to stop new submissions. Existing Gixen snipes stay live.
 The Snipes pages stay available read-only for existing reservations. Sweeps still recover
 interrupted checks and send outstanding results when a notification channel is available.
-Re-enable sniping to release reservations in Sleeper. Each new bid still needs approval.
+Automatic release for confirmed losses continues while polling is on. Re-enable sniping
+to release a reservation manually. Each new bid still needs approval.
 
 Approval reserves the full delivered amount. The detail page refreshes while Sleeper checks
 Gixen. Sleeper sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
@@ -434,6 +442,8 @@ It does not reserve money or enter the auction in Snipes. Only the signed-in app
 POST with the exact bid can do that. Manual selection replaces automatic PSA screening.
 The server still checks the listing, delivery, minimum bid and reservations before submission.
 
+For a loss with a scheduled release, `GET /api/v1/watchlist` includes `release_after`
+on the snipe. This is the earliest automatic release time in UTC.
 For a confirmed result, `GET /api/v1/snipes/{item}` returns the Gixen status as `observed`
 and the winning bid as `final` (null if unknown). The local reservation keeps its own `state`.
 For a bid review, this endpoint includes a nullable `market` with the window,

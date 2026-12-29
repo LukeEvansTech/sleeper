@@ -4,6 +4,7 @@ python -m sleeper serve                 # web UI on 127.0.0.1:8080 plus the sche
 python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper push-test             # one test alert to every registered phone
 python -m sleeper push-forget DEVICE    # remove one phone, by the characters push-test shows
+python -m sleeper push-forget-account -- ACCOUNT   # remove every phone of one account
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
 python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
 python -m sleeper grading pictures [--dry-run]   # fetch each stored card's own picture
@@ -19,7 +20,7 @@ import sys
 
 from fieldkit import guard, logs, push
 
-from . import config, grading, sweep
+from . import accounts, config, grading, sweep
 from .db import DB
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve")
     sub.add_parser("push-test")
     sub.add_parser("push-forget").add_argument("device")
+    # no -h and any number of values: argparse would repeat an account it refused
+    sub.add_parser("push-forget-account", add_help=False).add_argument("account", nargs="*")
     sw = sub.add_parser("sweep")
     sw.add_argument("--only", default="", help="comma-separated substrings of want names")
     sw.add_argument("--no-notify", action="store_true")
@@ -47,7 +50,12 @@ def main(argv: list[str] | None = None) -> int:
     gi.add_argument("--dry-run", action="store_true", help="count the lines, store nothing")
     gp = gr.add_parser("pictures", help="fetch the picture of each card that has none yet")
     gp.add_argument("--dry-run", action="store_true", help="list what would be looked up")
-    a = ap.parse_args(argv)
+    a, unknown = ap.parse_known_args(argv)
+    if a.cmd == "push-forget-account" and (unknown or not one_account(a.account)):
+        print("failed: expected one exact account after --")
+        return 1
+    if unknown:
+        ap.error(f"unrecognized arguments: {' '.join(unknown)}")
     logs.setup()
     s = config.load()
     db = DB(s.common.db_path)
@@ -78,6 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         said = push.forget_device(db, a.device)
         print(said)
         return 0 if said == "removed" else 1
+    if a.cmd == "push-forget-account":
+        print(f"removed {push.forget_account(db, a.account[0])}")
+        return 0
     if a.cmd == "import":
         with open(a.path, encoding="utf-8") as f:
             print(sweep.load_export(db, json.load(f)))
@@ -87,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "grading":
         return grading_import(db, a, s)
     return 2
+
+
+def one_account(given: list[str]) -> bool:
+    return len(given) == 1 and accounts.exact(given[0])
 
 
 def push_test(db: DB, s: config.Settings) -> int:

@@ -276,7 +276,7 @@ def test_a_failed_push_never_fails_the_sweep_or_the_pushover_send(tmp_path, monk
     assert db.one("SELECT count(*) AS n FROM alerts")["n"] == 3
 
 
-# 4. push-test and push-forget.
+# 4. push-test, push-forget and accounts.
 
 
 def test_push_test_when_the_last_phone_expires(tmp_path, monkeypatch, capsys):
@@ -331,6 +331,80 @@ def test_push_forget_removes_the_one_phone_that_fits(tmp_path, monkeypatch, caps
     assert cli.main(["push-forget", other[:8]]) == 0
     assert capsys.readouterr().out.strip() == "removed"
     assert {d["token"] for d in devices(db)} == {TOKEN, twin}
+
+
+def enrol(client, token, *claimed):
+    """The answer to a registration with the account header once per ``claimed``. The address and
+    the body name somebody else each time: neither may decide whose phone it is."""
+    headers = [(b"x-signed-in-account", c.encode()) for c in claimed]
+    return client.put(
+        f"/api/v1/devices/{token}",
+        json={"environment": "production", "account": "body"},
+        headers=[*headers, (b"x-signed-in-email", b"email@example.com")],
+    ).status_code
+
+
+def owners(db):
+    """Each phone's account, by the first character of its token."""
+    push.phones(db)  # makes the table a refused registration does not
+    return {r["token"][0]: r["account"] for r in db.all("SELECT token, account FROM fk_devices")}
+
+
+@pytest.mark.parametrize("flag", [None, "false"])
+def test_accounts_are_ignored_unless_required(tmp_path, monkeypatch, flag):
+    if flag:
+        monkeypatch.setenv("APNS_REQUIRE_ACCOUNT", flag)
+    _, db, client = build(tmp_path, monkeypatch)
+    assert enrol(client, "a" * 64) == enrol(client, "b" * 64, "kim") == 204
+    assert enrol(client, "c" * 64, "kim", "sam") == 204
+    assert owners(db) == {"a": None, "b": None, "c": None}
+
+
+@pytest.mark.parametrize(
+    "claimed",
+    [(), ("",), (" ",), ("kim sam",), ("kim\t",), ("kim,sam",), ("kim", "sam"), ("kim", "kim")]
+    + [("kím",), ("kim\x7f",), ("k" * 256,)],
+)
+def test_a_required_account_must_be_one_exact_value(tmp_path, monkeypatch, claimed):
+    monkeypatch.setenv("APNS_REQUIRE_ACCOUNT", "true")
+    _, db, client = build(tmp_path, monkeypatch)
+    assert enrol(client, TOKEN, *claimed) == 403
+    assert owners(db) == {}
+
+
+def test_push_forget_account_removes_only_that_accounts_phones(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("APNS_REQUIRE_ACCOUNT", "true")
+    _, db, client = build(tmp_path, monkeypatch)
+    push.register(db, "a" * 64, "production")  # from before accounts were required
+    for token, account in (("b", "Kim"), ("c", "Kim"), ("d", "kim"), ("b", "-kim")):
+        assert enrol(client, token * 64, account) == 204
+    assert owners(db) == {"a": None, "b": "-kim", "c": "Kim", "d": "kim"}
+
+    def forget(account):
+        assert cli.main(["push-forget-account", "--", account]) == 0
+        return capsys.readouterr().out.strip()
+
+    assert forget("Kim") == "removed 1"
+    assert forget("Kim") == "removed 0"
+    assert owners(db) == {"a": None, "b": "-kim", "d": "kim"}
+    assert forget("-kim") == "removed 1"
+    assert enrol(client, "a" * 64, "kim") == 204  # opened again, so it has an account now
+    assert forget("kim") == "removed 2"
+    assert owners(db) == {}
+
+
+@pytest.mark.parametrize(
+    "given",
+    [[], ["--"], ["--", ""], ["--", " "], ["--", "kim,sam"], ["--", "kim sam"]]
+    + [["--", "kim", "sam"], ["-kim"], ["-hkim"], ["--kim=sam"], ["kim", "--sam"]],
+)
+def test_push_forget_account_never_repeats_what_it_refused(tmp_path, monkeypatch, capsys, given):
+    _, db, _ = build(tmp_path, monkeypatch)
+    push.register(db, TOKEN, "production", account="kim")
+    assert cli.main(["push-forget-account", *given]) == 1
+    said = capsys.readouterr()
+    assert said.out.startswith("failed:") and "kim" not in said.out + said.err
+    assert owners(db) == {"a": "kim"}
 
 
 # 5. The payload the phone team builds against, made by the code above so it cannot drift.

@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fieldkit import api, chart, scheduler
 
 from . import (
+    accounts,
     cards,
     checklists,
     find,
@@ -310,6 +311,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         next_run=lambda: scheduler.next_time(s.schedule, s.common.timezone),
         delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
         common=s.common,
+        device_account=accounts.signed_in if s.require_account else None,
     )
 
     watchlist.add_routes(app, db)

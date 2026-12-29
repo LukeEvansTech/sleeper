@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fieldkit import guard
-from fieldkit.config import Common
+from fieldkit.config import Common, env_bool
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +57,8 @@ class Settings:
     # Host names the pages answer under, comma separated, beside SLEEPER_PUBLIC_URL's host.
     # With neither set, only localhost names are answered.
     allowed_hosts: str = field(default_factory=lambda: os.environ.get("SLEEPER_ALLOWED_HOSTS", ""))
+    # Register a phone only to the account the gateway verified (`accounts.py`).
+    require_account: bool = field(default_factory=lambda: env_bool("APNS_REQUIRE_ACCOUNT", False))
     schedule: str = field(
         default_factory=lambda: os.environ.get("SLEEPER_SCHEDULE", "0 2,8,14,20 * * *")
     )

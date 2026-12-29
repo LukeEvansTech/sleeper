@@ -40,6 +40,15 @@ AFTER = 180.0  # for every other listing's, after the alerts; what is left waits
 PAUSE = 1.0  # after each Scryfall call: it refuses after some 50 at three a second, then bans
 REFUSED = "printings_refused"  # kv: when Scryfall last refused; nothing is asked for an hour
 KEPT = "kept"  # the basis of a verdict Luke overruled: it stands for good
+FOILS = {
+    "surgefoil": "Surge foil",
+    "chocobotrackfoil": "Chocobo Track foil",
+    "galaxyfoil": "Galaxy foil",
+    "raisedfoil": "Raised foil",
+    "neonink": "Neon ink",
+    "halofoil": "Halo foil",
+    "textured": "Textured foil",
+}
 NONE: dict = {"names": [], "numbers": [], "same_number": [], "art": []}
 PRINT = re.compile(r"\b([A-Z][A-Z0-9]{2,3}) #([\w-]+)")  # "FIC #212", "PPRO #2025-3"
 # a collector number as a title writes it; not a price, a part of a word or a quantity
@@ -58,10 +67,41 @@ def own(w: dict) -> tuple[str, str] | None:
     return (code.lower(), m[2].lstrip("0").lower()) if m and code else None
 
 
+def special_foil(card: dict) -> str:
+    return next((v for k, v in FOILS.items() if k in card.get("promo_types", [])), "")
+
+
+def details(card: dict) -> dict:
+    """Printing facts shared by the bundled checklists and the monthly Scryfall read."""
+    effects = card.get("frame_effects", [])
+    frame = ""
+    if card.get("border_color") == "borderless":
+        frame = "Borderless"
+    elif "extendedart" in effects:
+        frame = "Extended art"
+    elif "showcase" in effects:
+        frame = "Showcase"
+    rarity = card.get("rarity", "")
+    finish = special_foil(card)
+    if not finish and card.get("finishes") == ["foil"]:
+        finish = "Foil"
+    return {
+        "finish": "Neon Ink foil" if finish == "Neon ink" else finish,
+        "frame": frame,
+        "rarity": "Mythic rare" if rarity == "mythic" else rarity.capitalize(),
+        "language": {"en": "English", "ja": "Japanese"}.get(card.get("lang", ""), ""),
+    }
+
+
 def _is(w: dict, names: list[str]) -> bool:
     """Is the want for a card of one of these names? "Kefka FIN #543" is Kefka, Court Mage."""
     name = photos._face(re.split(r"\s(?:\w{3,4}\s+)?#", w["who"], maxsplit=1)[0])
     return bool(name) and any(n in name or name in n for n in names)
+
+
+def matches_card(w: dict, name: str) -> bool:
+    face = photos._face(name)
+    return bool(face) and _is(w, [face])
 
 
 def _wanted(w: dict) -> set[str]:
@@ -118,6 +158,7 @@ def fetch(code: str, number: str) -> dict:
     }
     return {
         "names": sorted(names - {""}),
+        "details": details(card),
         "numbers": sorted(numbers),
         "same_number": sorted(same_number),
         "art": list(art.values())[:MOST_ART],

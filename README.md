@@ -93,6 +93,11 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   in Owned. A copy away at grading counts as held. A card that is neither a want nor in a sub-set,
   such as an ordinary common, is not listed. The phone reads the same list from
   `/api/v1/missing`.
+- **Card details.** For one want, `GET /api/v1/deals` includes `printing_rows`, the badge labels
+  grouped by row. The first row describes the finish, frame and rarity. The second gives the
+  franchise, collector number with set code, and language. Empty labels and rows are omitted.
+  The page reads the want, bundled checklists and saved printing data without making a lookup.
+  Older phones still read `finish` on its own.
 - **One print per want**: a want whose `cards` is a single print (`UE09BT/FMA-1-012_p1 SR★★`) only
   keeps listings whose title agrees with that print's number and star count. Prints split from one
   card carry `family` (the card's want ID) and `match` (its name): they share one eBay search and

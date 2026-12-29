@@ -471,6 +471,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             "card_count": card_count,
             "cardtrader": cardtrader.view(db, s, cur_want),
             "want": cur_want,
+            "printing": checklists.printing(db, cur_want),
             "show": show,
             "kind": kind,
             "buy": buy,
@@ -497,8 +498,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         show, kind, buy, sort = got["show"], got["kind"], got["buy"], got["sort"]
         group = group if group in GROUPS else "kind" if cur_want else "rating"
         set_order = db.get(SET_ORDER, [])
-        sets = ordered_sets((w.get("set", "") for w in db.wants()), set_order)
-        picker = card_index(show, want, got["card_count"])
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
@@ -523,7 +522,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             group=group,
             group_options=[(k, v[0]) for k, v in GROUPS.items()],
             total=len(rows),
-            sets=sets,
+            sets=ordered_sets((w.get("set", "") for w in db.wants()), set_order),
             cur_set=set,
             pager=pager,
             active_held=dict(grading_web.HELD_CHOICES).get(held, ""),
@@ -533,13 +532,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             buy=buy,
             sort=sort,
             counts=counts,
-            picker=picker,
+            picker=card_index(show, want, got["card_count"]),
             price_max=cap,
             price_choices=[(v, f"Up to {money(v)}") for v in prices],
             kind_choices=[(k, f"{label} ({counts['kind'][k]})") for k, label in KINDS],
             buy_choices=[(b, f"{label} ({counts['buy'][b]})") for b, label in BUYS],
             show=show,
             cur_want=cur_want,
+            printing_rows=got["printing"]["printing_rows"],
             off=printings.taken_off(db, s, want) if cur_want else [],
             ct=got["cardtrader"],
             trends=panels(db, cur_want, kind) if cur_want else [],

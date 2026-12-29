@@ -23,6 +23,11 @@ LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.bids, l.active, l.star, l.want_
               LEFT JOIN listings l ON l.item_id=s.item_id AND l.kind=COALESCE(s.manual_kind,'psa')"""
 
 
+def _on_first_page(bid: dict) -> bool:
+    """Results and Gixen-only bids are above the paginated local queue."""
+    return bid["status"]["state"] in watchlist.RESULTS or "bid" not in bid
+
+
 def links(db: DB, s: Settings, rows: list[dict]) -> None:
     """Give the phone and the site the same review link in place of the higher manual bid."""
     bids = {
@@ -38,12 +43,16 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
     observed = watchlist.Index(db, s).bids
     for r in rows:
         bid = observed.get(r["item_id"])
-        status = watchlist.status(bid, r.get("ends")) if bid else None
-        if status and status["state"] in (*watchlist.RESULTS, "awaiting"):
+        if bid and _on_first_page(bid):
             r["review"] = s.common.link(f"/snipes#snipe-{r['item_id']}")
-            r["snipe_label"] = status["label"]
+            r["snipe_label"] = watchlist.status(bid, r.get("ends"))["label"]
         elif (q := bids.get(r["item_id"])) and r["kind"] == (q["manual_kind"] or "psa"):
             r["review"] = s.common.link(f"/snipes/{r['item_id']}")
+            if bid and q["state"] == "scheduled":
+                status = watchlist.status(bid, r.get("ends"))
+                if status["state"] != "scheduled":
+                    r["snipe_label"] = status["label"]
+                    continue
             r["snipe_label"] = snipes.LABELS[q["state"]]
             if not snipes.passed(dict(q)):
                 r["snipe_label"] += f" · ${q['bid']/100:.2f}"
@@ -229,11 +238,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
         tracking = index.page(db, s)
         # A result and its reservation share one row. Bids made directly in Gixen
         # have no local decision or maximum, and may have no listing here either.
-        observed = {
-            key
-            for key, bid in index.bids.items()
-            if bid["status"]["state"] in watchlist.RESULTS or "bid" not in bid
-        }
+        observed = {key for key, bid in index.bids.items() if _on_first_page(bid)}
         common = {
             "nonce": nonce,
             "tracking": tracking,

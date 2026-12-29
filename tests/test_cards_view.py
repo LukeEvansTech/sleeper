@@ -1,10 +1,11 @@
 """Every list page switches between its table and pictures grouped by franchise; Owned is one press."""
 
 import os
+import re
 
 import pytest
 from fastapi.testclient import TestClient
-from sleeper import cards, config, grading, sweep
+from sleeper import api, cards, config, grading, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -252,3 +253,45 @@ def test_preview_keeps_unknown_delivery_and_the_marketplace_exclusions(env):
     assert "Delivery unknown" in preview and "With delivery" not in preview
     db.run("UPDATE listings SET item_id='ct111' WHERE item_id='111'")
     assert "<fk-loupe" not in client.get("/?show=all&view=cards").text
+
+
+def test_preview_matches_first_twelve_table_rows_across_groups_and_pages(env, monkeypatch):
+    db, client = env
+    monkeypatch.setattr(api, "LISTING_LIMIT", 13)
+    # Today's 111 leads even though every older deal is cheaper.
+    for item in range(215, 200, -1):
+        db.run(
+            """INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal,
+                                     first_seen, last_seen)
+               VALUES (?, 'psa', 1, 'Vegito', ?, '2', 1, '2020-01-01', '2020-01-02')""",
+            str(item),
+            item,
+        )
+    for number, count in [(1, 14), (2, 2)]:
+        page = client.get(f"/?show=deals&sort=price&group=rating&page={number}").text
+        assert 'href="/design/loupe.css?v=' in page and 'src="/design/loupe.js?v=' in page
+        assert 'data-live="head ' in page
+        head = page.split('id="head"', 1)[1].split('id="status-view"', 1)[0]
+        preview = re.findall(r'<h2><a href="(/deal/[^"]+)"', head)
+        results = page.split('id="results"', 1)[1]
+        rows = re.findall(r'<a href="(/deal/[^"]+)"><b>', results)
+        assert len(rows) == count and preview == rows[:12]
+        if number == 1:
+            assert preview[0] == "/deal/111/psa"
+        else:
+            assert "/deal/111/psa" not in preview
+
+
+@pytest.mark.parametrize("verdict", ["unclear", "differs"])
+def test_preview_labels_raw_auction_risk_and_art(env, verdict):
+    db, client = env
+    db.save_want({**db.want(1), "raw_caution": "Proxies are sold."}, 1)
+    db.run(
+        """UPDATE listings SET kind='raw', auction=1, time_left='2h 15m',
+           art=json_object('verdict', ?) WHERE item_id='111'""",
+        verdict,
+    )
+    page = client.get("/?show=all").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert "Auction" in preview and "2h 15m" in preview
+    assert "Fake risk" in preview and f"Art {verdict}" in preview

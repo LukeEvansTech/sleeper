@@ -448,3 +448,18 @@ def test_printing_rows_use_the_saved_printing_without_fetching(env, monkeypatch)
 def test_generic_foil_requires_a_foil_only_printing():
     assert printings.details({"finishes": ["foil"]})["finish"] == "Foil"
     assert printings.details({"finishes": ["nonfoil", "foil"]})["finish"] == ""
+
+
+def test_an_old_cache_entry_waits_for_its_regular_refresh(env, monkeypatch):
+    from sleeper import checklists
+
+    db, _, asked = env
+    monkeypatch.setattr(checklists, "load", lambda: [])
+    cached = printings.NONE | {"names": ["terra"], "at": time.time()}
+    db.put("printings:fic:212", cached)
+    assert printings.others(db, TERRA) == cached
+    assert checklists.printing(db, TERRA)["printing_rows"] == [
+        ["Surge foil", "Borderless"],
+        ["Final Fantasy", "FIC #212"],
+    ]
+    assert not asked

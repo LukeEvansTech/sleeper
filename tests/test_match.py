@@ -346,7 +346,21 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
 
 
 @pytest.mark.parametrize(
-    "finish", ["NONE SURGE FOIL", "non-surge", "NonSurge", "not a surge foil", "no – surge foil"]
+    "finish",
+    [
+        "NONE SURGE FOIL",
+        "non-surge",
+        "NonSurge",
+        "not a surge foil",
+        "no – surge foil",
+        "Not the surge foil",
+        "isn't surge foil",
+        "without surge foil",
+        "not in surge foil",
+        "non-surged foil",
+        "No Surgefoils",
+        "not borderless surge foil",
+    ],
 )
 def test_denied_surge_overrides_a_matching_number_and_foil(finish):
     w = {
@@ -362,6 +376,22 @@ def test_denied_surge_overrides_a_matching_number_and_foil(finish):
     assert match.keep(w | {"who": "Example HOC #84 Foil"}, "raw", title, "")
     assert match.keep(w, "raw", "Example 0084 (Surge Foil)", "")
     assert match.keep(w, "psa", "Example 0084 PSA 10", "")
+
+
+@pytest.mark.parametrize("prefix", ["Damage: None.", "Creases? No!", "Card No."])
+def test_a_negative_in_another_phrase_does_not_deny_the_finish(prefix):
+    w = {"who": "Example HOC #84 Surge Foil", "q": "example surge foil"}
+    assert match.keep(w, "psa", f"Example 84 PSA 10 {prefix} Surge Foil", "")
+
+
+@pytest.mark.parametrize("key", ["id", "need"])
+def test_a_denied_word_alone_cannot_satisfy_a_required_surge_pattern(key):
+    w = {"who": "Example HOC #84", "q": "example psa"}
+    title = "Example 84 Non-Surge Foil PSA 10"
+    assert match.wrong_finish(w | {key: r"\bsurge\b"}, title)
+    assert not match.wrong_finish(w | {key: r"84|surge"}, title)
+    assert not match.wrong_finish(w | {key: r"non[- ]?surge"}, title)
+    assert not match.wrong_finish(w | {key: r"^(?!.*surge).*84"}, title)
 
 
 def test_surge_only_in_a_search_and_exclusions_in_a_plain_foil_search():

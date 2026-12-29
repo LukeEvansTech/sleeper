@@ -16,7 +16,12 @@ RATING_LABELS = {
 # Union Arena rarity in the print list of a want, e.g. "UE15BT/EVA-1-079_p2 SR★★"
 UA_RARITY = re.compile(r"\b(UR|SR|R|U|C|AP)(★*)(?=\s*(?:\(|,|$))")
 # Sellers also write "FOIL (NONE SURGE FOIL)" for an ordinary foil.
-NOT_SURGE = re.compile(r"\b(?:non|none|not|no)\W*(?:a\W+)?surge(?:foil)?\b", re.I)
+# A negative in another sentence ("Damage: none. Surge foil") describes something else.
+NOT_SURGE = re.compile(
+    r"\b(?:non|none|not|no|without|isn['’]t)[ \t‐‑–—-]*"
+    r"(?:(?:an?|the|in)[ \t]+)?(?:borderless[ \t]+)?surge(?:d|foils?)?\b",
+    re.I,
+)
 # Magic treatments, most specific first: a want names its print in its title.
 MTG_TREATMENTS = (
     ("surge", "Surge foil"),
@@ -74,7 +79,10 @@ def finish(w: dict, special: str = "") -> str:
     """A named treatment wins over the printing's special finish, then the plain foil flag.
     An explicit non-foil always wins. A treatment word counts after
     the collector number or before "foil", so a card's own name ("Lt. Surge's Raichu") does not."""
-    who = NOT_SURGE.sub(" ", str(w.get("who") or "").lower())
+    name = str(w.get("who") or "").lower()
+    who = NOT_SURGE.sub(" ", name)
+    if who != name and special == "Surge foil":
+        special = ""
     if re.search(r"\b(non|not|no)\W*foil", who):
         return ""
     tail = who.rsplit("#", 1)[1] if "#" in who else ""

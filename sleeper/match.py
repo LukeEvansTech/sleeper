@@ -308,11 +308,23 @@ def split_query(q: str) -> tuple[str, list[str]]:
     return " ".join(keep).strip(), drop
 
 
+def _requires_surge(pattern: str, title: str) -> bool:
+    """A denied word must not satisfy a required finish. Leave exclusions and alternatives alone."""
+    if "surge" not in pattern.lower() or not re.search(pattern, title, re.I):
+        return False
+    if re.search(pattern, groups.NOT_SURGE.sub(" ", title), re.I):
+        return False  # e.g. a matching collector number in "84|surge"
+    # A pattern asking specifically for non-surge would fail on a positive title.
+    return bool(re.search(pattern, groups.NOT_SURGE.sub("surge", title), re.I))
+
+
 def wrong_finish(w: dict, title: str) -> bool:
     """An explicit denial of the wanted treatment outweighs even the right collector number."""
     if not groups.NOT_SURGE.search(title) or groups.NOT_SURGE.search(w.get("who") or ""):
         return False
-    if groups.finish(w) == "Surge foil":
+    if groups.finish(w) == "Surge foil" or any(
+        _requires_surge(w.get(key) or "", title) for key in ("need", "id")
+    ):
         return True
     # Some hand-written wants name the finish only in the search. Keep quoted exclusions
     # and groups together, exactly as the Browse API does.

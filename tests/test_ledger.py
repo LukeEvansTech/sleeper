@@ -178,6 +178,9 @@ def test_a_restart_after_a_missed_sweep_runs_one(env, monkeypatch):
                 t.join(5)
 
     db.run("INSERT INTO runs (started, status) VALUES ('2000-01-01 00:00:00', 'success')")
+    # a sweep of some cards since then does not stand for the full one that was missed
+    for part in health.PART:
+        db.run("INSERT INTO runs (status, trigger) VALUES ('success', ?)", part)
     boot()
     assert started == ["catch-up"]
     # a sweep that has just started needs no catching up, and a cut-off one does not count

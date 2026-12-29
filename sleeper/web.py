@@ -12,11 +12,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import (
-    HTMLResponse,
-    PlainTextResponse,
-    RedirectResponse,
-)
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from fieldkit import design, guard, images, metrics, notify, pages, people
 from fieldkit import runs as ledger
@@ -42,7 +38,6 @@ from . import (
     printings,
     quota,
     reports,
-    scheduled,
     snipes,
     snipes_web,
     summary,
@@ -225,9 +220,14 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         return html, "\n".join(lines)
 
     if start_scheduler:
-        scheduler.start(s.schedule, s.common.timezone, lambda: scheduled.run(db, s, job))
+        scheduler.start(
+            s.schedule,
+            s.common.timezone,
+            lambda: ledger.scheduled(db, s.common, s.schedule, job, open="runs"),
+        )
         # a restart just before or during a sweep would otherwise cost it until the next time
-        if scheduler.missed(s.schedule, s.common.timezone, ledger.last_started(db)):
+        last = ledger.last_started(db, f"trigger NOT IN {health.PART}")
+        if scheduler.missed(s.schedule, s.common.timezone, last):
             start("catch-up")
         fresh.watch(db, s, start)
         watchlist.start(db, s)

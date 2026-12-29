@@ -21,7 +21,6 @@ from . import (
     find,
     grading,
     grading_web,
-    groups,
     health,
     match,
     owned,
@@ -403,8 +402,8 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
             # one card's page files its listings under these, in this order
             "sections": list(SECTIONS) if got["want"] else [],
             "cardtrader": got["cardtrader"],
-            # one card's foil treatment, for a word under its picture; empty for none
-            "finish": groups.finish(got["want"]) if got["want"] else "",
+            # one card's printing, as rows of badges, and its finish alone for older phones
+            **got["printing"],
         } | views_json(shown)
 
     @app.get("/api/v1/deals/{item_id}/{kind}")

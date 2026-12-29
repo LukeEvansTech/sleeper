@@ -417,3 +417,34 @@ def test_a_selected_paused_want_still_checks_the_collector_number(env):
     selected = {w["_id"]: w for w in db.asleep()}
     assert printings.check(db, s, deals=True, selected=selected) == 1
     assert live(db) == ["222"]
+
+
+def test_printing_rows_use_the_saved_printing_without_fetching(env, monkeypatch):
+    from sleeper import checklists
+
+    db, _, asked = env
+    monkeypatch.setattr(checklists, "load", lambda: [])
+    want = TERRA | {"who": "Terra FIC #212", "lang": "japanese"}
+    assert checklists.printing(db, want)["printing_rows"] == [
+        ["Final Fantasy", "FIC #212", "Japanese"]
+    ]
+    assert not asked
+    data = card("212", "border") | {
+        "promo_types": ["surgefoil"],
+        "border_color": "borderless",
+        "rarity": "rare",
+        "lang": "en",
+    }
+    monkeypatch.setattr(
+        printings, "_ask", lambda url: {"data": EVERY} if url.endswith("/prints") else data
+    )
+    printings.others(db, want)
+    assert checklists.printing(db, want)["printing_rows"] == [
+        ["Surge foil", "Borderless", "Rare"],
+        ["Final Fantasy", "FIC #212", "Japanese"],
+    ]
+
+
+def test_generic_foil_requires_a_foil_only_printing():
+    assert printings.details({"finishes": ["foil"]})["finish"] == "Foil"
+    assert printings.details({"finishes": ["nonfoil", "foil"]})["finish"] == ""

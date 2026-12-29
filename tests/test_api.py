@@ -200,3 +200,44 @@ def test_a_cards_finish_comes_from_its_title_or_foil_key(who, foil, want):
     from sleeper import groups
 
     assert groups.finish({"who": who} | ({"foil": foil} if foil else {})) == want
+
+
+@pytest.mark.parametrize(
+    "who,finish,rarity,number",
+    [
+        ("Cloud, Midgar Mercenary FIN #0520", "Surge foil", "Mythic rare", "FIN #520"),
+        ("Traveling Chocobo FIN #551a", "Neon Ink foil", "Mythic rare", "FIN #551a"),
+        ("Cloud FIN #564 Foil", "Chocobo Track foil", "Mythic rare", "FIN #564"),
+        ("Terra FIC #212 Borderless, Surge Foil", "Surge foil", "Mythic rare", "FIC #212"),
+        ("Aerith FIN #519", "Surge foil", "Rare", "FIN #519"),
+    ],
+)
+def test_printing_rows_without_listings(env, who, finish, rarity, number):
+    _, db, client = env
+    wid = db.save_want({"set": "FIN", "who": who, "q": "example"})
+    query = f"?want={wid}&show=all"
+    page = client.get("/api/v1/deals" + query).json()
+    assert page["finish"] == finish
+    assert page["printing_rows"] == [
+        [finish, "Borderless", rarity],
+        ["Final Fantasy", number, "English"],
+    ]
+    web = client.get("/" + query).text
+    for labels in page["printing_rows"]:
+        assert "".join(f'<span class="badge">{label}</span>' for label in labels) in web
+
+
+def test_badges_write_a_promos_letter_number_as_printed(env):
+    _, db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Example RFIN #J2", "q": "example"})
+    page = client.get(f"/api/v1/deals?want={wid}").json()
+    assert page["printing_rows"] == [["Final Fantasy", "RFIN #J2"]]
+
+
+def test_badges_do_not_borrow_another_cards_printing(env):
+    _, db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Example FIN #520 Non-foil", "q": "example"})
+    page = client.get(f"/api/v1/deals?want={wid}").json()
+    assert page["finish"] == ""
+    assert page["printing_rows"] == [["Final Fantasy", "FIN #520"]]
+    assert client.get("/api/v1/deals").json()["printing_rows"] == []

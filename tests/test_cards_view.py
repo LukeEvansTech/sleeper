@@ -1,10 +1,11 @@
 """Every list page switches between its table and pictures grouped by franchise; Owned is one press."""
 
 import os
+import re
 
 import pytest
 from fastapi.testclient import TestClient
-from sleeper import cards, config, grading, sweep
+from sleeper import api, cards, config, grading, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -221,9 +222,76 @@ def test_todays_deals_lead_the_deals_list_once(env):
     for view in ("", "&view=cards"):  # the deal seen today comes under the heading, drawn once
         page = client.get("/?show=deals" + view).text
         every = client.get("/?show=all" + view).text
-        assert page.index(head) < page.index("/deal/111/psa") and head not in every
+        # The preview links to this deal before the grouped results begin.
+        results = page.split("</fk-loupe>", 1)[1]
+        assert results.index(head) < results.index("/deal/111/psa") and head not in every
         assert page.count("/deal/111/psa") == every.count("/deal/111/psa")
     with db.tx() as c:
         c.execute("UPDATE listings SET first_seen = '2026-11-08T12:00:00'")
     page = client.get("/").text
     assert head not in page and "/deal/111/psa" in page
+
+
+def test_deal_preview_uses_the_filtered_page_and_the_existing_price(env):
+    _db, client = env
+    page = client.get("/").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert 'class="loupe loupe-tall"' in preview
+    assert 'href="/deal/111/psa"' in preview and "Vegito" in preview
+    assert 'src="https://i.ebayimg.com/images/g/x/s-l500.jpg"' in preview
+    assert "$506" in preview and "With delivery" in preview
+    assert "Official art" not in preview and "<form" not in preview
+    assert "<fk-loupe" not in client.get("/?q=absent").text
+    assert "<fk-loupe" not in client.get("/?want=1").text
+
+
+def test_preview_keeps_unknown_delivery_and_the_marketplace_exclusions(env):
+    db, client = env
+    db.run("UPDATE listings SET ship=NULL WHERE item_id='111'")
+    page = client.get("/?show=all&view=cards").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert "Delivery unknown" in preview and "With delivery" not in preview
+    db.run("UPDATE listings SET item_id='ct111' WHERE item_id='111'")
+    assert "<fk-loupe" not in client.get("/?show=all&view=cards").text
+
+
+def test_preview_matches_first_twelve_table_rows_across_groups_and_pages(env, monkeypatch):
+    db, client = env
+    monkeypatch.setattr(api, "LISTING_LIMIT", 13)
+    # Today's 111 leads even though every older deal is cheaper.
+    for item in range(215, 200, -1):
+        db.run(
+            """INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal,
+                                     first_seen, last_seen)
+               VALUES (?, 'psa', 1, 'Vegito', ?, '2', 1, '2020-01-01', '2020-01-02')""",
+            str(item),
+            item,
+        )
+    for number, count in [(1, 14), (2, 2)]:
+        page = client.get(f"/?show=deals&sort=price&group=rating&page={number}").text
+        assert 'href="/design/loupe.css?v=' in page and 'src="/design/loupe.js?v=' in page
+        assert "results" in page.split('data-live="', 1)[1].split('"', 1)[0].split()
+        assert page.index('name="q"') < page.index('id="results"') < page.index("<fk-loupe")
+        results = page.split('id="results"', 1)[1]
+        preview = re.findall(r'<h2><a href="(/deal/[^"]+)"', results)
+        rows = re.findall(r'<a href="(/deal/[^"]+)"><b>', results)
+        assert len(rows) == count and preview == rows[:12]
+        if number == 1:
+            assert preview[0] == "/deal/111/psa"
+        else:
+            assert "/deal/111/psa" not in preview
+
+
+@pytest.mark.parametrize("verdict", ["unclear", "differs"])
+def test_preview_labels_raw_auction_risk_and_art(env, verdict):
+    db, client = env
+    db.save_want({**db.want(1), "raw_caution": "Proxies are sold."}, 1)
+    db.run(
+        """UPDATE listings SET kind='raw', auction=1, time_left='2h 15m',
+           art=json_object('verdict', ?) WHERE item_id='111'""",
+        verdict,
+    )
+    page = client.get("/?show=all").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert "Auction" in preview and "2h 15m" in preview
+    assert "Fake risk" in preview and f"Art {verdict}" in preview

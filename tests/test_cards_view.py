@@ -221,9 +221,34 @@ def test_todays_deals_lead_the_deals_list_once(env):
     for view in ("", "&view=cards"):  # the deal seen today comes under the heading, drawn once
         page = client.get("/?show=deals" + view).text
         every = client.get("/?show=all" + view).text
-        assert page.index(head) < page.index("/deal/111/psa") and head not in every
+        # The preview links to this deal before the grouped results begin.
+        results = page.split('id="results"', 1)[1]
+        assert results.index(head) < results.index("/deal/111/psa") and head not in every
         assert page.count("/deal/111/psa") == every.count("/deal/111/psa")
     with db.tx() as c:
         c.execute("UPDATE listings SET first_seen = '2026-11-08T12:00:00'")
     page = client.get("/").text
     assert head not in page and "/deal/111/psa" in page
+
+
+def test_deal_preview_uses_the_filtered_page_and_the_existing_price(env):
+    _db, client = env
+    page = client.get("/").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert 'class="loupe loupe-tall"' in preview
+    assert 'href="/deal/111/psa"' in preview and "Vegito" in preview
+    assert 'src="https://i.ebayimg.com/images/g/x/s-l500.jpg"' in preview
+    assert "$506" in preview and "With delivery" in preview
+    assert "Official art" not in preview and "<form" not in preview
+    assert "<fk-loupe" not in client.get("/?q=absent").text
+    assert "<fk-loupe" not in client.get("/?want=1").text
+
+
+def test_preview_keeps_unknown_delivery_and_the_marketplace_exclusions(env):
+    db, client = env
+    db.run("UPDATE listings SET ship=NULL WHERE item_id='111'")
+    page = client.get("/?show=all&view=cards").text
+    preview = page.split("<fk-loupe", 1)[1].split("</fk-loupe>", 1)[0]
+    assert "Delivery unknown" in preview and "With delivery" not in preview
+    db.run("UPDATE listings SET item_id='ct111' WHERE item_id='111'")
+    assert "<fk-loupe" not in client.get("/?show=all&view=cards").text

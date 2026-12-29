@@ -469,3 +469,168 @@ def test_a_send_cut_off_by_a_crash_is_repeated_at_once(env, out, monkeypatch):
     env.db.run("UPDATE snipes SET notifying_until=1")
     assert snipes.tell(env.db, env.s) == ["sent"]
     assert env.q()["notified"] and len(out.channels) == 1
+
+
+def test_web_and_phone_show_results_separately_from_reservations(env, poll):
+    # One Sleeper reservation, one manual bid with a listing, one without.
+    second, third = "123456789013", "123456789014"
+    env.db.run("UPDATE snipes SET state='scheduled', updated=updated-310, ends='2001-01-02T00:00'")
+    env.db.run("UPDATE listings SET active=0, ends='2001-01-02T00:00'")
+    env.db.run("""INSERT INTO outcomes VALUES(?,44.59,'USD',3,1,'sold',NULL,'','')""", ITEM)
+    env.db.run(
+        """INSERT INTO listings(item_id, kind, want_id, title, ends, active, auction,
+                                usd, star, first_seen, last_seen)
+           VALUES(?,'psa',1,'Another auction','2001-01-03T00:00',0,1,12,'-','','')""",
+        second,
+    )
+    before = env.q()
+    page = poll({ITEM: "lost", second: "won", third: "won"})
+    assert page["reserved"] == 38.98
+    assert page["snipes"][0]["final"] == 44.59
+    assert "final" not in page["snipes"][1]
+    html = env.client.get("/snipes").text
+    assert "2 won · 1 lost" in html and "Gixen checked" in html
+    assert "Ended Tue 2 Jan" in html
+    assert "Winning bid $44.59" in html and "Your max $33.98 · $38.98 still reserved" in html
+    assert f'href="/snipes/{ITEM}"' in html and f'href="/deal/{second}/psa"' in html
+    assert (
+        html.index("Another auction")
+        < html.index(env.item["title"])
+        < html.index(f"eBay item {third}")
+    )
+    assert "Scheduled on Gixen" not in html and "No snipes to show" not in html
+    assert "Nothing matches" not in env.client.get("/snipes?q=won").text
+    assert ITEM not in env.client.get("/snipes?q=won").text
+    assert third not in env.client.get("/snipes?q=lost").text
+    assert "Nothing matches" in env.client.get("/snipes?q=scheduled").text
+    detail = env.client.get(test_snipes.PATH).text
+    assert "Gixen confirmed you lost" in detail and "$44.59" in detail
+    assert "Release reservation" in detail and "Approve bid" not in detail
+    assert "Scheduled on Gixen" not in detail
+    review = env.client.get(f"/api/v1/snipes/{ITEM}").json()
+    assert review["state"] == "scheduled" and review["observed"]["state"] == "lost"
+    assert review["final"] == 44.59
+    assert ">Lost</a>" in env.client.get(f"/deal/{ITEM}/psa").text
+    assert env.q() == before and not env.calls
+    poll({}, seconds=watchlist.WEEK + 1)
+    assert "0 won · 1 lost" in env.client.get("/snipes").text
+    assert env.post("release").status_code == 303
+    assert "Reservation released" in env.client.get("/snipes").text
+    search = env.client.get("/snipes", params={"q": env.item["title"].split()[0]})
+    assert search.status_code == 200 and "Reservation released" in search.text
+
+
+def test_manual_result_replaces_review_and_can_be_read_with_approvals_off(env, poll):
+    from fastapi.testclient import TestClient
+    from sleeper.web import create_app
+
+    poll({ITEM: "won"})
+    page = env.client.get(f"/snipes?review={ITEM}").text
+    assert "1 won · 0 lost" in page and "Skip auction" not in page and "Approve bid" not in page
+    assert "Approve bid" not in env.client.get(test_snipes.PATH).text
+    detail = env.client.get(f"/api/v1/snipes/{ITEM}").json()
+    assert detail["ticket"] is None and detail["minimum_bid"] is None
+    assert "Gixen confirmed you won" in detail["reason"]
+    off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    assert "1 won · 0 lost" in client.get("/snipes").text
+    assert client.post(test_snipes.PATH).status_code == 404
+    other = replace(off, snipes=replace(off.snipes, username="another"))
+    assert "1 won" not in TestClient(create_app(other, env.db), base_url=URL).get("/snipes").text
+    assert env.q()["state"] == "review" and not env.calls
+
+
+@pytest.mark.parametrize("state", ["closed", "expired"])
+def test_polling_keeps_old_detail_links_read_only_after_restart(env, state):
+    from fastapi.testclient import TestClient
+    from sleeper.web import create_app
+
+    env.db.run("UPDATE snipes SET state=?", state)
+    off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
+    assert watchlist.connected(off) and not snipes.tracking(env.db, off)
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    assert f'href="{test_snipes.PATH}"' in client.get("/snipes").text
+    page = client.get(test_snipes.PATH)
+    assert page.status_code == 200 and snipes.LABELS[state] in page.text
+    assert "Approve bid" not in page.text and "Release reservation" not in page.text
+    assert client.post(test_snipes.PATH).status_code == 405
+    assert env.q()["state"] == state and not env.calls
+
+
+def test_ended_time_or_sale_is_not_a_gixen_result(env, poll):
+    env.db.run("UPDATE listings SET ends='2001-01-01T00:00'")
+    env.db.run("INSERT INTO outcomes VALUES(?,44.59,'USD',3,1,'sold',NULL,'','')", ITEM)
+    page = poll({ITEM: "scheduled"})
+    assert page["snipes"][0]["status"]["label"] == "Awaiting result"
+    assert "Awaiting result" in env.client.get("/snipes").text
+    link = f'href="{URL}/snipes#snipe-{ITEM}">Awaiting result</a>'
+    assert link in env.client.get(f"/deal/{ITEM}/psa").text
+    detail = env.client.get(f"/api/v1/deals/{ITEM}/psa").json()
+    assert detail["snipe"]["state"] == "awaiting"
+    assert not any("/snipes#" in link["url"] for link in detail["links"])
+    assert "final" not in page["snipes"][0]
+    poll({ITEM: "outbid"})
+    html = env.client.get("/snipes").text
+    assert "Outbid" in html and "Winning bid" not in html
+    poll(None)
+    assert "Gixen could not be refreshed" in env.client.get("/snipes").text
+
+
+@pytest.mark.parametrize("change", ["currency='EUR'", "status='on_sale'", "bids=0"])
+def test_result_does_not_confuse_an_asking_price_with_the_winning_bid(env, poll, change):
+    env.db.run("INSERT INTO outcomes VALUES(?,44.59,'USD',3,1,'sold',NULL,'','')", ITEM)
+    env.db.run("UPDATE outcomes SET " + change)
+    assert "final" not in poll({ITEM: "won"})["snipes"][0]
+    assert "$44.59" not in env.client.get("/snipes").text
+
+
+@pytest.mark.parametrize("state", ["skipped", "expired", "stopped", "review"])
+def test_previous_proposal_is_not_a_bid_on_a_direct_win(env, poll, state):
+    env.db.run("UPDATE snipes SET state=?", state)
+    poll({ITEM: "won"})
+    html = env.client.get(test_snipes.PATH).text
+    assert "Gixen confirmed you won" in html
+    assert "max bid" not in html and "Suggested bid" not in html and "Bid plus delivery" not in html
+
+
+def test_locally_approved_snipe_awaits_confirmation(env, poll):
+    env.db.run("UPDATE snipes SET state='scheduled', ends='2001-01-01T00:00'")
+    env.db.run("UPDATE listings SET ends='2001-01-01T00:00'")
+    poll({ITEM: "scheduled"})
+    for path in ("/snipes", test_snipes.PATH, f"/deal/{ITEM}/psa"):
+        assert "Awaiting result" in env.client.get(path).text
+    for observation, label in [(None, "Check Gixen"), ({ITEM: "outbid"}, "Outbid")]:
+        poll(observation)
+        assert (
+            f'href="{URL}{test_snipes.PATH}">{label}</a>'
+            in env.client.get(f"/deal/{ITEM}/psa").text
+        )
+    env.db.run("UPDATE snipes SET state='uncertain'")
+    poll({ITEM: "lost"})
+    assert "1 lost" in env.client.get("/snipes").text
+    assert "$38.98 is still reserved" in env.client.get(test_snipes.PATH).text
+
+
+def test_results_are_only_on_the_first_page(env, poll, monkeypatch):
+    from sleeper import snipes_web
+
+    monkeypatch.setattr(snipes_web, "PER_PAGE", 1)
+    env.db.run("""INSERT INTO snipes SELECT '123456789013',2,title,printing,bid,delivery,median,
+               sales,ends,revision,'other','uncertain',1,updated,0,NULL,'' FROM snipes""")
+    env.db.run("UPDATE snipes SET state='scheduled', ends='2001-01-01T00:00' WHERE item_id=?", ITEM)
+    env.db.run("UPDATE listings SET ends='2001-01-01T00:00'")
+    poll({"123456789014": "won", ITEM: "scheduled"})
+    first = env.client.get("/snipes").text
+    assert "1 won" in first and test_snipes.PATH not in first
+    page = env.client.get("/snipes?p=2").text
+    assert test_snipes.PATH in page and "123456789014" not in page
+    target = URL + test_snipes.PATH
+    assert f'href="{target}">Awaiting result</a>' in env.client.get(f"/deal/{ITEM}/psa").text
+    detail = env.client.get(f"/api/v1/deals/{ITEM}/psa").json()
+    assert detail["links"][0] == {"label": "Awaiting result", "url": target}
+
+
+def test_fixed_price_listing_has_no_winning_bid(env, poll):
+    env.db.run("UPDATE listings SET auction=0")
+    env.db.run("INSERT INTO outcomes VALUES(?,44.59,'USD',3,1,'sold',NULL,'','')", ITEM)
+    assert "final" not in poll({ITEM: "won"})["snipes"][0]

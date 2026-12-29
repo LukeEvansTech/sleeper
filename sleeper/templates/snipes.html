@@ -5,7 +5,9 @@
 {{ fkp.page_head("Snipes", level=1) }}
 <div id="reserved">
 {% if enabled %}<p><strong>{{ (reserved / 100) | bid }}</strong> reserved including delivery, before taxes and fees.</p>
-{% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Check Gixen for active bids and results.</p>{% endif %}
+{% else %}<p>Sniping is off. {{ (reserved / 100) | bid }} remains reserved. Manage bids in Gixen.</p>{% endif %}
+{% if tracking.stale %}<p role="alert">Gixen could not be refreshed. Check My Snipes before bidding.</p>{% endif %}
+{% if tracking.checked %}<p class="muted">Gixen checked {{ tracking.checked | when }} · Results can take about an hour.</p>{% endif %}
 </div>
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {#- an open bid editor would lose its entry to the swap, so there the form is a plain one #}
@@ -14,6 +16,37 @@
   {{ fkp.buttons() }}
 </form>
 <div class="stack" id="results">
+{% for heading, group in [("Results", results), ("Tracking on Gixen", direct)] if group %}
+<section class="panel">
+  {% if group is sameas results %}
+    {% set wins = group | selectattr("status.state", "equalto", "won") | list | length %}
+    {{ fkp.panel_head(heading, lead=wins ~ " won · " ~ (group | length - wins) ~ " lost · Winning bids exclude delivery.") }}
+  {% else %}{{ fkp.panel_head(heading) }}{% endif %}
+  <div class="pad stack">
+    {% for b in group %}
+    <div class="item" id="snipe-{{ b.item_id }}">
+      {% if b.image and b.image.startswith(("/img/", "https://")) %}
+        {{ fkp.picture(b.image, b.title, full=b.image_full, id="snipe-" ~ b.item_id) }}
+      {% endif %}
+      <div>
+        <div class="row">
+          {{ fkp.badge(b.status.label, "ok" if b.status.state == "won" else "warn" if b.status.state != "scheduled" else "") }}
+          {% if b.final %}<strong class="num">Winning bid {{ b.final | bid }}</strong>{% endif %}
+          {% if b.ends %}<small>{{ "Ended" if group is sameas results or b.status.state == "awaiting" else "Ends" }} {{ b.ends | when }}</small>{% endif %}
+        </div>
+        <a class="title" href="{{ '/deal/' ~ b.item_id ~ '/' ~ b.kind if b.kind else 'https://www.ebay.com/itm/' ~ b.item_id }}">{{ b.title }}</a>
+        {% if b.bid is defined %}
+        <div class="row">
+          <small>Your max {{ b.bid | bid }} · {{ b.delivered | bid }} still reserved</small>
+          <a href="/snipes/{{ b.item_id }}">View reservation</a>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
 {% if rows %}
 <section class="panel">
   <div class="scroll">
@@ -33,6 +66,7 @@
                 <a class="title" href="/snipes/{{ q.item_id }}">{{ q.title }}</a>
                 <div class="row">
                   {% if pending %}{{ fkp.badge(labels[q.state], "warn") }}
+                  {% elif q.observed and q.observed.status.state != "scheduled" %}{{ fkp.badge(q.observed.status.label, "warn") }}
                   {% elif q.state == "uncertain" %}<strong>{{ labels[q.state] }}</strong>
                   {% else %}<small>{{ labels[q.state] }}</small>{% endif %}
                   <small>{{ q.ends | when if q.ends else "End unknown" }}</small>
@@ -89,6 +123,7 @@
     </table>
   </div>
 </section>
+{% elif results or direct %}{# The search matched a Gixen row. #}
 {% elif search %}<section class="panel">{{ fkp.empty("Nothing matches “" ~ search ~ "”", "", "Clear search", "/snipes") }}</section>
 {% elif p == 1 %}<section class="panel">{{ fkp.empty("No snipes to show", "Each sweep checks PSA 10 auctions against your wants and recent sales.") }}</section>{% endif %}
 {% if p > 1 or more %}

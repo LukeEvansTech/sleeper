@@ -179,10 +179,14 @@ Set `SLEEPER_AUCTION_POLL=1` with Gixen credentials to read My Snipes once an ho
 even with approvals off. Results and notifications can take about an hour to appear.
 A failed read keeps the last result, shows a warning and waits an hour. Each further
 failure doubles the wait up to one day.
-Watchlist shows **Won** or **Lost** for confirmed results, including bids you added in
-Gixen. Sleeper checks the mirror when available before reporting a loss. A live outbid,
+**Snipes** on the site and phone shows **Won** and **Lost** under **Results**,
+including bids you added in Gixen. The latest auction ends come first, with undated
+results last. Search by title or result. A winning bid is the final
+auction price before delivery, shown only when eBay confirms a sale in USD with bids.
+Sleeper checks the mirror when available before reporting a loss. A live outbid,
 a missing snipe or an unrecognized status never counts as a loss. Results stay visible
-for a week from the first confirmation even if Gixen removes them sooner.
+for a week from the first confirmation even if Gixen removes them sooner. A result with
+a reservation stays visible until you release it.
 
 The first successful check for an account is silent. On upgrade, only previously scheduled
 snipes can trigger an alert on that first check. After that, Sleeper sends a notification
@@ -280,7 +284,7 @@ While a bid is reserved, Sleeper blocks other bids for that want or printing. If
 lacks a collector number, Sleeper compares the name, set and language. The reserved total
 includes only bids approved in Sleeper.
 
-Check the result in Watchlist or Gixen and record wins in Owned before using **Release reservation**.
+Check the result in Snipes or Gixen and record wins in Owned before using **Release reservation**.
 Sleeper also checks Owned for duplicate wants of the same printing. Confirmed bids stay
 locked through the auction's final minute, even if you cancel in Gixen. For an uncertain
 result, wait at least five minutes and confirm the bid has ended or is absent before
@@ -425,7 +429,9 @@ It does not reserve money or enter the auction in Snipes. Only the signed-in app
 POST with the exact bid can do that. Manual selection replaces automatic PSA screening.
 The server still checks the listing, delivery, minimum bid and reservations before submission.
 
-For a bid review, `GET /api/v1/snipes/{item}` includes a nullable `market` with the window,
+For a confirmed result, `GET /api/v1/snipes/{item}` returns the Gixen status as `observed`
+and the winning bid as `final` (null if unknown). The local reservation keeps its own `state`.
+For a bid review, this endpoint includes a nullable `market` with the window,
 median, sale count, recent sales, fixed-price listings and the suggestion explanation.
 The original `median` and `sales` retain the 90-day figures. It returns the terms and, only while a decision
 is pending, the current ticket. For an eligible auction, `minimum_bid`

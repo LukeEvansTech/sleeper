@@ -1,14 +1,16 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% block title %}{{ labels[q.state] }} · {{ q.title }}{% endblock %}
+{% set result = observed and observed.status.state in ("won", "lost") %}
+{% set heading = observed.status.label if result or (q.state == "scheduled" and observed and observed.status.state != "scheduled") else labels[q.state] %}
+{% block title %}{{ heading }} · {{ q.title }}{% endblock %}
 {% block main %}
 {{ fkp.page_head(q.title, level=1, crumbs=[("Snipes", "/snipes"), ("Manual bid" if q.manual_kind else "PSA 10", "")]) }}
 {% if error %}<p role="alert">{{ fkp.badge("Action refused", "bad") }} {{ error }}</p>{% endif %}
 {% if not enabled %}<p>Sniping is off. This page is read-only. Check Gixen for active bids and results.</p>{% endif %}
-{% set editable = enabled and q.state == 'review' and not why %}
+{% set editable = not result and enabled and q.state == 'review' and not why %}
 {% set m = q.market %}
 <section class="panel">
-  {% call fkp.panel_head(labels[q.state]) %}
+  {% call fkp.panel_head(heading) %}
     <a class="btn" href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a>
   {% endcall %}
   <div class="pad">
@@ -20,7 +22,9 @@
           <dl class="facts">
             <dt>eBay item</dt><dd><a href="https://www.ebay.com/itm/{{ q.item_id }}" target="_blank" rel="noopener">{{ q.item_id }}</a></dd>
             <dt>Auction end</dt><dd>{{ q.ends | when }}</dd>
-            <dt>Last seen bid</dt><dd>{{ q.usd | bid or "Unknown" }}</dd>
+            {% if result %}
+            <dt>Winning bid</dt><dd>{{ (observed.final | bid) if observed.final else "Unknown" }}</dd>
+            {% else %}<dt>Last seen bid</dt><dd>{{ q.usd | bid or "Unknown" }}</dd>{% endif %}
             {% if m and not limits %}<dt>Market prices</dt><dd>Current comparison</dd>{% endif %}
             {% if m and m.recent %}
             <dt>Last sold</dt><dd><b class="num">{{ m.recent[0].price | bid }}</b> on {{ fkp.day(m.recent[0].date) }}</dd>
@@ -38,14 +42,16 @@
           <p class="muted">Reservations include delivery to the forwarding address. Taxes, import charges and onward shipping are extra.</p>
         </div>
         <div class="stack">
-          {% if why %}<p>{{ why }}</p>
+          {% if result %}
+            <p>Gixen confirmed you {{ observed.status.state }} this auction.{% if q.state in ("scheduled", "uncertain") %} {{ ((q.bid + q.delivery) / 100) | bid }} is still reserved.{% endif %}</p>
+          {% elif why %}<p>{{ why }}</p>
           {% elif q.state in ('checking', 'sending', 'uncertain') %}
             <p>The bid is reserved. Check My Snipes before making another bid. Sleeper will never retry this submission.</p>
           {% elif q.state == 'scheduled' %}
             <p>Gixen confirmed the item and bid. Check Gixen for changes or the result. Blocking the listing here will leave the snipe in place.</p>
             {% if not release %}<p>The reservation stays locked through the auction's final minute, even if you cancel in Gixen.</p>{% endif %}
           {% elif q.state == 'stopped' %}<p>Sleeper could not verify the account or the auction. No new snipe was submitted. A later sweep can offer a fresh bid for approval.</p>{% endif %}
-          {% if enabled and (q.state == 'review' or release) %}
+          {% if enabled and ((q.state == 'review' and not result) or release) %}
             {% include "_snipe_form.html" %}
           {% endif %}
         </div>

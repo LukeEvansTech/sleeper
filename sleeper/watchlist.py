@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import time
 
 from fastapi import FastAPI, HTTPException
@@ -23,6 +24,7 @@ LABELS = {
     "sending": "Sending bid",
     "uncertain": "Check Gixen",
     "scheduled": "Snipe set",
+    "awaiting": "Awaiting result",
     "won": "Won",
     "lost": "Lost",
     "outbid": "Outbid",
@@ -167,7 +169,7 @@ def _end(iso: str | None) -> dt.datetime | None:
 
 
 class Index:
-    """Read once per phone request, independent of the first 400 deals and the active filter."""
+    """Combine local reservations and Gixen observations for the phone and the site."""
 
     def __init__(self, db: DB, s: Settings):
         self.saved = {(r["item_id"], r["kind"]) for r in db.all("SELECT * FROM favourites")}
@@ -179,9 +181,11 @@ class Index:
         self.checked = _stamp(checked)
         remote = last.get("items", {})
         if last:
-            # Keep a recent result on the phone when it drops off My Snipes.
+            # Keep a result for a week after confirmation and while money is still reserved.
             for result in db.all(
-                "SELECT item_id,result FROM snipe_results WHERE account=? AND observed>=?",
+                """SELECT item_id,result FROM snipe_results WHERE account=? AND
+                   (observed>=? OR item_id IN (SELECT item_id FROM snipes
+                                                WHERE state IN ('scheduled','uncertain')))""",
                 last["account"],
                 int(time.time()) - WEEK,
             ):
@@ -245,14 +249,28 @@ class Index:
             listing["gixen_url"] = bid["status"]["url"]
         return listing
 
-    def page(self, s: Settings, rows: list[dict]) -> dict:
+    def page(self, db: DB, s: Settings) -> dict:
+        """Include Gixen-only items, even after the auction leaves the live listings."""
+        rows = db.all(
+            """SELECT l.*, CASE WHEN l.auction AND o.status='sold' AND o.bids>0
+                                    AND o.currency='USD' THEN o.final_usd END AS final
+               FROM (SELECT l.* FROM listings l JOIN favourites f USING (item_id,kind)
+                     UNION SELECT * FROM listings WHERE item_id IN (SELECT value FROM json_each(?))) l
+               LEFT JOIN outcomes o USING (item_id)
+               ORDER BY l.ends, l.item_id, l.kind""",
+            json.dumps(list(self.bids)),
+        )
         favourites = []
-        for row in rows:
+        for listing in rows:
+            row = dict(listing)
+            price = row.pop("final")
             if bid := self.bids.get(row["item_id"]):
                 if "kind" not in bid or row["kind"] == self.manual_kinds.get(row["item_id"], "psa"):
                     bid["kind"] = row["kind"]
                     bid["image"] = pictures.url(row)
                     bid["image_full"] = pictures.preview(row)
+                    if bid["status"]["state"] in RESULTS and price:
+                        bid["final"] = price
                     bid.setdefault("title", row["title"])
                     if "ends" not in bid and (end := _end(row["ends"])):
                         bid["ends"] = end.isoformat()
@@ -260,6 +278,10 @@ class Index:
                 favourites.append(row)
         for bid in self.bids.values():
             bid.setdefault("title", f"eBay item {bid['item_id']}")
+            # eBay end times are stored to the minute. Only Gixen can settle the bid.
+            if bid["status"]["state"] == "scheduled" and (end := _end(bid.get("ends"))):
+                if time.time() >= end.timestamp() + 60:
+                    bid["status"].update(state="awaiting", label=LABELS["awaiting"])
         return {
             "connected": connected(s),
             "approvals": s.sniping,

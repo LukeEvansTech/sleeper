@@ -11,9 +11,9 @@ from typing import Callable
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from fieldkit import pages
+from fieldkit import find, pages
 
-from . import api, pictures, snipe_market, snipes, sweep, value
+from . import api, pictures, snipe_market, snipes, sweep, value, watchlist
 from .config import Settings
 from .db import DB
 
@@ -35,15 +35,25 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
             s.sniping,
         )
     }
+    observed = watchlist.Index(db, s).bids
     for r in rows:
-        if (q := bids.get(r["item_id"])) and r["kind"] == (q["manual_kind"] or "psa"):
+        bid = observed.get(r["item_id"])
+        if bid and bid["status"]["state"] in watchlist.RESULTS:
+            r["review"] = s.common.link(f"/snipes#snipe-{r['item_id']}")
+            r["snipe_label"] = bid["status"]["label"]
+        elif (q := bids.get(r["item_id"])) and r["kind"] == (q["manual_kind"] or "psa"):
             r["review"] = s.common.link(f"/snipes/{r['item_id']}")
             r["snipe_label"] = snipes.LABELS[q["state"]]
             if not snipes.passed(dict(q)):
                 r["snipe_label"] += f" · ${q['bid']/100:.2f}"
 
 
-def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
+def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids: bool) -> None:
+    # A delivered stop notice still links to its read-only result after a restart.
+    details = local_bids or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1")
+    if not details and not watchlist.connected(s):
+        return
+
     def terms(c: sqlite3.Connection, q: dict, reserved: tuple[int, set[int], set[str]]):
         _, held, prints = reserved
         why = ""
@@ -147,7 +157,6 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             snipes.BidRange(minimum, round(verdict.limit * 100) if verdict.limit else 0, {}),
         )
 
-    @app.get("/api/v1/snipes/{item}")
     def phone_review(item: str, manual: str | None = None):
         q, why, total, limits = (
             manual_review(item, manual) if manual is not None else proposal(item)
@@ -207,8 +216,18 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 )
             )
 
+        index = watchlist.Index(db, s)
+        tracking = index.page(db, s)
+        # A result and its reservation share one row. Bids made directly in Gixen
+        # have no local decision or maximum, and may have no listing here either.
+        observed = {
+            key
+            for key, bid in index.bids.items()
+            if bid["status"]["state"] in watchlist.RESULTS or "bid" not in bid
+        }
         common = {
             "nonce": nonce,
+            "tracking": tracking,
             "labels": snipes.LABELS,
             "enabled": s.sniping,
             "error": error,
@@ -220,6 +239,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             response = page(
                 request,
                 "snipe.html",
+                observed=index.bids.get(item),
                 reserved=total,
                 q=q,
                 why=why,
@@ -237,15 +257,19 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                     dict(row)
                     for row in c.execute(
                         LISTINGS + """ WHERE s.state!='skipped' AND (? OR s.state!='review')
-                        AND found(?, s.title, json_extract(?, '$.' || s.state))
+                        AND s.item_id NOT IN (SELECT value FROM json_each(?))
+                        AND found(?, s.title, json_extract(?, '$.' || s.state),
+                                  json_extract(?, '$."' || s.item_id || '"'))
                         ORDER BY CASE s.state WHEN 'uncertain' THEN 0 WHEN 'checking' THEN 1
                             WHEN 'sending' THEN 1 WHEN 'review' THEN 2 WHEN 'scheduled' THEN 3 ELSE 4 END,
                             CASE WHEN s.state='review' THEN s.ends END, s.updated DESC, s.item_id
                         LIMIT ? OFFSET ?""",
                         (
                             s.sniping,
+                            json.dumps(sorted(observed)),
                             search,
                             json.dumps(snipes.LABELS),
+                            json.dumps({k: b["status"]["label"] for k, b in index.bids.items()}),
                             PER_PAGE + 1,
                             (p - 1) * PER_PAGE,
                         ),
@@ -257,6 +281,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
                 for row in visible:
                     if row["state"] == "scheduled":
                         row["ends"] = snipes.auction_end(row)
+                        row["observed"] = index.bids.get(row["item_id"])
                     row["ends"] = api.stamp(row["ends"])
                     row["passed"] = snipes.passed(row)
                     if row["state"] == "review" and row["item_id"] == review and row["ends"]:
@@ -266,9 +291,19 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
             if request.method == "GET" and p > 1 and not rows:
                 # a decision took the page's last row
                 return RedirectResponse(pages.href("/snipes", q=search), status_code=303)
+            matches = [
+                b
+                for b in tracking["snipes"]
+                if p == 1
+                and b["item_id"] in observed
+                and find.matches(search, b["title"], b["status"]["label"])
+            ]
+            results = [b for b in matches if b["status"]["state"] in watchlist.RESULTS]
             response = page(
                 request,
                 "snipes.html",
+                results=sorted(results, key=lambda b: b.get("ends") or "", reverse=True),
+                direct=[b for b in matches if b["status"]["state"] not in watchlist.RESULTS],
                 reserved=reserved[0],
                 review=review,
                 search=search,
@@ -298,6 +333,11 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable) -> None:
         request: Request, p: int = Query(1, ge=1, le=1_000_000), review: str = "", q: str = ""
     ):
         return render(request, p=p, review=review, search=q)
+
+    if not details:
+        return  # Poll-only installations have no local bid pages or decisions.
+
+    app.get("/api/v1/snipes/{item}")(phone_review)
 
     @app.get("/snipes/{item}")
     def review(request: Request, item: str):

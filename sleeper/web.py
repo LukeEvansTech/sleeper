@@ -141,7 +141,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         grade_max=owned.GRADE_MAX,
         kind_label=match.label,
     )
-    tracking = snipes.tracking(db, s)
+    local_bids = snipes.tracking(db, s)
+    tracking = local_bids or watchlist.connected(s)
     tabs = [tab for tab in TABS if tracking or tab[0] != "snipes"]
     pages.register(tpl.env, "sleeper", tabs, tz=s.common.timezone)
     pages.errors(app, tpl, version=s.common.version)
@@ -695,9 +696,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     views.add_routes(app, tpl.env, db, page, s.common)
     catalogue_web.add_routes(app, db, s, page)
     reports.add_routes(app, db, s, page, start_scheduler)
-    # A delivered stop notice still links to its read-only result after a restart.
-    if tracking or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1"):
-        snipes_web.add_routes(app, db, s, page)
+    snipes_web.add_routes(app, db, s, page, local_bids=local_bids)
 
     @app.get("/wants", response_class=HTMLResponse)
     def wants_page(request: Request, set: str = "", sort: str = "", held: str = ""):

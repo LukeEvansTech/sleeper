@@ -304,13 +304,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
     @app.get("/api/v1/watchlist")
     def watching() -> dict:
         index = watchlist.Index(db, s)
-        rows = db.all(
-            """SELECT l.* FROM listings l JOIN favourites f USING (item_id,kind)
-               UNION SELECT * FROM listings WHERE item_id IN (SELECT value FROM json_each(?))
-               ORDER BY ends, item_id, kind""",
-            json.dumps(list(index.bids)),
-        )
-        data = index.page(s, [dict(row) for row in rows])
+        data = index.page(db, s)
         tile = make_tile(index)
         data["favourites"] = [tile(r) for r in views.scored(data["favourites"])]
         return data

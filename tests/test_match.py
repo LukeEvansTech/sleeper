@@ -360,7 +360,10 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
         "non-surged foil",
         "No Surgefoils",
         "not borderless surge foil",
-        "isnt surge foil",
+        "isn't surge foil".replace("'", ""),  # sellers omit the apostrophe
+        "w/o surge foil",
+        'Not "Surge Foil"',
+        "not extended-art surge foil",
         "not-a-surge foil",
         "NOT (SURGE FOIL)",
         "not extended art surge foil",
@@ -382,10 +385,21 @@ def test_denied_surge_overrides_a_matching_number_and_foil(finish):
     assert match.keep(w, "psa", "Example 0084 PSA 10", "")
 
 
-@pytest.mark.parametrize("prefix", ["Damage: None.", "Creases? No!", "Card No."])
-def test_a_negative_in_another_phrase_does_not_deny_the_finish(prefix):
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Damage: None. Surge Foil",
+        "Creases? No! Surge Foil",
+        "Card No. Surge Foil",
+        "Non-Borderless Surge Foil",
+        "Damage: None - Surge Foil",
+        "Creases: No (Surge Foil)",
+        "Surge Foil: No damage",
+    ],
+)
+def test_a_negative_in_another_phrase_does_not_deny_the_finish(phrase):
     w = {"who": "Example HOC #84 Surge Foil", "q": "example surge foil"}
-    assert match.keep(w, "psa", f"Example 84 PSA 10 {prefix} Surge Foil", "")
+    assert match.keep(w, "psa", f"Example 84 PSA 10 {phrase}", "")
 
 
 @pytest.mark.parametrize("key", ["id", "need"])

@@ -16,10 +16,13 @@ RATING_LABELS = {
 # Union Arena rarity in the print list of a want, e.g. "UE15BT/EVA-1-079_p2 SR★★"
 UA_RARITY = re.compile(r"\b(UR|SR|R|U|C|AP)(★*)(?=\s*(?:\(|,|$))")
 # Sellers also write "FOIL (NONE SURGE FOIL)" for an ordinary foil.
-# A negative in another sentence ("Damage: none. Surge foil") describes something else.
+# "Non-borderless Surge Foil" denies the frame. A label ending "Damage: None -"
+# or "Creases: No (" belongs to the preceding description, even without a full stop.
 NOT_SURGE = re.compile(
-    r"\b(?:non|none|not|no|without|isn['’]?t)[ \t‐‑–—-]*"
-    r"(?:(?:an?|the|in)[ \t-]+)?\(?(?:(?:borderless|extended art)[ \t]+)?(surge(?:d|foils?)?)\b",
+    r"\b(?!(?<=: )no(?:ne)?[ \t]+[‐‑–—(-])"
+    r"(?:non|(?:no(?:ne)?|not|without|w/o|isn['’]?t)"
+    r"(?:[ \t-]+(?:an?|the|in))?(?:[ \t-]+(?:borderless|extended[ -]art))?)"
+    r"[ \t‐‑–—-]*[(\"“'‘]?(surge(?:d|foils?)?)\b",
     re.I,
 )
 # Magic treatments, most specific first: a want names its print in its title.

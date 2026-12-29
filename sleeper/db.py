@@ -369,6 +369,8 @@ def correct_stars(c: sqlite3.Connection) -> None:
 
 
 def migrate(c: sqlite3.Connection) -> None:
+    # Roll back each new column with its backfill so a failed upgrade can retry both.
+    c.execute("BEGIN IMMEDIATE")
     # A sweep and the approval worker can both see the same unsent result.
     fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
     fkdb.add_column(c, "snipes", "manual_kind", "TEXT")

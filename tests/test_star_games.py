@@ -1,6 +1,7 @@
 """Only games with star rarities use star prices."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from sleeper import match, sweep, value
@@ -137,6 +138,8 @@ def test_an_interrupted_migration_leaves_no_marker_or_partial_changes(tmp_path):
     path = tmp_path / "data.db"
     db = DB(path)
     wid = db.save_want(POKEMON)
+    # Simulate an upgrade that also adds a column before the star correction fails.
+    db.run("ALTER TABLE snipes DROP COLUMN gixen_account")
     db.run("DELETE FROM kv WHERE key = 'stars_by_game'")
     db.run("INSERT INTO sold VALUES ('sale', ?, 'psa', '1', 30, '2026-12-01', 'Alt Art')", wid)
     db.run(
@@ -150,6 +153,12 @@ def test_an_interrupted_migration_leaves_no_marker_or_partial_changes(tmp_path):
     with pytest.raises(sqlite3.IntegrityError, match="stop"):
         DB(path)
     assert not db.get("stars_by_game", False)
+    column = "SELECT 1 FROM pragma_table_info('snipes') WHERE name = 'gixen_account'"
+    assert not db.one(column)
     assert db.one("SELECT star FROM sold")["star"] == "1"
     db.run("DROP TRIGGER stop_update")
-    assert DB(path).one("SELECT star FROM sold")["star"] == "-"
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for reopened in pool.map(DB, [path] * 4):
+            assert reopened.one(column)
+            assert reopened.one("SELECT star FROM sold")["star"] == "-"
+            assert reopened.one("SELECT star FROM listings")["star"] == "-"

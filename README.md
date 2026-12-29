@@ -395,6 +395,32 @@ Docker: `docker build -t sleeper .` then
 `docker run --read-only --tmpfs /tmp -v sleeper:/data -p 127.0.0.1:8080:8080 sleeper`. The image
 runs as uid 65532 and works with a read-only root filesystem as long as `/tmp` is writable.
 
+### Phones by account
+
+By default, registration ignores the account header. Turning the setting off keeps existing
+assignments, even if a phone registers again.
+`APNS_REQUIRE_ACCOUNT=true` assigns each phone to the account in `X-Signed-In-Account` and
+refuses a registration without exactly one valid value. Turn it on only when a trusted gateway is
+the only way to reach the app, removes any `X-Signed-In-Account` the caller sent and sets it to
+the verified `sub` of the sign-in. Anybody who can reach the app directly can claim any account.
+
+To remove a person's phones, withdraw access at the gateway and end existing sessions or wait
+for their tokens to expire. Otherwise a phone can register again. Run the first line and paste
+the exact `sub` at the prompt, preserving case. Then run the second line.
+
+```sh
+IFS= read -r ACCOUNT
+.venv/bin/python -m sleeper push-forget-account -- "$ACCOUNT"
+```
+
+Keep the quotes and `--` so shell punctuation and leading dashes stay literal. The command
+prints only how many phones it removed and can be repeated. If it says `removed 0` when you
+expected a phone, check the spelling. Signing out does not run it.
+
+Phones registered before the setting was on have no account, so this command does not find them.
+Each gets one when it next registers, on opening the app; remove any other with
+`push-forget DEVICE`, using the characters `push-test` shows.
+
 ## Configuration
 
 | Variable                   | Default             | Description                                                            |
@@ -408,6 +434,7 @@ runs as uid 65532 and works with a read-only root filesystem as long as `/tmp` i
 | `SLEEPER_CARDTRADER_TOKEN` | none                | Bearer token for read-only CardTrader offers.                          |
 | `SLEEPER_TZ`               | `Europe/London`     | Timezone the schedule is read in.                                      |
 | `APPRISE_URLS`             | none                | Comma-separated Apprise URLs. Empty sends nothing.                     |
+| `APNS_REQUIRE_ACCOUNT`     | `false`             | Assign each phone to its signed-in account (Phones by account).        |
 | `SLEEPER_ALERT_INDIVIDUAL` | `5`                 | Deals per sweep that get their own alert; the rest share a digest.     |
 | `SLEEPER_GRADING_FEE`      | `39.99`             | PSA fee per card, USD.                                                 |
 | `SLEEPER_GRADING_SHIP`     | `6`                 | Return shipping per card, USD.                                         |

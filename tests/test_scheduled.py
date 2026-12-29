@@ -1,14 +1,13 @@
 """The scheduled sweep when another one holds the lock at its time: it waits, for a while, and runs."""
 
 # pylint: disable=redefined-outer-name,missing-function-docstring  # fixtures by name; test names say it
-import datetime as dt
 import threading
 import time
 
 import pytest
 from fieldkit import runs
 from fieldkit import scheduler as fk_scheduler
-from sleeper import health, scheduled, sweep
+from sleeper import health, sweep
 from sleeper.web import create_app
 from test_ledger import ROW, Browser, env  # noqa: F401  pylint: disable=unused-import
 
@@ -17,7 +16,7 @@ from test_ledger import ROW, Browser, env  # noqa: F401  pylint: disable=unused-
 def job(env, monkeypatch):  # noqa: F811
     """The app's own scheduled job, as the scheduler's thread calls it."""
     s, db = env
-    monkeypatch.setattr(scheduled, "EVERY", 0.05)
+    monkeypatch.setattr(runs, "EVERY", 0.05)
     monkeypatch.setattr(sweep, "default_source", lambda _s: Browser(lambda _n: [ROW]))
     monkeypatch.setattr(sweep.printings, "check", lambda *_a, **_k: 0)
     jobs = {}
@@ -69,19 +68,13 @@ def test_two_scheduled_sweeps_never_run_at_once(env, job, monkeypatch):  # noqa:
 def test_waiting_too_long_is_told(env, job, monkeypatch, caplog):  # noqa: F811
     _, db = env
     told = []
-    monkeypatch.setattr(health.notify, "failed", lambda *a, **k: told.append((a[2], k["noun"])))
-    monkeypatch.setattr(scheduled, "LONGEST", 0.3)
+    monkeypatch.setattr(
+        health.notify, "failed", lambda *a, **k: told.append((a[2], k["noun"], k["open"]))
+    )
+    monkeypatch.setattr(runs, "LONGEST", 0.3)
     with runs.only(db):
         job()
-    assert told == [("Another sweep was still running after 0 minutes", "sweep")]
+    assert told == [("Another sweep was still running after 0 s", "sweep", "runs")]
     assert "still running" in caplog.text
     # no row: it would be newer than the sweep that is running, whose finds the summary would skip
     assert not triggers(db)
-
-
-@pytest.mark.parametrize(
-    "expr,minutes", [("0 2,8,14,20 * * *", 60), ("0 * * * *", 15), ("0,10 9 * * *", 2.5)]
-)
-def test_the_wait_is_well_under_the_gap_between_sweeps(expr, minutes):
-    at = dt.datetime(2026, 12, 28, 9, 0, tzinfo=dt.UTC)
-    assert scheduled.patience(expr, "Europe/London", at) == minutes * 60

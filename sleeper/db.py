@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import sqlite3
 from pathlib import Path
@@ -343,15 +344,21 @@ def correct_stars(c: sqlite3.Connection) -> None:
         owner = families.get(row["want_id"]) or wants.get(row["want_id"])
         if owner and (star := match.sale_bucket(owner, row["star"])) != row["star"]:
             c.execute("UPDATE sold SET star = ? WHERE item_id = ?", (star, row["item_id"]))
+    # A listing can end between sweeps, before the next search clears its active flag.
+    # Keep the original ceiling and deal flag for hindsight and the Ended page.
     for row in c.execute(
-        "SELECT item_id, kind, want_id, active, star, usd, ship, auction, cap, deal "
-        "FROM listings WHERE star NOT IN ('-', '')"
+        """SELECT item_id, kind, want_id, star, usd, ship, auction, cap, deal,
+                  active AND (ends IS NULL OR ends >= ?)
+                    AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
+                                    AND o.status IN ('sold', 'unsold')) AS live
+             FROM listings WHERE star NOT IN ('-', '')""",
+        (dt.datetime.now().isoformat(timespec="minutes"),),
     ).fetchall():
         w = wants.get(row["want_id"])
         if not w or (star := match.sale_bucket(w, row["star"])) == row["star"]:
             continue
         cap, deal = row["cap"], row["deal"]
-        if row["active"]:
+        if row["live"]:
             cap = match.ceiling(w, row["kind"], star, DEFAULTS)
             # Never promote a held listing before a sweep has read its photo and rated it.
             deal = deal and value.wanted(dict(row) | {"cap": cap, "star": star})

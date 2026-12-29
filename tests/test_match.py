@@ -197,6 +197,8 @@ def test_hyphenated_and_triple_asterisk_stars():
 def test_digit_star_symbol():
     assert match.stars("Edward 2★ UE09BT") == "2"
     assert match.stars("Edward 3☆ serial") == "3"
+    for title, expected in (("2★Foil", "2"), ("2★Alt Art", "2"), ("1★SR", "1"), ("3☆Foil", "3")):
+        assert match.stars(title) == match.stated_stars(title) == expected
 
 
 def test_title_naming_an_unlisted_card_number_is_another_card():

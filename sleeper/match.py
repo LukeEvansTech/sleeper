@@ -172,10 +172,15 @@ def comp_id(w: dict) -> int:
 US_ZIP = "97035"  # the Oregon forwarding address: eBay prices shipping and eligibility for it
 
 
+def _star_words(title: str) -> str:
+    """Leave a boundary after a symbol even if the next word touches it, as in 2★Foil."""
+    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
+    return re.sub(r"\b([123])\s*[★☆]", r"\1 star ", t)
+
+
 def stars(title: str) -> str:
     """Star bucket from a listing title: 3 (serial), 2 (signature), 1 (alt art), - (none)."""
-    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
-    t = re.sub(r"\b([123])\s*[★☆]", r"\1 star", t)
+    t = _star_words(title)
     if re.search(r"\b3 ?stars?\b|★★★|☆☆☆|sr\*\*\*|serial", t):
         return "3"
     if re.search(r"\b2 ?stars?\b|★★|☆☆|sr\*\*|signature", t):
@@ -239,8 +244,7 @@ def star_label(star: str) -> str:
 def stated_stars(title: str) -> str:
     """The star count a title states outright ("2 star", "★★", "SR**"), else "-". Unlike stars(),
     words like "parallel" or "alt art" say nothing about the tier, so they don't count here."""
-    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
-    t = re.sub(r"\b([123])\s*[★☆]", r"\1 star", t)
+    t = _star_words(title)
     for n in ("3", "2", "1"):
         k = int(n)
         if re.search(

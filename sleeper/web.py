@@ -499,6 +499,8 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         group = group if group in GROUPS else "kind" if cur_want else "rating"
         set_order = db.get(SET_ORDER, [])
         last = db.one("SELECT * FROM runs ORDER BY id DESC LIMIT 1")
+        if not cur_want:  # one card's page compares copies of it, so it keeps the sellers' photos
+            pictures.with_official_art(rows, s.refs_dir)
         art = photos.refs_for(cur_want, s.refs_dir) if cur_want else []
         kept = [r for r in art if r.name not in set_of((cur_want or {}).get("skip"))]
         pop_note = ""

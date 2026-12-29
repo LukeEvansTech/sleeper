@@ -1,5 +1,6 @@
 """A Gixen observation is independent of approval, reservations and delivery receipts."""
 
+import datetime as dt
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -776,3 +777,77 @@ def test_upgrade_does_not_guess_between_two_accounts(reservation, poll):
     DB(env.s.common.db_path)
     assert env.q()["gixen_account"] is None
     assert poll({ITEM: "lost"}, seconds=watchlist.WEEK)["reserved"] == 38.98
+
+
+@pytest.mark.usefixtures("poll")
+def test_saved_auction_reminders(env, monkeypatch):
+    db = env.db
+    end = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=22)
+    db.run("UPDATE listings SET ends=?", end.isoformat())
+    path = "/api/v1/reminders"
+    assert env.client.get(path).json()["enabled"]
+    watchlist.remind(db, env.s)
+    assert not env.notices
+    saved = f"/api/v1/watchlist/{ITEM}/psa"
+    assert env.client.put(saved).is_success
+    messages = []
+    common = replace(
+        env.s.common, smtp_host="smtp.example", mail_from="a@example.org", mail_to="b@example.org"
+    )
+    settings = replace(env.s, common=common)
+    monkeypatch.setattr(watchlist.mail, "send", lambda *a, **kw: messages.append(a) or "sent")
+    for left in (86400, 3600, 900, 0):
+        monkeypatch.setattr(
+            watchlist, "time", SimpleNamespace(time=lambda left=left: end.timestamp() - left)
+        )
+        watchlist.remind(db, settings)
+        watchlist.remind(db, settings)
+    assert len(env.notices) == len(messages) == len(env.channels) == 3
+    assert env.notices[-1][1]["open"] == f"deals/{ITEM}/psa"
+    db.run("UPDATE listings SET ends=?", (end + dt.timedelta(minutes=10)).isoformat())
+    assert env.client.delete(saved).is_success
+    watchlist.remind(db, settings)
+    assert len(messages) == 3
+
+
+@pytest.mark.usefixtures("poll")
+def test_reminders_skip_reserved_bids_and_retry_only_refused_mail(env, monkeypatch):
+    db = env.db
+    db.put(watchlist.reminders.KEY, True)
+    db.run("INSERT INTO favourites VALUES (?, 'psa')", ITEM)
+    db.run("UPDATE snipes SET state='scheduled'")
+    common = replace(
+        env.s.common, smtp_host="smtp.example", mail_from="a@example.org", mail_to="b@example.org"
+    )
+    settings = replace(env.s, common=common)
+    attempts = []
+
+    def send(*args, **_kwargs):
+        attempts.append(args)
+        return "failed: SMTPRecipientsRefused" if len(attempts) == 1 else "sent"
+
+    monkeypatch.setattr(watchlist.mail, "send", send)
+    watchlist.remind(db, settings)
+    assert not attempts and not env.notices
+    db.run("UPDATE snipes SET state='review'")
+    for _ in range(3):
+        watchlist.remind(db, settings)
+    assert len(attempts) == 2
+    assert [kwargs["collapse"] for _, kwargs in env.notices] == [f"auction/{ITEM}", "mail-failed"]
+
+
+@pytest.mark.usefixtures("poll")
+def test_watchlist_uses_selected_times(env):
+    env.db.run("INSERT INTO favourites VALUES (?, 'psa')", ITEM)
+    path = "/api/v1/reminders"
+    off = {"enabled": False, "seen": True}
+    assert env.client.put(path, json=off | {"window": "day"}).is_success
+    watchlist.remind(env.db, env.s)
+    assert not env.notices
+    assert env.client.put(
+        path, json={"enabled": True, "seen": False, "window": "six_hours"}
+    ).is_success
+    end = dt.datetime.fromtimestamp(watchlist.time.time() + 18000, dt.timezone.utc)
+    env.db.run("UPDATE listings SET ends=?", end.isoformat())
+    watchlist.remind(env.db, env.s)
+    assert len(env.notices) == 1

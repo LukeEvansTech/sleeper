@@ -1,7 +1,7 @@
 import datetime as dt
 
 import pytest
-from sleeper import match
+from sleeper import groups, match
 
 EDWARD = {"set": "FMA", "who": "Edward Elric", "max": {"2": 1000}, "rawmax": {"2": 300}}
 DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}
@@ -343,6 +343,40 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
     assert match.says_foil("Surge Foil, not foiled twice") and match.says_foil("NONFOIL and Foil")
     for no in ("Non-Foil", "Nonfoil", "Non Foil", "Not Foil", "Non - Foil", "No foil"):
         assert match.why_dropped(w, "raw", f"Meteorfall {no} NM", "") == "foil"
+
+
+@pytest.mark.parametrize(
+    "finish", ["NONE SURGE FOIL", "non-surge", "NonSurge", "not a surge foil", "no – surge foil"]
+)
+def test_denied_surge_overrides_a_matching_number_and_foil(finish):
+    w = {
+        "who": "Example HOC #84 Borderless, Surge Foil",
+        "q": "example psa",
+        "need": r"\b0*84\b|surge",
+        "nostar": True,
+        "foil": True,
+    }
+    title = f"FOIL ({finish}) Example HOC 0084"
+    assert match.why_dropped(w, "raw", title, "") == "surge"
+    assert match.why_dropped(w, "psa", title + " PSA 10", "") == "surge"
+    assert match.keep(w | {"who": "Example HOC #84 Foil"}, "raw", title, "")
+    assert match.keep(w, "raw", "Example 0084 (Surge Foil)", "")
+    assert match.keep(w, "psa", "Example 0084 PSA 10", "")
+
+
+def test_surge_only_in_a_search_and_exclusions_in_a_plain_foil_search():
+    w = {"who": "Example HOC #84", "q": "example psa", "nostar": True}
+    title = "Example Foil (NONE SURGE FOIL)"
+    assert not match.keep(w | {"rawq": "example surge foil"}, "raw", title, "")
+    assert not match.keep(w | {"rawq": "example surge foil -nonsurge"}, "raw", title, "")
+    assert match.keep(w | {"rawq": "example -surge foil"}, "raw", title, "")
+    assert match.keep(w | {"who": "Example HOC #84 Non-Surge Foil"}, "raw", title, "")
+
+
+def test_a_want_that_says_non_surge_is_not_grouped_as_a_surge_foil():
+    who = "Example HOC #84 Borderless, "
+    assert groups.rarity({"who": who + "Non-Surge Foil"}) == "Borderless"
+    assert groups.rarity({"who": who + "Surge Foil"}) == "Surge foil"
 
 
 def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():

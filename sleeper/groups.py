@@ -15,6 +15,8 @@ RATING_LABELS = {
 }
 # Union Arena rarity in the print list of a want, e.g. "UE15BT/EVA-1-079_p2 SR★★"
 UA_RARITY = re.compile(r"\b(UR|SR|R|U|C|AP)(★*)(?=\s*(?:\(|,|$))")
+# Sellers also write "FOIL (NONE SURGE FOIL)" for an ordinary foil.
+NOT_SURGE = re.compile(r"\b(?:non|none|not|no)\W*(?:a\W+)?surge(?:foil)?\b", re.I)
 # Magic treatments, most specific first: a want names its print in its title.
 MTG_TREATMENTS = (
     ("surge", "Surge foil"),
@@ -41,7 +43,7 @@ def rarity(w: dict, star: str = "") -> str:
         stars = int(star) if str(star).isdigit() else -1
         hits = [x for x in found if x.count("★") == stars]
         return hits[0] if len(hits) == 1 else "Mixed"
-    who = str(w.get("who") or "").lower()
+    who = NOT_SURGE.sub(" ", str(w.get("who") or "").lower())
     return next((label for key, label in MTG_TREATMENTS if key in who), "Other")
 
 
@@ -72,7 +74,7 @@ def finish(w: dict) -> str:
     """The foil treatment of the card a want names ("Surge foil"), from its title or its foil
     key; empty for a plain card or one whose title does not say. A treatment word counts after
     the collector number or before "foil", so a card's own name ("Lt. Surge's Raichu") does not."""
-    who = str(w.get("who") or "").lower()
+    who = NOT_SURGE.sub(" ", str(w.get("who") or "").lower())
     if re.search(r"\b(non|not|no)\W*foil", who):
         return ""
     tail = who.rsplit("#", 1)[1] if "#" in who else ""

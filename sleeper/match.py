@@ -35,6 +35,8 @@ import unicodedata
 import urllib.parse
 from collections.abc import Iterable
 
+from . import groups
+
 FOREIGN = re.compile(
     r"japan|\bjp\b|\bjpn\b|japanese|chinese|\bcn\b|\bcsv ?\d|korean|\bfrench\b|german|italian|"
     r"spanish|espa[nñ]ol|"
@@ -292,6 +294,20 @@ MAGIC_SET_CODES = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC"
 NONFOIL = re.compile(r"\b(?:non|not|no)\W*foil", re.I)
 
 
+def wrong_finish(w: dict, title: str) -> bool:
+    """An explicit denial of the wanted treatment outweighs even the right collector number."""
+    if not groups.NOT_SURGE.search(title) or groups.NOT_SURGE.search(w.get("who") or ""):
+        return False
+    if groups.finish(w) == "Surge foil":
+        return True
+    # Some hand-written wants name the finish only in the search.
+    for key in ("match", "rawq", "q"):
+        query = re.sub(r"(?<!\S)-\S+", " ", w.get(key) or "")  # what a search leaves out
+        if not groups.NOT_SURGE.search(query) and re.search(r"\bsurge[ -]*foil\b", query, re.I):
+            return True
+    return False
+
+
 def says_foil(title: str) -> bool:
     """Does a title name a foil finish? "Non-foil", "nonfoil", "not foil" and "no foil" do not."""
     return "foil" in NONFOIL.sub(" ", title.lower())
@@ -377,6 +393,7 @@ REASONS = {
     "foil": "a raw copy that does not say foil",
     "finish": "the title names a different finish",
     "printing": "the collector number names another set",
+    "surge": "the title says this is not a surge foil",
     "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
@@ -455,6 +472,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
         return "seller"
     if w.get("set") == "DBS" and re.search(r"signed|autograph|\bauto\b|sabat|schemmel|nadolny", t):
         return "autograph"  # voice-actor autographs, not the printed Masters signature SPR
+    if wrong_finish(w, title):
+        return "surge"
     if kind == "psa":
         if w.get("needstar") and stars(title) == "-":
             return "unstarred"

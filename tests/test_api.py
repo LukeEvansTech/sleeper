@@ -194,6 +194,8 @@ def test_one_cards_listings_sit_under_raw_then_slabs():
         ("Lt. Surge's Raichu 58/217", None, ""),
         ("Vivi FIN #44 Not Foil", True, ""),
         ("Vivi FIN #44 Non - Foil", None, ""),
+        ("Example HOC #84 Non-Surge Foil", None, "Foil"),
+        ("Example HOC #84 Non-Surge", None, ""),
     ],
 )
 def test_a_cards_finish_comes_from_its_title_or_foil_key(who, foil, want):

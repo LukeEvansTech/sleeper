@@ -145,6 +145,8 @@ def test_the_edit_page_offers_owned_at_the_top_at_psa_10(env):
     "tag, title, label",
     [
         ("FIN", "PSA 10 Cloud Strife 0520 Borderless-Surge Foil", "Surge foil"),
+        ("HOB", "FOIL (NONE SURGE FOIL) Example", "Foil"),
+        ("HOB", "Example non-surge", "Foil not stated"),
         ("FCA", "PSA 10 Sephiroth the Savior Through the Ages Foil", "Foil"),
         ("FCA", "PSA 10 Sephiroth the Savior Through the Ages Non-Foil", "Non-foil"),
         ("FIN", "Tifa Lockhart borderless regular NM", "Non-foil"),

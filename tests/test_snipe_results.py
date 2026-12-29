@@ -528,6 +528,9 @@ def test_manual_result_replaces_review_and_can_be_read_with_approvals_off(env, p
     page = env.client.get(f"/snipes?review={ITEM}").text
     assert "1 won · 0 lost" in page and "Skip auction" not in page and "Approve bid" not in page
     assert "Approve bid" not in env.client.get(test_snipes.PATH).text
+    detail = env.client.get(f"/api/v1/snipes/{ITEM}").json()
+    assert detail["ticket"] is None and detail["minimum_bid"] is None
+    assert "Gixen confirmed you won" in detail["reason"]
     off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
     client = TestClient(create_app(off, env.db), base_url=URL)
     assert "1 won · 0 lost" in client.get("/snipes").text
@@ -535,6 +538,23 @@ def test_manual_result_replaces_review_and_can_be_read_with_approvals_off(env, p
     other = replace(off, snipes=replace(off.snipes, username="another"))
     assert "1 won" not in TestClient(create_app(other, env.db), base_url=URL).get("/snipes").text
     assert env.q()["state"] == "review" and not env.calls
+
+
+@pytest.mark.parametrize("state", ["closed", "expired"])
+def test_polling_keeps_old_detail_links_read_only_after_restart(env, state):
+    from fastapi.testclient import TestClient
+    from sleeper.web import create_app
+
+    env.db.run("UPDATE snipes SET state=?", state)
+    off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
+    assert watchlist.connected(off) and not snipes.tracking(env.db, off)
+    client = TestClient(create_app(off, env.db), base_url=URL)
+    assert f'href="{test_snipes.PATH}"' in client.get("/snipes").text
+    page = client.get(test_snipes.PATH)
+    assert page.status_code == 200 and snipes.LABELS[state] in page.text
+    assert "Approve bid" not in page.text and "Release reservation" not in page.text
+    assert client.post(test_snipes.PATH).status_code == 405
+    assert env.q()["state"] == state and not env.calls
 
 
 def test_ended_time_or_sale_is_not_a_gixen_result(env, poll):

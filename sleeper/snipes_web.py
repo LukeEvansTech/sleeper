@@ -59,9 +59,14 @@ def links(db: DB, s: Settings, rows: list[dict]) -> None:
 
 
 def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids: bool) -> None:
-    # A delivered stop notice still links to its read-only result after a restart.
-    details = local_bids or db.one("SELECT 1 FROM snipes WHERE state='stopped' LIMIT 1")
-    if not details and not watchlist.connected(s):
+    # Old stop notices and polling history still link to details after approvals are disabled.
+    polling = watchlist.connected(s)
+    details = local_bids or db.one(
+        """SELECT 1 FROM snipes WHERE state='stopped'
+           OR (? AND state NOT IN ('review','skipped')) LIMIT 1""",
+        polling,
+    )
+    if not details and not polling:
         return
 
     def terms(c: sqlite3.Connection, q: dict, reserved: tuple[int, set[int], set[str]]):
@@ -178,6 +183,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
             if bid and bid["status"]["state"] in watchlist.RESULTS:
                 index.page(db, s)
                 result = {"observed": bid["status"], "final": bid.get("final")}
+                if q["state"] == "review":
+                    why = f"Gixen confirmed you {bid['status']['state']} this auction."
         return JSONResponse(
             {
                 **result,
@@ -205,7 +212,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
                 "state": q["state"],
                 "label": snipes.LABELS[q["state"]],
                 "reason": why,
-                "ticket": q["ticket"] if q["state"] == "review" else None,
+                "ticket": q["ticket"] if q["state"] == "review" and not result else None,
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -349,7 +356,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
         return render(request, p=p, review=review, search=q)
 
     if not details:
-        return  # Poll-only installations have no local bid pages or decisions.
+        return  # No local bids to inspect.
 
     app.get("/api/v1/snipes/{item}")(phone_review)
 

@@ -177,6 +177,19 @@ def test_movement_pop_and_grading(env):
     assert c.get("/reports/9223372036854775808").status_code == 404
 
 
+def test_the_sales_table_names_its_numbers_on_a_phone(env):
+    """A phone hides the heads, so each cell after the first carries its own."""
+    db, _w, c, _s = env
+    ledger_sale(db, 1, 200)
+    table = c.get("/reports/1").text.split("<th>Period</th>")[1].split("</table>")[0]
+    heads = ["Sales", "Median", "Previous sales", "Change"]
+    assert re.findall("<th>(.*?)</th>", table) == heads
+    rows = table.split("<tbody>")[1].split("<tr>")[1:]
+    assert rows
+    for row in rows:
+        assert re.findall('<td data-label="(.*?)">', row) == heads and row.count("<td") == 5
+
+
 @pytest.mark.parametrize(
     ("grade", "spec", "star", "family"),
     [

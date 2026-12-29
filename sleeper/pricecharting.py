@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 from fieldkit import notify, scheduler
 
-from . import match, slab
+from . import groups, match, slab
 from .config import Settings
 from .db import DB
 from .ebay_api import split_query
@@ -148,7 +148,9 @@ def pages_of(w: dict, products: list[list[str]]) -> list[tuple[str, str]]:
         found = [f for f in found if "foil" not in f[2]]
     else:
         surge = [f for f in found if "surge" in f[2]]
-        if "surge" in who:  # some sets' surge foils are listed as plain "Foil"
+        if groups.NOT_SURGE.search(who):
+            found = [f for f in found if f not in surge]
+        elif match.wants_surge(w):  # some sets' surge foils are listed as plain "Foil"
             found = surge or found
         else:
             found = [f for f in found if f not in surge] or found

@@ -194,6 +194,8 @@ def test_one_cards_listings_sit_under_raw_then_slabs():
         ("Lt. Surge's Raichu 58/217", None, ""),
         ("Vivi FIN #44 Not Foil", True, ""),
         ("Vivi FIN #44 Non - Foil", None, ""),
+        ("Example HOC #84 Non-Surge Foil", None, "Foil"),
+        ("Example HOC #84 Non-Surge", None, ""),
     ],
 )
 def test_a_cards_finish_comes_from_its_title_or_foil_key(who, foil, want):
@@ -241,3 +243,19 @@ def test_badges_do_not_borrow_another_cards_printing(env):
     assert page["finish"] == ""
     assert page["printing_rows"] == [["Final Fantasy", "FIN #520"]]
     assert client.get("/api/v1/deals").json()["printing_rows"] == []
+
+
+def test_a_non_surge_want_overrides_a_surge_badge(env):
+    _, db, client = env
+    wid = db.save_want({"set": "FIN", "who": "Cloud FIN #520 Non-Surge Foil", "q": "example"})
+    page = client.get(f"/api/v1/deals?want={wid}").json()
+    assert page["finish"] == "Foil" and "Surge foil" not in page["printing_rows"][0]
+
+
+@pytest.mark.parametrize("treatment,expected", [("Non-foil", ""), ("Etched foil", "Etched foil")])
+def test_explicit_finish_wins_over_a_matching_checklist_entry(env, treatment, expected):
+    _, db, client = env
+    wid = db.save_want({"set": "FIN", "who": f"Cloud FIN #520 {treatment}", "q": "example"})
+    page = client.get(f"/api/v1/deals?want={wid}").json()
+    assert "Mythic rare" in page["printing_rows"][0]
+    assert page["finish"] == expected

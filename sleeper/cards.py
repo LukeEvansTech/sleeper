@@ -10,6 +10,7 @@ from markupsafe import Markup
 
 from . import pictures
 from .export import MTG_NUMBER, print_set
+from .groups import NOT_SURGE
 from .match import MAGIC_SET_CODES, card_numbers
 
 # A franchise, the set tags wants use for it, and words naming it in a grader's description.
@@ -85,7 +86,7 @@ def finish(r: dict) -> str:
     t = str(r.get("title") or "").lower()
     if re.search(r"non[- ]?foil|\bregular\b", t):
         return "Non-foil"
-    if "surge" in t:
+    if "surge" in t and not NOT_SURGE.search(t):
         return "Surge foil"
     return "Foil" if "foil" in t else "Foil not stated"
 

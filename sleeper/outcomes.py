@@ -149,7 +149,11 @@ def record(db: DB, cand: dict, got: dict | None, now: dt.datetime) -> str:
         if o["status"] == "sold" and cand["auction"] and (o["bids"] or 0) >= 1 and not rejected:
             w = c.execute("SELECT id, spec FROM wants WHERE id = ?", (cand["want_id"],)).fetchone()
             spec = json.loads(w["spec"]) if w else {}
-            if w and not slab.card_wrong(read, spec.get("lang")):  # not a sale of another print
+            if (
+                w
+                and not slab.card_wrong(read, spec.get("lang"))
+                and not match.wrong_finish(spec, cand["title"])
+            ):
                 spec["_id"] = w["id"]
                 c.execute(
                     "INSERT OR IGNORE INTO sold (item_id, want_id, kind, star, usd, date, title) "

@@ -35,6 +35,8 @@ import unicodedata
 import urllib.parse
 from collections.abc import Iterable
 
+from . import groups, printing_data
+
 FOREIGN = re.compile(
     r"japan|\bjp\b|\bjpn\b|japanese|chinese|\bcn\b|\bcsv ?\d|korean|\bfrench\b|german|italian|"
     r"spanish|espa[nñ]ol|"
@@ -292,6 +294,63 @@ MAGIC_SET_CODES = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC"
 NONFOIL = re.compile(r"\b(?:non|not|no)\W*foil", re.I)
 
 
+def split_query(q: str) -> tuple[str, list[str]]:
+    """eBay website query -> (Browse API q, excluded words)."""
+    keep, drop = [], []
+    # A quoted phrase or a parenthesised (a,b) group is one term.
+    for word in re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', q):
+        if word.startswith("-") and len(word) > 1:
+            body = word[1:]
+            parts = body[1:-1].split(",") if body.startswith("(") else [body]
+            drop += [x.strip().strip('"').lower() for x in parts if x.strip().strip('"')]
+        else:
+            keep.append(word)
+    return " ".join(keep).strip(), drop
+
+
+def _requires_surge(pattern: str, title: str) -> bool:
+    """A denied word must not satisfy a required finish. Leave exclusions and alternatives alone."""
+    if "surge" not in pattern.lower() or not re.search(pattern, title, re.I):
+        return False
+    if re.search(pattern, groups.NOT_SURGE.sub(" ", title), re.I):
+        return False  # e.g. a matching collector number in "84|surge"
+    # A pattern asking specifically for non-surge would fail on a positive title.
+    return bool(re.search(pattern, groups.NOT_SURGE.sub(r"\1", title), re.I))
+
+
+def wants_surge(w: dict) -> bool:
+    """The printing and its stated finish take precedence over search terms."""
+    who = w.get("who") or ""
+    if groups.NOT_SURGE.search(who) or NONFOIL.search(who):
+        return False
+    special = printing_data.details(w, printing_data.load()).get("finish", "")
+    # A foil flag alone covers all foils. A specific search can still narrow it.
+    if finish := groups.finish(w | {"foil": False}, special):
+        return finish == "Surge foil"
+    # A word in the card name, an exclusion or a set of alternatives is not required.
+    magic = w.get("set") in MAGIC_SET_CODES or str(w.get("catalogue", "")).startswith("mtg|")
+    named = re.search(r"\bsurge\b", who.partition("#")[0], re.I)
+    for key in ("match", "rawq", "q"):
+        query, _ = split_query(w.get(key) or "")
+        query = re.sub(r"\([^)]*,[^)]*\)", " ", query)
+        if named:
+            query = re.sub(r"\bsurge\b", " ", query, count=1, flags=re.I)
+        if groups.NOT_SURGE.search(query):
+            continue
+        if re.search(r"\bsurge[ -]*foil\b", query, re.I):
+            return True
+        if magic and re.search(r"\bsurge\b", query, re.I):
+            return True
+    return False
+
+
+def wrong_finish(w: dict, title: str) -> bool:
+    """An explicit denial of the wanted treatment outweighs even the right collector number."""
+    if not groups.NOT_SURGE.search(title) or groups.NOT_SURGE.search(w.get("who") or ""):
+        return False
+    return wants_surge(w) or any(_requires_surge(w.get(key) or "", title) for key in ("need", "id"))
+
+
 def says_foil(title: str) -> bool:
     """Does a title name a foil finish? "Non-foil", "nonfoil", "not foil" and "no foil" do not."""
     return "foil" in NONFOIL.sub(" ", title.lower())
@@ -377,6 +436,7 @@ REASONS = {
     "foil": "a raw copy that does not say foil",
     "finish": "the title names a different finish",
     "printing": "the collector number names another set",
+    "surge": "the title says this is not a surge foil",
     "price": "no usable price",  # the sweep skips these too, whatever the title says
 }
 
@@ -455,6 +515,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
         return "seller"
     if w.get("set") == "DBS" and re.search(r"signed|autograph|\bauto\b|sabat|schemmel|nadolny", t):
         return "autograph"  # voice-actor autographs, not the printed Masters signature SPR
+    if wrong_finish(w, title):
+        return "surge"
     if kind == "psa":
         if w.get("needstar") and stars(title) == "-":
             return "unstarred"

@@ -1,7 +1,7 @@
 import datetime as dt
 
 import pytest
-from sleeper import match
+from sleeper import groups, match
 
 EDWARD = {"set": "FMA", "who": "Edward Elric", "max": {"2": 1000}, "rawmax": {"2": 300}}
 DEFAULTS = {"psa_1star_max": 80, "raw_1star_max": 20}
@@ -343,6 +343,122 @@ def test_a_raw_copy_for_a_foil_want_must_say_foil():
     assert match.says_foil("Surge Foil, not foiled twice") and match.says_foil("NONFOIL and Foil")
     for no in ("Non-Foil", "Nonfoil", "Non Foil", "Not Foil", "Non - Foil", "No foil"):
         assert match.why_dropped(w, "raw", f"Meteorfall {no} NM", "") == "foil"
+
+
+@pytest.mark.parametrize(
+    "finish",
+    [
+        "NONE SURGE FOIL",
+        "non-surge",
+        "NonSurge",
+        "not a surge foil",
+        "no – surge foil",
+        "Not the surge foil",
+        "isn't surge foil",
+        "without surge foil",
+        "not in surge foil",
+        "non-surged foil",
+        "No Surgefoils",
+        "not borderless surge foil",
+        "isn't surge foil".replace("'", ""),  # sellers omit the apostrophe
+        "w/o surge foil",
+        'Not "Surge Foil"',
+        "not extended-art surge foil",
+        "not-a-surge foil",
+        "NOT (SURGE FOIL)",
+        "not extended art surge foil",
+    ],
+)
+def test_denied_surge_overrides_a_matching_number_and_foil(finish):
+    w = {
+        "who": "Example HOC #84 Borderless, Surge Foil",
+        "q": "example psa",
+        "need": r"\b0*84\b|surge",
+        "nostar": True,
+        "foil": True,
+    }
+    title = f"FOIL ({finish}) Example HOC 0084"
+    assert match.why_dropped(w, "raw", title, "") == "surge"
+    assert match.why_dropped(w, "psa", title + " PSA 10", "") == "surge"
+    assert match.keep(w | {"who": "Example HOC #84 Foil"}, "raw", title, "")
+    assert match.keep(w, "raw", "Example 0084 (Surge Foil)", "")
+    assert match.keep(w, "psa", "Example 0084 PSA 10", "")
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Damage: None. Surge Foil",
+        "Creases? No! Surge Foil",
+        "Card No. Surge Foil",
+        "Non-Borderless Surge Foil",
+        "Damage: None - Surge Foil",
+        "Creases: No (Surge Foil)",
+        "Surge Foil: No damage",
+    ],
+)
+def test_a_negative_in_another_phrase_does_not_deny_the_finish(phrase):
+    w = {"who": "Example HOC #84 Surge Foil", "q": "example surge foil"}
+    assert match.keep(w, "psa", f"Example 84 PSA 10 {phrase}", "")
+
+
+@pytest.mark.parametrize("key", ["id", "need"])
+def test_a_denied_word_alone_cannot_satisfy_a_required_surge_pattern(key):
+    w = {"who": "Example HOC #84", "q": "example psa"}
+    title = "Example 84 Non-Surge Foil PSA 10"
+    assert match.wrong_finish(w | {key: r"\bsurge\b"}, title)
+    assert match.wrong_finish(w | {key: r"surge ?foil"}, "Example 84 No Surgefoil PSA 10")
+    assert not match.wrong_finish(w | {key: r"84|surge"}, title)
+    assert not match.wrong_finish(w | {key: r"non[- ]?surge"}, title)
+    assert not match.wrong_finish(w | {key: r"^(?!.*surge).*84"}, title)
+
+
+def test_surge_only_in_a_search_and_exclusions_in_a_plain_foil_search():
+    w = {"who": "Example HOC #84", "q": "example psa", "nostar": True}
+    title = "Example Foil (NONE SURGE FOIL)"
+    assert not match.keep(w | {"rawq": "example surge foil"}, "raw", title, "")
+    assert match.wrong_finish(w | {"foil": True, "rawq": 'example "surge foil"'}, title)
+    assert not match.keep(w | {"rawq": "example surge foil -nonsurge"}, "raw", title, "")
+    for excluded in ("-surge foil", "-(etched, surge foil)", '-"neon surge foil"'):
+        assert match.keep(w | {"rawq": f"example foil {excluded}"}, "raw", title, "")
+    assert not match.keep(w | {"who": "Example HOC #84 Surgefoil"}, "raw", title, "")
+    assert not match.keep(w | {"set": "HOC", "q": "example surge psa 10"}, "raw", title, "")
+    assert not match.wrong_finish({"set": "PKM", "q": "Lt. Surge Raichu"}, title)
+    assert match.keep(w | {"who": "Example HOC #84 Non-Surge Foil"}, "raw", title, "")
+
+
+@pytest.mark.parametrize("finish", ["", " Foil"])
+def test_surge_in_the_card_name_does_not_require_a_surge_foil(finish):
+    w = {
+        "set": "WHO",
+        "catalogue": "mtg|en|WHO|84",
+        "who": "Surge of Brilliance WHO #84" + finish,
+        "q": "Surge of Brilliance 84 psa 10",
+        "match": "Surge",
+    }
+    assert match.keep(w, "psa", "Surge of Brilliance 84 Foil (Non-Surge Foil) PSA 10", "")
+
+
+@pytest.mark.parametrize("query", ["(foil,surge)", '("surge foil",foil)', "(foil, surge foil)"])
+def test_a_search_alternative_does_not_require_a_surge_foil(query):
+    w = {"set": "HOC", "who": "Example HOC #84", "q": f"example {query} psa 10"}
+    assert not match.wrong_finish(w, "Example 84 non-surge foil")
+    assert match.wrong_finish(w | {"q": f"example {query} surge foil"}, "Example 84 non-surge foil")
+
+
+def test_a_known_surge_printing_matches_the_badge_even_with_a_neutral_query():
+    w = {"who": "Cloud, Midgar Mercenary FIN #0520", "set": "FIN", "q": "cloud 520"}
+    title = "Cloud 0520 Foil (NONE SURGE FOIL) PSA 10"
+    assert match.why_dropped(w, "psa", title, "") == "surge"
+    assert not match.wrong_finish(w | {"who": "Example FIN #520"}, title)
+    for finish in ("Non-Surge Foil", "Etched Foil", "Non-foil"):
+        assert not match.wrong_finish(w | {"who": w["who"] + " " + finish}, title)
+
+
+def test_a_want_that_says_non_surge_is_not_grouped_as_a_surge_foil():
+    who = "Example HOC #84 Borderless, "
+    assert groups.rarity({"who": who + "Non-Surge Foil"}) == "Borderless"
+    assert groups.rarity({"who": who + "Surge Foil"}) == "Surge foil"
 
 
 def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():

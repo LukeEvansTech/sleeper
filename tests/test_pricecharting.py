@@ -69,8 +69,15 @@ def test_the_foil_page_of_the_number():
     surge = want("Tidus FIC #213 Borderless, Surge Foil", "FIN")
     both = [["Tidus [Borderless Foil] #213", "x"], ["Tidus [Borderless Surge Foil] #213", "y"]]
     assert [u for _, u in pc.pages_of(surge, both)] == ["y"]
+    plain = want("Tidus FIC #213 Non-Surge Foil", "FIN")
+    assert [u for _, u in pc.pages_of(plain, both)] == ["x"]
+    assert not pc.pages_of(plain, both[1:])
     assert [u for _, u in pc.pages_of(surge, both[:1])] == ["x"]
-    assert [u for _, u in pc.pages_of(want("Tidus FIC #213 Borderless", "FIN"), both)] == ["x"]
+    # The bundled printing identifies Tidus #213 as surge. Without a matching name, the
+    # same number alone must still prefer the plain page.
+    assert [u for _, u in pc.pages_of(want("Tidus FIC #213 Borderless", "FIN"), both)] == ["y"]
+    other = want("Surge of Brilliance FIC #213 Borderless", "FIN")
+    assert [u for _, u in pc.pages_of(other, both)] == ["x"]
 
 
 def test_a_promo_number_needs_the_whole_name():

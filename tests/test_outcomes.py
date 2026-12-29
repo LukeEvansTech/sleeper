@@ -88,6 +88,19 @@ def test_a_sold_auction_is_recorded_and_joins_the_comps_under_its_family(db):
     assert db.one("SELECT count(*) AS n FROM sold")["n"] == 1
 
 
+def test_non_surge_sales_do_not_join_surge_prices_even_from_an_old_listing(db):
+    want = {"set": "HOB", "who": "Example HOC #84 Surge foil", "q": "example psa"}
+    wid = db.save_want(want)
+    listing(db, "3", want_id=wid)
+    title = "Example 0084 PSA 10 Foil (non-surge)"
+    db.run("UPDATE listings SET title = ? WHERE item_id = '3'", title)
+    assert outcomes.check(db, FakeAPI({"3": item()}), NOW)["sold"] == 1
+    assert not db.all("SELECT * FROM sold")
+    sale = {**want, "kind": "psa", "star": "-", "usd": 30, "date": "2026-11-09", "title": title}
+    assert sweep.import_sold(db, {"4": sale, "5": sale | {"title": "Example Surge Foil"}}) == 1
+    assert db.one("SELECT item_id FROM sold")["item_id"] == "5"
+
+
 def test_an_existing_sold_row_is_not_overwritten(db):
     listing(db, "1")
     db.run("INSERT INTO sold VALUES ('1', 1, 'psa', '2', 99.0, '2026-11-01', 'from the Mac')")

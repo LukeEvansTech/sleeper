@@ -809,18 +809,18 @@ def load_export(db: DB, body: dict) -> dict:
 
 def import_sold(db: DB, sold: dict) -> int:
     """Sales from a signed-in browser: {item_id: {set, who, kind, star, usd, date, title}}."""
-    ids = {}
+    wants = {}
     for w in db.wants():  # a split print is pushed under its card's name; comps go to the family
-        ids[(w.get("set"), w["who"])] = match.comp_id(w)
+        wants[(w.get("set"), w["who"])] = w
         if w.get("family") and w.get("match"):
-            ids.setdefault((w.get("set"), w["match"]), match.comp_id(w))
+            wants.setdefault((w.get("set"), w["match"]), w)
     rows = []
     for raw_id, x in sold.items():
         item_id = match.ebay_id(raw_id)
-        want_id = ids.get((x.get("set"), x.get("who")))
-        if item_id and want_id and x.get("usd"):
+        want = wants.get((x.get("set"), x.get("who")))
+        if item_id and want and x.get("usd") and not match.wrong_finish(want, x["title"]):
             sale = (x["kind"], x["star"], float(x["usd"]), x["date"], x["title"][:200])
-            rows.append((item_id, want_id, *sale))
+            rows.append((item_id, match.comp_id(want), *sale))
     with db.tx() as c:
         before = c.total_changes
         c.executemany(

@@ -241,6 +241,8 @@ def eligible(w: dict, grade: str, row: dict) -> dict | None:
         or match.OTHER_GRADER.search(title)
     ):
         return None
+    if match.wrong_finish(w, title):
+        return None
     if any("PSA " + m != grade for m in match.PSA_GRADE.findall(title.lower())):
         return None
     lang = pricecharting.lang_of(w)

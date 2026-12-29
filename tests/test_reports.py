@@ -544,3 +544,9 @@ def test_report_health_is_separate_from_sweeps(env, monkeypatch):
     assert not db.all("SELECT * FROM runs")
     assert not db.all("SELECT * FROM report_run_sources WHERE error!='ValueError'")
     assert not sources.health(db)["Failed provider"]["ok"]
+
+
+def test_sales_for_manual_review_respect_a_denied_finish():
+    want = {"who": "Tidus FIC #213 Surge Foil", "set": "FIN"}
+    assert sources.eligible(want, "PSA 10", sale(title="Tidus Surge Foil PSA 10"))
+    assert not sources.eligible(want, "PSA 10", sale(title="Tidus Non-Surge Foil PSA 10"))

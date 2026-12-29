@@ -47,27 +47,6 @@
 </div>
 {% endif %}
 {% else %}
-{# Preview this page in table order, including any leading group.
-   A page can contain hundreds of listings. Keep the full list below. #}
-{% set picks = [] %}
-{% for group_name, listings in groups %}
-  {% for r in listings[:12 - (picks | length)] %}
-    {% set delivery = "With delivery" if r.ship is not none else "Delivery unknown" %}
-    {% set market = ("%.0f" | format(100 * r.v.market) ~ "% of market") if r.v.market else "" %}
-    {% set notes = ["Fake risk" if caution(r.want, r.kind) else "",
-                    "Art differs" if r.artd.verdict == "differs" else "Art unclear" if r.artd.verdict == "unclear" else "",
-                    r.time_left if r.auction else ""] %}
-    {% set _ = picks.append(dict(
-      name=r.want.who, href="/deal/" ~ r.item_id ~ "/" ~ r.kind,
-      pic=(r | pic(500)) if pictures.preview(r) else "",
-      kicker=[r.want.set, kind_label(r.kind, r.star), "Auction" if r.auction else "Buy it now"] | select | join(" · "),
-      price=r.figure, facts=[delivery, market] | select | join(" · "),
-      note=notes | select | join(" · "),
-      more="Market report", more_href="/reports/" ~ r.want._id
-    )) %}
-  {% endfor %}
-{% endfor %}
-{{ fkp.loupe(picks, "Browse listings", "Deal details", tall=true) }}
 {{ fkp.page_head(heading, total, noun, level=1) }}
 {% endif %}
 </div>
@@ -100,6 +79,29 @@
   {{ fkp.buttons("/") }}
 </form>
 <div class="stack" id="results">
+{% if not cur_want %}
+{# Preview this page in table order, including any leading group.
+   A page can contain hundreds of listings. Keep the full list below. #}
+{% set picks = [] %}
+{% for group_name, listings in groups %}
+  {% for r in listings[:12 - (picks | length)] %}
+    {% set delivery = "With delivery" if r.ship is not none else "Delivery unknown" %}
+    {% set market = ("%.0f" | format(100 * r.v.market) ~ "% of market") if r.v.market else "" %}
+    {% set notes = ["Fake risk" if caution(r.want, r.kind) else "",
+                    "Art differs" if r.artd.verdict == "differs" else "Art unclear" if r.artd.verdict == "unclear" else "",
+                    r.time_left if r.auction else ""] %}
+    {% set _ = picks.append(dict(
+      name=r.want.who, href="/deal/" ~ r.item_id ~ "/" ~ r.kind,
+      pic=(r | pic(500)) if pictures.preview(r) else "",
+      kicker=[r.want.set, kind_label(r.kind, r.star), "Auction" if r.auction else "Buy it now"] | select | join(" · "),
+      price=r.figure, facts=[delivery, market] | select | join(" · "),
+      note=notes | select | join(" · "),
+      more="Market report", more_href="/reports/" ~ r.want._id
+    )) %}
+  {% endfor %}
+{% endfor %}
+{{ fkp.loupe(picks, "Browse listings", "Deal details", tall=true) }}
+{% endif %}
 {% for t in trends %}
 <section class="panel pad" aria-labelledby="trend-{{ loop.index }}">
   {{ fkp.panel_head(t.heading, id="trend-" ~ loop.index, lead=t.text) }}

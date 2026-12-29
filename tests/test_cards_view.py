@@ -223,7 +223,7 @@ def test_todays_deals_lead_the_deals_list_once(env):
         page = client.get("/?show=deals" + view).text
         every = client.get("/?show=all" + view).text
         # The preview links to this deal before the grouped results begin.
-        results = page.split('id="results"', 1)[1]
+        results = page.split("</fk-loupe>", 1)[1]
         assert results.index(head) < results.index("/deal/111/psa") and head not in every
         assert page.count("/deal/111/psa") == every.count("/deal/111/psa")
     with db.tx() as c:
@@ -270,10 +270,10 @@ def test_preview_matches_first_twelve_table_rows_across_groups_and_pages(env, mo
     for number, count in [(1, 14), (2, 2)]:
         page = client.get(f"/?show=deals&sort=price&group=rating&page={number}").text
         assert 'href="/design/loupe.css?v=' in page and 'src="/design/loupe.js?v=' in page
-        assert 'data-live="head ' in page
-        head = page.split('id="head"', 1)[1].split('id="status-view"', 1)[0]
-        preview = re.findall(r'<h2><a href="(/deal/[^"]+)"', head)
+        assert "results" in page.split('data-live="', 1)[1].split('"', 1)[0].split()
+        assert page.index('name="q"') < page.index('id="results"') < page.index("<fk-loupe")
         results = page.split('id="results"', 1)[1]
+        preview = re.findall(r'<h2><a href="(/deal/[^"]+)"', results)
         rows = re.findall(r'<a href="(/deal/[^"]+)"><b>', results)
         assert len(rows) == count and preview == rows[:12]
         if number == 1:

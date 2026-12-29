@@ -4,7 +4,7 @@ python -m sleeper serve                 # web UI on 127.0.0.1:8080 plus the sche
 python -m sleeper sweep [--only Vegito] [--no-notify]
 python -m sleeper push-test             # one test alert to every registered phone
 python -m sleeper push-forget DEVICE    # remove one phone, by the characters push-test shows
-python -m sleeper push-forget-account -- ACCOUNT   # remove every phone of one account
+python -m sleeper push-forget-account -- "$ACCOUNT"  # remove one account's phones
 python -m sleeper import export.json    # load wants, ceilings and pop from a JSON export
 python -m sleeper grading import cards.txt [--owner NAME] [--submission REF] [--dry-run]
 python -m sleeper grading pictures [--dry-run]   # fetch each stored card's own picture

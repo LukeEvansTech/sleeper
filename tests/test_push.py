@@ -358,6 +358,9 @@ def test_accounts_are_ignored_unless_required(tmp_path, monkeypatch, flag):
     assert enrol(client, "a" * 64) == enrol(client, "b" * 64, "kim") == 204
     assert enrol(client, "c" * 64, "kim", "sam") == 204
     assert owners(db) == {"a": None, "b": None, "c": None}
+    push.register(db, "a" * 64, "production", account="original")
+    assert enrol(client, "a" * 64, "other") == 204
+    assert owners(db)["a"] == "original"
 
 
 @pytest.mark.parametrize(
@@ -390,6 +393,10 @@ def test_push_forget_account_removes_only_that_accounts_phones(tmp_path, monkeyp
     assert forget("-kim") == "removed 1"
     assert enrol(client, "a" * 64, "kim") == 204  # opened again, so it has an account now
     assert forget("kim") == "removed 2"
+    subject = "id|" + "x" * 252
+    assert enrol(client, TOKEN, subject) == 204
+    assert enrol(client, TOKEN, "wrong", "other") == 403
+    assert forget(subject) == "removed 1"
     assert owners(db) == {}
 
 

@@ -294,6 +294,20 @@ MAGIC_SET_CODES = {"FIN", "FIC", "FCA", "TLA", "TLE", "LTR", "LTC", "HOB", "HOC"
 NONFOIL = re.compile(r"\b(?:non|not|no)\W*foil", re.I)
 
 
+def split_query(q: str) -> tuple[str, list[str]]:
+    """eBay website query -> (Browse API q, excluded words)."""
+    keep, drop = [], []
+    # A quoted phrase or a parenthesised (a,b) group is one term.
+    for word in re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', q):
+        if word.startswith("-") and len(word) > 1:
+            body = word[1:]
+            parts = body[1:-1].split(",") if body.startswith("(") else [body]
+            drop += [x.strip().strip('"').lower() for x in parts if x.strip().strip('"')]
+        else:
+            keep.append(word)
+    return " ".join(keep).strip(), drop
+
+
 def wrong_finish(w: dict, title: str) -> bool:
     """An explicit denial of the wanted treatment outweighs even the right collector number."""
     if not groups.NOT_SURGE.search(title) or groups.NOT_SURGE.search(w.get("who") or ""):
@@ -302,8 +316,6 @@ def wrong_finish(w: dict, title: str) -> bool:
         return True
     # Some hand-written wants name the finish only in the search. Keep quoted exclusions
     # and groups together, exactly as the Browse API does.
-    from .ebay_api import split_query
-
     magic = w.get("set") in MAGIC_SET_CODES or str(w.get("catalogue", "")).startswith("mtg|")
     for key in ("match", "rawq", "q"):
         query, _ = split_query(w.get(key) or "")

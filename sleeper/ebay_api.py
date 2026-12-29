@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from .match import MAX_LEFT
+from .match import MAX_LEFT, split_query
 
 log = logging.getLogger(__name__)
 
@@ -70,20 +70,6 @@ def error_ids(raw: bytes) -> set[int]:
         return {int(e["errorId"]) for e in body.get("errors", []) if "errorId" in e}
     except (ValueError, TypeError, KeyError, AttributeError):
         return set()
-
-
-def split_query(q: str) -> tuple[str, list[str]]:
-    """eBay website query -> (Browse API q, excluded words)."""
-    keep, drop = [], []
-    # A quoted phrase or a parenthesised (a,b) group is one term.
-    for word in re.findall(r'-?"[^"]*"|-?\([^)]*\)|\S+', q):
-        if word.startswith("-") and len(word) > 1:
-            body = word[1:]
-            parts = body[1:-1].split(",") if body.startswith("(") else [body]
-            drop += [x.strip().strip('"').lower() for x in parts if x.strip().strip('"')]
-        else:
-            keep.append(word)
-    return " ".join(keep).strip(), drop
 
 
 def _money(amount: dict | None) -> float | None:

@@ -237,10 +237,11 @@ def eligible(w: dict, grade: str, row: dict) -> dict | None:
         not title
         or LOT.search(title)
         or row.get("sale_type") in ("best_offer", "offer")
-        or match.wrong_finish(w, title)
         or match.PSA_HOPE.search(title)
         or match.OTHER_GRADER.search(title)
     ):
+        return None
+    if match.wrong_finish(w, title):
         return None
     if any("PSA " + m != grade for m in match.PSA_GRADE.findall(title.lower())):
         return None

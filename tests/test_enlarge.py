@@ -173,6 +173,7 @@ def test_a_click_on_an_enlarged_photo_zooms_in_on_that_corner(env):
         page.goto("https://sleeper.example/deal/111/psa")
         page.get_by_role("button", name="Enlarge Photo 1 of 2").click()
         photo = page.locator(":popover-open .zoom-out")
+        photo.wait_for()  # The lazy image gives the button its width.
         whole = photo.bounding_box()
         corner = {"x": whole["width"] - 5, "y": whole["height"] - 5}
         photo.click(position=corner)

@@ -68,9 +68,9 @@ def section(r: dict) -> str:
     return SECTIONS[r["kind"] != "raw"]
 
 
-def finish(w: dict) -> str:
-    """The foil treatment of the card a want names ("Surge foil"), from its title or its foil
-    key; empty for a plain card or one whose title does not say. A treatment word counts after
+def finish(w: dict, special: str = "") -> str:
+    """A named treatment wins over the printing's special finish, then the plain foil flag.
+    An explicit non-foil always wins. A treatment word counts after
     the collector number or before "foil", so a card's own name ("Lt. Surge's Raichu") does not."""
     who = str(w.get("who") or "").lower()
     if re.search(r"\b(non|not|no)\W*foil", who):
@@ -80,6 +80,8 @@ def finish(w: dict) -> str:
         word = rf"\b{key}\b"
         if re.search(word, tail) or re.search(word + r"\W*foil", who):
             return label
+    if special:
+        return special
     return "Foil" if w.get("foil") is True or re.search(r"\bfoil\b", who) else ""
 
 

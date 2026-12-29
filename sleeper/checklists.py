@@ -3,7 +3,8 @@ page can show every card of one, in order, and which are held, wanted or still m
 
 The sub-sets are in checklists.json: {franchise, title, cards: [{set, n, name, img}]}, the
 pictures Scryfall's. `python -m sleeper.checklists DEFS.json` fills in each card's name and
-picture from Scryfall and writes the file; DEFS.json is the same shape with set, n and name.
+picture, and what its badges say ("details"), from Scryfall and writes the file; DEFS.json is the
+same shape with set, n and name.
 """
 
 from __future__ import annotations
@@ -22,8 +23,8 @@ from pathlib import Path
 
 from fieldkit import images
 
-from . import config, grading
-from .cards import pills
+from . import config, grading, groups, printings
+from .cards import OTHER, of, pills
 from .db import DB
 from .export import print_set
 
@@ -91,6 +92,42 @@ def key(w: dict) -> tuple[str, str] | None:
     named = code and any(c["set"].upper() == code.group(1) for sub in load() for c in sub["cards"])
     use = code.group(1) if code and named else print_set(w)
     return (use.upper(), m.group(1).lower())
+
+
+def printing(db: DB, w: dict | None) -> dict:
+    """The badges beside the art of one want, in rows. It never asks Scryfall while a page opens."""
+    if not w:
+        return {"finish": "", "printing_rows": []}
+    details: dict = {}
+    number = ""
+    if ref := printings.own(w):
+        code, n = ref
+        number = f"{code.upper()} #{n.upper() if n[:1].isalpha() else n}"  # "J2", but "551a"
+        details = next(
+            (
+                c["details"]
+                for sub in load()
+                for c in sub["cards"]
+                if "details" in c
+                and (c["set"].lower(), c["n"].lower()) == ref
+                and printings.matches_card(w, c["name"])
+            ),
+            {},
+        ) or printings.others(db, w, ask=False).get("details", {})
+    finish = groups.finish(w, details.get("finish", ""))
+    frame = details.get("frame") or ""
+    if not frame and re.search(r"\bborderless\b", (w.get("who") or "").partition("#")[2], re.I):
+        frame = "Borderless"
+    franchise = of(w)
+    language = (w.get("lang") or "").capitalize() or details.get("language")
+    lines = [
+        [finish, frame, details.get("rarity")],
+        [franchise if franchise != OTHER else "", number, language],
+    ]
+    return {
+        "finish": finish,
+        "printing_rows": [[x for x in line if x] for line in lines if any(line)],
+    }
 
 
 def loose(db: DB, *, include_returned: bool = False) -> dict[tuple[str, str], str]:
@@ -258,7 +295,7 @@ def missing(c: dict) -> dict:
 
 
 def build(defs: Path) -> None:
-    """Fill each card's name and picture from Scryfall and write checklists.json."""
+    """Fill each card's name, picture and details from Scryfall and write checklists.json."""
     subs = json.loads(defs.read_text(encoding="utf-8"))
     for sub in subs:
         filled = []
@@ -274,6 +311,8 @@ def build(defs: Path) -> None:
                 card = {}  # not on Scryfall by that number: kept with the name given, no picture
             faces = card.get("card_faces") or [{}]
             img = (card.get("image_uris") or faces[0].get("image_uris") or {}).get("normal", "")
+            if card:
+                c = c | {"details": printings.details(card)}
             filled.append({**c, "name": card.get("name", c.get("name", "")), "img": img})
             time.sleep(0.1)  # Scryfall asks for no more than ten requests a second
         sub["cards"] = filled

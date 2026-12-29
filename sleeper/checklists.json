@@ -613,192 +613,384 @@
         "set": "FIN",
         "n": "519",
         "name": "Aerith Gainsborough",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/0/2/024a8033-fb41-40a4-b71d-0aa533e0f378.jpg?1783906451"
       },
       {
         "set": "FIN",
         "n": "520",
         "name": "Cloud, Midgar Mercenary",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/0/f0b73ab0-b8eb-4a6f-a8d9-25d56fdf740a.jpg?1783906451"
       },
       {
         "set": "FIN",
         "n": "521",
         "name": "Dion, Bahamut's Dominant // Bahamut, Warden of Light",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/9/f/9f347fa7-301f-4bc5-954c-b910a840a23b.jpg?1783906454"
       },
       {
         "set": "FIN",
         "n": "522",
         "name": "Gogo, Master of Mimicry",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/8/c/8cbeb01f-965f-4aa2-9e75-31718cc574e3.jpg?1783906450"
       },
       {
         "set": "FIN",
         "n": "523",
         "name": "Jill, Shiva's Dominant // Shiva, Warden of Ice",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/b/bbd46c0d-cd9d-4e48-b6bf-f619e141100c.jpg?1783906455"
       },
       {
         "set": "FIN",
         "n": "524",
         "name": "Ardyn, the Usurper",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/3/4/34bd7a66-afb1-4a6b-80b3-fce1bb361d88.jpg?1783906451"
       },
       {
         "set": "FIN",
         "n": "525",
         "name": "Cecil, Dark Knight // Cecil, Redeemed Paladin",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/7/d/7d95f911-91c3-41ee-a709-c579c723eede.jpg?1783906454"
       },
       {
         "set": "FIN",
         "n": "526",
         "name": "Fang, Fearless l'Cie",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Uncommon",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/a/8/a8bfc03f-227c-4a5d-b172-067ea5860bf9.jpg?1783906447"
       },
       {
         "set": "FIN",
         "n": "527",
         "name": "Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/d/b/db95465a-2a58-44d7-9439-edd18c9505f0.jpg?1783906453"
       },
       {
         "set": "FIN",
         "n": "528",
         "name": "Vincent Valentine // Galian Beast",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/1/5/15ea1113-7360-462d-91b8-22d5110cbf5a.jpg?1783906452"
       },
       {
         "set": "FIN",
         "n": "529",
         "name": "Zenos yae Galvus // Shinryu, Transcendent Rival",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/8/e/8e3b09a9-631d-4174-8390-a82db0a3d68d.jpg?1783906451"
       },
       {
         "set": "FIN",
         "n": "530",
         "name": "Clive, Ifrit's Dominant // Ifrit, Warden of Inferno",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/7/57f83eb3-d9d3-4565-b898-4ba1da768172.jpg?1783906451"
       },
       {
         "set": "FIN",
         "n": "531",
         "name": "Firion, Wild Rose Warrior",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/6/6/6687a6e8-f674-4db8-81eb-5ad28b7890f7.jpg?1783906445"
       },
       {
         "set": "FIN",
         "n": "532",
         "name": "Prompto Argentum",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Uncommon",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/1/516105c2-462e-44e8-b412-5e9eb27ba040.jpg?1783906445"
       },
       {
         "set": "FIN",
         "n": "533",
         "name": "Raubahn, Bull of Ala Mhigo",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/3/a/3afa1696-e242-469f-b3ae-99109c4b36e0.jpg?1783906444"
       },
       {
         "set": "FIN",
         "n": "534",
         "name": "Seifer Almasy",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/0/a/0a38194e-44bb-4f79-9797-03cb733808d0.jpg?1783906443"
       },
       {
         "set": "FIN",
         "n": "535",
         "name": "Vaan, Street Thief",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/9/c/9cbdcfad-dd4f-4405-9379-eb11c6e4d4f5.jpg?1783906442"
       },
       {
         "set": "FIN",
         "n": "536",
         "name": "Tifa Lockhart",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/1/7/17e88e4e-d8f0-4598-bfd4-006469c6f26e.jpg?1783906443"
       },
       {
         "set": "FIN",
         "n": "537",
         "name": "Vanille, Cheerful l'Cie",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Uncommon",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/1/f1083637-7c43-44e0-8029-ad56cca8cc19.jpg?1783906443"
       },
       {
         "set": "FIN",
         "n": "538",
         "name": "Balthier and Fran",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/a/b/ab6954bc-4fbc-4cb9-9c4d-1f46b3fe0085.jpg?1783906442"
       },
       {
         "set": "FIN",
         "n": "539",
         "name": "Emet-Selch, Unsundered // Hades, Sorcerer of Eld",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/7/0/7083fa8a-a841-4c69-9443-af35676a7817.jpg?1783906447"
       },
       {
         "set": "FIN",
         "n": "540",
         "name": "Golbez, Crystal Collector",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/d/e/de4c9b6b-27be-45b6-9642-49471aaddcb9.jpg?1783906444"
       },
       {
         "set": "FIN",
         "n": "541",
         "name": "Hope Estheim",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/0/b/0b3ba36b-4a15-425c-98ae-37a10b3772bc.jpg?1783906442"
       },
       {
         "set": "FIN",
         "n": "542",
         "name": "Joshua, Phoenix's Dominant // Phoenix, Warden of Fire",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/8/b818aec4-f5a1-411f-ae19-85787cad9032.jpg?1783906447"
       },
       {
         "set": "FIN",
         "n": "543",
         "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/2/1/21977a0a-7e76-4e1f-9c42-dcc4d63961a1.jpg?1783906446"
       },
       {
         "set": "FIN",
         "n": "544",
         "name": "Kuja, Genome Sorcerer // Trance Kuja, Fate Defied",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/d/6/d673228a-eec8-4f6e-82fd-10db909ccee2.jpg?1783906446"
       },
       {
         "set": "FIN",
         "n": "545",
         "name": "Lightning, Army of One",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/2/b/2b760674-b6cc-4730-8c88-4e627f60589c.jpg?1783906440"
       },
       {
         "set": "FIN",
         "n": "546",
         "name": "Noctis, Prince of Lucis",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/4/9/49543cd4-d976-4d3b-a7d2-6acfbb28b1b5.jpg?1783906440"
       },
       {
         "set": "FIN",
         "n": "547",
         "name": "Squall, SeeD Mercenary",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/1/51df7137-8bfc-4140-b436-88834bd78b73.jpg?1783906439"
       },
       {
         "set": "FIN",
         "n": "548",
         "name": "The Wandering Minstrel",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/e/fe9cd860-1b4e-48ec-be30-e0ec4ca75e26.jpg?1783906437"
       },
       {
         "set": "FIN",
         "n": "549",
         "name": "Yuna, Hope of Spira",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/e/d/ed59c09c-b972-4470-bcae-c79866825941.jpg?1783906437"
       },
       {
         "set": "FIN",
         "n": "550",
         "name": "Zidane, Tantalus Thief",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Uncommon",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/4/3/439b31a8-d6e2-4db4-bac3-c02e2eb11719.jpg?1783906437"
       }
     ]
@@ -811,36 +1003,72 @@
         "set": "FIN",
         "n": "551",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "Japanese"
+        },
         "img": "https://cards.scryfall.io/normal/front/7/1/71b97e69-f198-41ec-9385-015ec2f0160f.jpg?1783906437"
       },
       {
         "set": "FIN",
         "n": "551a",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Neon Ink foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/8/1/81690ce7-0651-40e4-9769-baebe10e2cbf.jpg?1783906438"
       },
       {
         "set": "FIN",
         "n": "551b",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Neon Ink foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/a/c/ac3db85f-8cc3-4869-a555-882b62a1726b.jpg?1783906437"
       },
       {
         "set": "FIN",
         "n": "551c",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Neon Ink foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/1/5/156cfd45-1556-4804-becf-039cfff7de3d.jpg?1783906436"
       },
       {
         "set": "FIN",
         "n": "551d",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Neon Ink foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/e/4/e40d85a5-ecfa-4f95-920b-404eb448324f.jpg?1783906437"
       },
       {
         "set": "FIN",
         "n": "551f",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/6/c/6ce8744a-ede3-4662-968a-360eb6639f08.jpg?1783906436"
       }
     ]
@@ -853,48 +1081,96 @@
         "set": "FIN",
         "n": "564",
         "name": "Cloud, Midgar Mercenary",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/3/b358dadc-9cc9-4baf-afec-3b50d0822609.jpg?1783904641"
       },
       {
         "set": "FIN",
         "n": "565",
         "name": "Stiltzkin, Moogle Merchant",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/c/7/c7d9c54d-edec-40a8-82d8-b12cee7daa21.jpg?1783904642"
       },
       {
         "set": "FIN",
         "n": "566",
         "name": "A Realm Reborn",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/1/3/13f4b6f3-736f-4f33-9d05-9bfd0b05b214.jpg?1783904642"
       },
       {
         "set": "FIN",
         "n": "567",
         "name": "Tifa Lockhart",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/3/9/39a038ed-9ed9-4a32-9613-989e4809ec94.jpg?1783904641"
       },
       {
         "set": "FIN",
         "n": "568",
         "name": "Traveling Chocobo",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/5/f58e882a-c59f-4f72-91b5-0291f8360a2c.jpg?1783904641"
       },
       {
         "set": "FIN",
         "n": "569",
         "name": "Choco, Seeker of Paradise",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/1/c/1ce688fa-1fdb-4acd-b9b0-bf7325a6b8e0.jpg?1783904641"
       },
       {
         "set": "FIN",
         "n": "570",
         "name": "Vivi Ornitier",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/2/5/25ef2d44-c261-4511-b96f-85e7a291e318.jpg?1783904640"
       },
       {
         "set": "FIN",
         "n": "571",
         "name": "Yuna, Hope of Spira",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/d/9/d9228c15-06d1-4701-8619-1ad08d63275a.jpg?1783904639"
       }
     ]
@@ -1009,48 +1285,96 @@
         "set": "FIC",
         "n": "209",
         "name": "Celes, Rune Knight",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/1/f1c9e178-24ec-41cb-a6e2-9e9222dec4c2.jpg?1783906303"
       },
       {
         "set": "FIC",
         "n": "210",
         "name": "Cloud, Ex-SOLDIER",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/c/2/c22ebe7c-dcfe-4cb2-b6c4-2b4eaa1e635d.jpg?1783906302"
       },
       {
         "set": "FIC",
         "n": "211",
         "name": "G'raha Tia, Scion Reborn",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/4/d/4dd910c1-9d74-4f08-bc36-51fa504f9017.jpg?1783906301"
       },
       {
         "set": "FIC",
         "n": "212",
         "name": "Terra, Herald of Hope",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/b/bb077546-d0f6-4b74-bc59-3c6a50fbc4f2.jpg?1783906300"
       },
       {
         "set": "FIC",
         "n": "213",
         "name": "Tidus, Yuna's Guardian",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/c/5c40cf0f-2eee-4c56-8c5d-fd70e11dc3cc.jpg?1783906299"
       },
       {
         "set": "FIC",
         "n": "214",
         "name": "Tifa, Martial Artist",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/e/c/ec975a48-5919-4666-9c60-b9fbe986f18c.jpg?1783906299"
       },
       {
         "set": "FIC",
         "n": "215",
         "name": "Y'shtola, Night's Blessed",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/8/58cca3dc-eac8-4ef6-a2c0-d46d9240d06b.jpg?1783906299"
       },
       {
         "set": "FIC",
         "n": "216",
         "name": "Yuna, Grand Summoner",
+        "details": {
+          "finish": "Surge foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/2/8/2819652e-c944-4c5d-a098-2d15e232366e.jpg?1783906298"
       }
     ]
@@ -1213,72 +1537,144 @@
         "set": "FIC",
         "n": "466",
         "name": "Tataru Taru",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/5/4/545c98b3-dc78-4070-8dcb-f6a246abce09.jpg?1783904647"
       },
       {
         "set": "FIC",
         "n": "467",
         "name": "Lulu, Stern Guardian",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/9/9/99cb1ba3-e16b-414d-8682-fb3b2f350ea2.jpg?1783904647"
       },
       {
         "set": "FIC",
         "n": "468",
         "name": "Rikku, Resourceful Guardian",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/6/b62cd4af-7d7a-4b0b-b2d6-2086281c7b21.jpg?1783904646"
       },
       {
         "set": "FIC",
         "n": "469",
         "name": "Snapcaster Mage",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Mythic rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/4/7/4790a887-26dd-4a5f-9b85-10346cb6328b.jpg?1783904647"
       },
       {
         "set": "FIC",
         "n": "470",
         "name": "Yuffie, Materia Hunter",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/8/f8417267-c953-4d58-8a9e-af3d0da01509.jpg?1783904647"
       },
       {
         "set": "FIC",
         "n": "471",
         "name": "Aerith, Last Ancient",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/a/a/aa1bd238-a9f5-4145-9668-eb49a3b4c2bf.jpg?1783904647"
       },
       {
         "set": "FIC",
         "n": "472",
         "name": "Barret, Avalanche Leader",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/b/3/b39a7df7-12b8-4537-9f17-25dfc6d2a5c6.jpg?1783904646"
       },
       {
         "set": "FIC",
         "n": "473",
         "name": "Emet-Selch of the Third Seat",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/8/a/8a38634f-a100-4493-87c3-0ecc51ca565d.jpg?1783904646"
       },
       {
         "set": "FIC",
         "n": "474",
         "name": "Estinien Varlineau",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/3/5/356432cf-a17c-4147-9d02-921960032d0e.jpg?1783904645"
       },
       {
         "set": "FIC",
         "n": "475",
         "name": "Locke, Treasure Hunter",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/a/f/af4481b1-43b0-43e6-a9ea-f4ec0a551e61.jpg?1783904646"
       },
       {
         "set": "FIC",
         "n": "476",
         "name": "Mog, Moogle Warrior",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/f/8/f8ed092f-3a85-45d5-b986-2d400d6e1bad.jpg?1783904643"
       },
       {
         "set": "FIC",
         "n": "477",
         "name": "Wakka, Devoted Guardian",
+        "details": {
+          "finish": "Chocobo Track foil",
+          "frame": "Borderless",
+          "rarity": "Rare",
+          "language": "English"
+        },
         "img": "https://cards.scryfall.io/normal/front/8/e/8e036ebd-1749-4c41-9840-8dc5f69d6c86.jpg?1783904644"
       }
     ]

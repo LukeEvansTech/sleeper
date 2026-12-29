@@ -30,15 +30,6 @@ ART_HOSTS = {
 }
 LIMIT = 24
 SCRYFALL = threading.Lock()
-FOILS = {
-    "surgefoil": "Surge foil",
-    "chocobotrackfoil": "Chocobo Track foil",
-    "galaxyfoil": "Galaxy foil",
-    "raisedfoil": "Raised foil",
-    "neonink": "Neon ink",
-    "halofoil": "Halo foil",
-    "textured": "Textured foil",
-}
 
 
 def remember(db: DB, key: str, data: object, seconds: int = 86400) -> None:
@@ -236,7 +227,7 @@ def magic(db: DB, name: str, code: str, no: str, start: int = 0) -> list[dict]:
         front = base.split(" // ")[0]
         aliases = [printed, base] if printed and printed.casefold() != front.casefold() else []
         finishes = r.get("finishes", [])
-        special = next((v for k, v in FOILS.items() if k in r.get("promo_types", [])), "")
+        special = printings.special_foil(r)
         finish = special or next(
             (f.title() for f in ("etched", "foil", "nonfoil") if f in finishes), ""
         )

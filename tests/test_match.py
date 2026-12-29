@@ -369,7 +369,11 @@ def test_surge_only_in_a_search_and_exclusions_in_a_plain_foil_search():
     title = "Example Foil (NONE SURGE FOIL)"
     assert not match.keep(w | {"rawq": "example surge foil"}, "raw", title, "")
     assert not match.keep(w | {"rawq": "example surge foil -nonsurge"}, "raw", title, "")
-    assert match.keep(w | {"rawq": "example -surge foil"}, "raw", title, "")
+    for excluded in ("-surge foil", "-(etched, surge foil)", '-"neon surge foil"'):
+        assert match.keep(w | {"rawq": f"example foil {excluded}"}, "raw", title, "")
+    assert not match.keep(w | {"who": "Example HOC #84 Surgefoil"}, "raw", title, "")
+    assert not match.keep(w | {"set": "HOC", "q": "example surge psa 10"}, "raw", title, "")
+    assert not match.wrong_finish({"set": "PKM", "q": "Lt. Surge Raichu"}, title)
     assert match.keep(w | {"who": "Example HOC #84 Non-Surge Foil"}, "raw", title, "")
 
 

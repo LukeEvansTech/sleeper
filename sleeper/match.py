@@ -300,10 +300,18 @@ def wrong_finish(w: dict, title: str) -> bool:
         return False
     if groups.finish(w) == "Surge foil":
         return True
-    # Some hand-written wants name the finish only in the search.
+    # Some hand-written wants name the finish only in the search. Keep quoted exclusions
+    # and groups together, exactly as the Browse API does.
+    from .ebay_api import split_query
+
+    magic = w.get("set") in MAGIC_SET_CODES or str(w.get("catalogue", "")).startswith("mtg|")
     for key in ("match", "rawq", "q"):
-        query = re.sub(r"(?<!\S)-\S+", " ", w.get(key) or "")  # what a search leaves out
-        if not groups.NOT_SURGE.search(query) and re.search(r"\bsurge[ -]*foil\b", query, re.I):
+        query, _ = split_query(w.get(key) or "")
+        if groups.NOT_SURGE.search(query):
+            continue
+        if re.search(r"\bsurge[ -]*foil\b", query, re.I):
+            return True
+        if magic and re.search(r"\bsurge\b", query, re.I):
             return True
     return False
 

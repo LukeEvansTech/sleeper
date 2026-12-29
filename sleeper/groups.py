@@ -78,6 +78,8 @@ def finish(w: dict) -> str:
     if re.search(r"\b(non|not|no)\W*foil", who):
         return ""
     tail = who.rsplit("#", 1)[1] if "#" in who else ""
+    if re.search(r"\bsurgefoil\b", who):
+        return "Surge foil"
     for key, label in FINISHES:
         word = rf"\b{key}\b"
         if re.search(word, tail) or re.search(word + r"\W*foil", who):

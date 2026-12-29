@@ -412,7 +412,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         s.common.version,
         lambda: ledger.last_success(db, health.DELIVERED),
         gauges,
-        what="End of the last sweep that searched and alerted without a failure.",
+        what="End of the last full sweep that searched and alerted without a failure.",
         db=db,
         schedule=s.schedule,
         tz=s.common.timezone,
@@ -554,21 +554,19 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
                     WHERE o.status IN ('sold', 'unsold') AND coalesce(json_extract(l.art, '$.verdict'), '') != 'differs'
                       AND (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a
                              WHERE a.item_id = l.item_id AND a.kind = l.kind))
-                    ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id""")
+                    ORDER BY coalesce(o.ended_at, o.checked_at) DESC, l.item_id, l.kind""")
         rows = scored([dict(r) for r in rows], q)
-        sold = sum(1 for r in rows if r["outcome"]["status"] == "sold")
-        tally = {
-            k: sum(1 for r in rows if (r.get("hindsight") or {}).get("result") == k)
-            for k in ("open", "range", "lost")
-        }
-        return {"rows": rows[:400], "total": len(rows), "sold": sold, "tally": tally}
+        return api.ended_counts(rows)
 
     @app.get("/ended", response_class=HTMLResponse)
     def ended(request: Request, q: str = ""):
         got = ended_rows(q)
+        pager = pages.pager(pages.page_number(request), api.LISTING_LIMIT, got["total"])
+        got["rows"] = got["rows"][pager.offset : pager.offset + pager.per_page]
         return page(
             request,
             "ended.html",
+            pager=pager,
             tiles=cards.grouped(cards.listing_tiles(got["rows"], pictures.url)),
             **got,
         )

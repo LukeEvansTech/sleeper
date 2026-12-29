@@ -197,6 +197,8 @@ def test_hyphenated_and_triple_asterisk_stars():
 def test_digit_star_symbol():
     assert match.stars("Edward 2★ UE09BT") == "2"
     assert match.stars("Edward 3☆ serial") == "3"
+    for title, expected in (("2★Foil", "2"), ("2★Alt Art", "2"), ("1★SR", "1"), ("3☆Foil", "3")):
+        assert match.stars(title) == match.stated_stars(title) == expected
 
 
 def test_title_naming_an_unlisted_card_number_is_another_card():
@@ -486,7 +488,7 @@ def test_a_want_of_any_grade_takes_lower_psa_slabs_in_their_own_bucket():
     assert match.star_label("g9") == "" and match.star_label("2") == "2★"
     assert match.star_label("-") == "" and match.star_label("") == ""
     # stars stay apart within a grade
-    assert match.bucket(anyg, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
+    assert match.bucket(anyg | {"set": "FMA"}, "psa", "Edward Elric 2 star PSA 9") == "g9s2"
     assert match.label("psa", "g9s2") == "PSA 9" and match.star_label("g9s2") == "2★"
     caps = {**anyg, "max": {"g9": 50, "any": 300}}
     assert (

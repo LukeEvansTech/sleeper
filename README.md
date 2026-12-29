@@ -426,7 +426,7 @@ address or name to `SLEEPER_ALLOWED_HOSTS`. `/health` and `/metrics` answer unde
 | `GET /api/v1/deals`                      | Live listings as JSON. `show` is `deals`, `new` or `all`; `kind`, `buy`, `sort`, `max`, `set` and `want` filter as on the page. |
 | `GET /api/v1/deals/<item>/<kind>`        | One listing with its reasons, photos, sold prices and the card's other listings.                                                |
 | `POST /api/v1/deals/<item>/<kind>/block` | Take a listing off the live lists. Optional body `{reason}`.                                                                    |
-| `GET /api/v1/ended`                      | Deals whose listing has ended, with how each finished.                                                                          |
+| `GET /api/v1/ended`                      | Ended deals, newest first. Pass `next_offset` as `offset` for more. Counts cover all matching deals.                            |
 | `GET /api/v1/wants`                      | Every want not owned, by set and card number, with its live listing and deal counts, `neverMatches` and `duplicateCards`.       |
 | `GET /api/v1/wants/<id>/explain`         | Runs the searches of one want now and gives, row by row, whether it was kept and if not which rule dropped it.                  |
 | `GET /health`                            | Process is up.                                                                                                                  |

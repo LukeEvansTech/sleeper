@@ -352,7 +352,7 @@ def domestic(w: dict, country: str, items: list[dict], excluded: set[str]) -> li
         if (
             not match.keep(w | {"grades": "any"}, "psa", title, title)
             or match.PSA_GRADE.findall(title.lower()) != [grade.removeprefix("PSA ")]
-            or match.stars(title) != star
+            or match.title_stars(w, title) != star
             or (w.get("foil") and not match.says_foil(title))
         ):
             continue

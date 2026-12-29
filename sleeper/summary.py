@@ -16,14 +16,13 @@ from dataclasses import replace
 from fieldkit import design, images, mail, notify, people
 from fieldkit import runs as ledger
 
-from . import fresh, sweep
+from . import health, sweep
 from .config import Settings
 from .db import DB
 
 log = logging.getLogger(__name__)
 
 RATING_ORDER = {"great": 0, "good": 1, "unknown": 2, "fair": 3, "high": 4}
-PART = (fresh.TRIGGER, "one card", "some cards")  # triggers of sweeps that read a few wants only
 LAST_RUN = "summary_last_run"  # kv: the newest run the last sent summary covered
 FIRST_FROM = "summary_first_from"  # kv: where the first summary starts, until one is sent
 LAST_HTML = "summary_last_html"  # kv: the last sent email, with web photos
@@ -115,7 +114,7 @@ def gather(db: DB, s: Settings, now: dt.datetime | None = None) -> dict:
         after,
         last_run,
     )
-    full = [r["status"] for r in runs if r["trigger"] not in PART]
+    full = [r["status"] for r in runs if r["trigger"] not in health.PART]
     unread = ""
     if not runs:
         unread = "No sweeps ran since the last summary."

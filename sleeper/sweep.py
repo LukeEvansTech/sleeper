@@ -818,8 +818,11 @@ def import_sold(db: DB, sold: dict) -> int:
     for raw_id, x in sold.items():
         item_id = match.ebay_id(raw_id)
         want = wants.get((x.get("set"), x.get("who")))
+        if x.get("star") is None:  # sold.star is required, but other sales can still be imported
+            continue
         if item_id and want and x.get("usd") and not match.wrong_finish(want, x["title"]):
-            sale = (x["kind"], x["star"], float(x["usd"]), x["date"], x["title"][:200])
+            star = match.sale_bucket(want, str(x["star"]))
+            sale = (x["kind"], star, float(x["usd"]), x["date"], x["title"][:200])
             rows.append((item_id, match.comp_id(want), *sale))
     with db.tx() as c:
         before = c.total_changes
@@ -871,6 +874,8 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     run_id, began = 0, time.monotonic()
     say = progress or (lambda m: log.info("%s", m))
     try:
+        if (only or want_ids) and trigger not in health.PART:  # subset with a default trigger
+            trigger = "some cards"
         run_id = runs.start(db, trigger)
         wants = db.watched()
         if want_ids:  # the look between sweeps found a bargain of a paused want

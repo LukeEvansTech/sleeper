@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from fieldkit import notify, runs, scheduler
 
-from . import match, photos, printings, tcgplayer
+from . import fresh, match, photos, printings, tcgplayer
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
@@ -29,9 +29,10 @@ class Searcher(Protocol):  # pylint: disable=too-few-public-methods
     def search(self, url: str) -> list[dict] | None: ...
 
 
-# A sweep that counts for the last-success gauge: it searched, and no alert failed to send.
+# The summary, phone and cluster agree on which sweeps cover the whole watchlist.
+PART = (fresh.TRIGGER, "one card", "some cards")
 DELIVERED = (
-    "status = 'success' AND searches > 0 "
+    f"status = 'success' AND searches > 0 AND trigger NOT IN {PART} "
     "AND alerts NOT LIKE 'failed%' AND alerts NOT LIKE '%failed:%'"
 )
 

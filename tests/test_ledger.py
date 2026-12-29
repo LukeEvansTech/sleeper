@@ -76,6 +76,16 @@ def test_a_sweep_is_recorded_with_its_source(env):
     assert runs.last_success(db, "status = 'success' AND searches > 0") > 0
 
 
+@pytest.mark.parametrize("selection", [{"only": "Vegito"}, {"want_ids": [1]}])
+def test_a_subset_with_no_explicit_trigger_cannot_count_as_a_full_sweep(env, selection):
+    s, db = env
+    run_id = sweep_with(db, s, lambda _n: [], notify_on=False, **selection)
+    row = db.one("SELECT * FROM runs WHERE id = ?", run_id)
+    assert row["trigger"] in health.PART
+    assert row["status"] == "success" and row["searches"] > 0
+    assert not runs.last_success(db, health.DELIVERED)
+
+
 def test_every_search_failing_is_a_failed_run_not_an_empty_success(
     env,
 ):

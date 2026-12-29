@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import sqlite3
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 from fieldkit import db as fkdb
 from fieldkit import llm_cache, notify, runs
 
-from . import match
+from . import match, value
 
 REPORT_RUNS = runs.Ledger(prefix="report_")
 
@@ -324,7 +325,52 @@ def retire_worn_offers(c: sqlite3.Connection) -> None:
             )
 
 
+def correct_stars(c: sqlite3.Connection) -> None:
+    """Remove spurious stars once. Keep grades, alert history and ended deals as recorded."""
+    if not c.execute(
+        "INSERT OR IGNORE INTO kv (key, value) VALUES ('stars_by_game', 'true')"
+    ).rowcount:
+        return
+    wants = {}
+    families = {}
+    for row in c.execute("SELECT id, spec FROM wants"):
+        w = json.loads(row["spec"])
+        wants[row["id"]] = w
+        if w.get("family"):
+            families[int(w["family"])] = w
+    for row in c.execute(
+        "SELECT item_id, want_id, star FROM sold WHERE star NOT IN ('-', '')"
+    ).fetchall():
+        owner = families.get(row["want_id"]) or wants.get(row["want_id"])
+        if owner and (star := match.sale_bucket(owner, row["star"])) != row["star"]:
+            c.execute("UPDATE sold SET star = ? WHERE item_id = ?", (star, row["item_id"]))
+    # A listing can end between sweeps, before the next search clears its active flag.
+    # Keep the original ceiling and deal flag for hindsight and the Ended page.
+    for row in c.execute(
+        """SELECT item_id, kind, want_id, star, usd, ship, auction, cap, deal,
+                  active AND (ends IS NULL OR ends >= ?)
+                    AND NOT EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = listings.item_id
+                                    AND o.status IN ('sold', 'unsold')) AS live
+             FROM listings WHERE star NOT IN ('-', '')""",
+        (dt.datetime.now().isoformat(timespec="minutes"),),
+    ).fetchall():
+        w = wants.get(row["want_id"])
+        if not w or (star := match.sale_bucket(w, row["star"])) == row["star"]:
+            continue
+        cap, deal = row["cap"], row["deal"]
+        if row["live"]:
+            cap = match.ceiling(w, row["kind"], star, DEFAULTS)
+            # Never promote a held listing before a sweep has read its photo and rated it.
+            deal = deal and value.wanted(dict(row) | {"cap": cap, "star": star})
+        c.execute(
+            "UPDATE listings SET star = ?, cap = ?, deal = ? WHERE item_id = ? AND kind = ?",
+            (star, cap, deal, row["item_id"], row["kind"]),
+        )
+
+
 def migrate(c: sqlite3.Connection) -> None:
+    # Roll back each new column with its backfill so a failed upgrade can retry both.
+    c.execute("BEGIN IMMEDIATE")
     # A sweep and the approval worker can both see the same unsent result.
     fkdb.add_column(c, "snipes", "notifying_until", "INTEGER NOT NULL DEFAULT 0")
     fkdb.add_column(c, "snipes", "manual_kind", "TEXT")
@@ -369,6 +415,7 @@ def migrate(c: sqlite3.Connection) -> None:
         c.execute(TOLD_NO_DEAL)
     c.execute(RETIRE_PAUSED)  # those left live by pauses before 2026-12-10
     retire_worn_offers(c)
+    correct_stars(c)
 
 
 class DB(fkdb.DB):

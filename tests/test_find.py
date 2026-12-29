@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sleeper import api as phone_api
 from sleeper import config, find, grading
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -196,7 +197,22 @@ def test_ended_searches_past_the_rows_a_page_holds(env):
                 "INSERT INTO outcomes (item_id, status, ended_at, checked_at, first_checked_at) VALUES (?, 'unsold', ?, 'x', 'x')",
                 (f"e{i}", f"2026-{12 - i // 40:02d}-01T00:00:00+00:00"),
             )
-    assert "/deal/e400/psa" not in client.get("/ended").text
+    first = client.get("/ended?q=pike&view=cards").text
+    assert "/deal/e400/psa" not in first and "page=2" in first
+    assert "q=pike" in first and "view=cards" in first
+    second = client.get("/ended?q=pike&page=2").text
+    assert "/deal/e400/psa" in second and "/deal/e0/psa" not in second
+    assert "401 ended deals" in second
+    api = "/api/v1/ended?q=pike"
+    start = client.get(api).json()
+    assert start["next_offset"] == len(start["deals"]) == 400
+    end = client.get(api + "&offset=400").json()
+    assert [r["item_id"] for r in end["deals"]] == ["e400"]
+    assert start["total"] == end["total"] == 401
+    assert start["sold"] == end["sold"] and start["tally"] == end["tally"]
+    assert "next_offset" not in end
+    assert client.get(api + "&offset=401").json()["deals"] == []
+    assert client.get(api + "&offset=-1").status_code == 422
     page = client.get("/ended?q=POKEMON%20old").text
     assert "/deal/e400/psa" in page and "/deal/e0/psa" not in page
 
@@ -215,3 +231,22 @@ def test_q_on_deals_filters_on_the_server_so_a_cut_list_is_complete(env):
     page = client.get("/?show=all&q=alt").text
     assert "/deal/l2/psa" in page and "/deal/l1/psa" not in page
     assert client.get("/api/v1/deals?show=all").json()["total"] == 2
+
+
+def test_ended_pages_use_the_whole_listing_key_to_break_ties(env, monkeypatch):
+    db, client = env
+    monkeypatch.setattr(phone_api, "LISTING_LIMIT", 1)
+    for kind in ("raw", "psa"):
+        db.run(
+            "INSERT INTO listings (item_id, kind, want_id, title, usd, star, deal, first_seen, "
+            "last_seen, active) VALUES ('tied', ?, 3, 'Splash', 30, '-', 1, 'x', 'x', 0)",
+            kind,
+        )
+    db.run(
+        "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "
+        "VALUES ('tied', 'unsold', 'x', 'x')"
+    )
+    first = client.get("/api/v1/ended?q=splash").json()
+    last = client.get(f"/api/v1/ended?q=splash&offset={first['next_offset']}").json()
+    assert [r["kind"] for r in first["deals"] + last["deals"]] == ["psa", "raw"]
+    assert "next_offset" not in last

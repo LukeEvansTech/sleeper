@@ -172,16 +172,21 @@ def comp_id(w: dict) -> int:
 US_ZIP = "97035"  # the Oregon forwarding address: eBay prices shipping and eligibility for it
 
 
+def _star_words(title: str) -> str:
+    """Leave a boundary after a symbol even if the next word touches it, as in 2★Foil."""
+    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
+    return re.sub(r"\b([123])\s*[★☆]", r"\1 star ", t)
+
+
 def stars(title: str) -> str:
     """Star bucket from a listing title: 3 (serial), 2 (signature), 1 (alt art), - (none)."""
-    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
-    t = re.sub(r"\b([123])\s*[★☆]", r"\1 star", t)
-    if re.search(r"3 ?stars?|★★★|☆☆☆|sr\*\*\*|serial", t):
+    t = _star_words(title)
+    if re.search(r"\b3 ?stars?\b|★★★|☆☆☆|sr\*\*\*|serial", t):
         return "3"
-    if re.search(r"2 ?stars?|★★|☆☆|sr\*\*|signature", t):
+    if re.search(r"\b2 ?stars?\b|★★|☆☆|sr\*\*|signature", t):
         return "2"
     # "*" only next to a rarity ("SR*", "R*"): sellers also use it as a separator ("Lust * SR * NM").
-    if re.search(r"1 ?star|alt(ernate)? ?art|parallel|★|☆|\b(?:ur|sr|r|u|c)\*", t):
+    if re.search(r"\b1 ?stars?\b|alt(ernate)? ?art|parallel|★|☆|\b(?:ur|sr|r|u|c)\*", t):
         return "1"
     return "-"
 
@@ -190,11 +195,30 @@ def stars(title: str) -> str:
 PSA_GRADE = re.compile(r"\b" + PSA_TO + r"(10|[1-9](?:\.5)?)\b(?![-/.]\w)")
 
 
+def uses_stars(w: dict) -> bool:
+    """Catalogue identities name the game. Older wants use a set tag."""
+    if key := w.get("catalogue"):
+        return str(key).startswith("ua|")
+    return w.get("set") in UA_SETS or w.get("set") == "DBS"
+
+
+def title_stars(w: dict, title: str) -> str:
+    """Use the same star prices for market comparisons, listings and sales."""
+    return stars(title) if uses_stars(w) else "-"
+
+
+def sale_bucket(w: dict, star: str) -> str:
+    """Keep an imported grade even when its star suffix means nothing for this game."""
+    if uses_stars(w):
+        return star
+    return star.partition("s")[0] if star.startswith("g") else "-"
+
+
 def bucket(w: dict, kind: str, title: str) -> str:
     """The price bucket of a listing or sale: its stars, and for a slab below PSA 10 its grade
     first ("g9", "g9s2" with two stars). Only a want with ``"grades": "any"`` takes such a slab,
     and the bucket keeps its ceiling, sold comps and trend apart from the PSA 10s."""
-    star = stars(title)
+    star = title_stars(w, title)
     m = PSA_GRADE.search(title.lower()) if kind == "psa" and w.get("grades") == "any" else None
     if not m or m.group(1) == "10":
         return star
@@ -220,8 +244,7 @@ def star_label(star: str) -> str:
 def stated_stars(title: str) -> str:
     """The star count a title states outright ("2 star", "★★", "SR**"), else "-". Unlike stars(),
     words like "parallel" or "alt art" say nothing about the tier, so they don't count here."""
-    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
-    t = re.sub(r"\b([123])\s*[★☆]", r"\1 star", t)
+    t = _star_words(title)
     for n in ("3", "2", "1"):
         k = int(n)
         if re.search(

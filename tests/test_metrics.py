@@ -1,4 +1,4 @@
-"""/metrics and /health keep the text they had before the shared metrics module."""
+"""/metrics and /health expose the app and shared metrics."""
 
 import datetime as dt
 
@@ -21,7 +21,7 @@ def env(tmp_path, monkeypatch):  # pylint: disable=missing-function-docstring
 
 # The app's own part of /metrics, byte for byte; the shared fieldkit_* series follow it.
 OLD_METRICS = (
-    "# HELP sleeper_last_success_timestamp_seconds End of the last sweep that searched "
+    "# HELP sleeper_last_success_timestamp_seconds End of the last full sweep that searched "
     "and alerted without a failure.\n# TYPE sleeper_last_success_timestamp_seconds gauge\n"
     "sleeper_last_success_timestamp_seconds {last}\n"
     "# TYPE sleeper_run_in_progress gauge\n"
@@ -41,7 +41,7 @@ def _own(text: str) -> str:
 
 
 def test_metrics_and_health_text_is_unchanged(env):  # pylint: disable=redefined-outer-name
-    """Same text, same series and same last-success condition as the hand-built version."""
+    """The app keeps its own series and checks search and delivery outcomes."""
     s, db, client = env
     assert client.get("/health").json() == {"ok": True, "version": s.common.version}
     empty = client.get("/metrics")
@@ -99,3 +99,36 @@ def test_phone_versions_show_on_metrics(env):  # pylint: disable=redefined-outer
         assert f"sleeper_phone_last_seen_timestamp_seconds{labels} " in text
     finally:
         clients.reset()
+
+
+@pytest.mark.parametrize("part", ["new slab", "one card", "some cards"])
+def test_part_success_cannot_hide_a_failed_full_sweep(env, part):
+    _, db, client = env
+
+    def record(hour, trigger, status):
+        db.run(
+            "INSERT INTO runs (started, finished, status, trigger, searches) "
+            "VALUES (?, ?, ?, ?, 1)",
+            f"2026-11-08 {hour}:00:00",
+            f"2026-11-08 {hour}:01:00",
+            status,
+            trigger,
+        )
+
+    def check(hour):
+        stamp = dt.datetime(2026, 11, 8, hour, 1, tzinfo=dt.timezone.utc)
+        assert (
+            f"sleeper_last_success_timestamp_seconds {int(stamp.timestamp())}\n"
+            in client.get("/metrics").text
+        )
+        status = client.get("/api/v1/status").json()
+        assert status["last_success_at"] == stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert status["last_run"]["status"] == "success"
+
+    record(10, "schedule", "success")
+    record(11, "schedule", "failed")
+    record(12, "manual", "partial")
+    record(13, part, "success")
+    check(10)
+    record(14, "manual", "success")
+    check(14)

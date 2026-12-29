@@ -330,6 +330,17 @@ def migrate(c: sqlite3.Connection) -> None:
     fkdb.add_column(c, "snipes", "manual_kind", "TEXT")
     # What the receipts of an unsent alert are kept under. '' is an alert from before the column.
     fkdb.add_column(c, "snipes", "notice", "TEXT NOT NULL DEFAULT ''")
+    # Older bids had no account column. Only bind a reservation seen on the last
+    # polled account after approval, and leave conflicting histories for manual review.
+    if fkdb.add_column(c, "snipes", "gixen_account", "TEXT"):
+        c.execute("""UPDATE snipes AS s SET gixen_account=json_extract(k.value,'$.account')
+               FROM kv k WHERE k.key='my_snipes' AND s.state IN ('scheduled','uncertain')
+               AND json_extract(k.value,'$.checked')>s.updated
+               AND (EXISTS (SELECT 1 FROM json_each(k.value,'$.items') j WHERE j.key=s.item_id)
+                    OR EXISTS (SELECT 1 FROM snipe_results r WHERE r.item_id=s.item_id
+                               AND r.account=json_extract(k.value,'$.account') AND r.changed>s.updated))
+               AND NOT EXISTS (SELECT 1 FROM snipe_results r WHERE r.item_id=s.item_id
+                               AND r.account!=json_extract(k.value,'$.account'))""")
     fkdb.add_column(c, "listings", "ends", "TEXT")  # auction end time, added 2026-11-05
     # the file name of the photo kept on the volume, '' until a sweep downloads it, 2026-12-13
     fkdb.add_column(c, "listings", "pic", "TEXT NOT NULL DEFAULT ''")

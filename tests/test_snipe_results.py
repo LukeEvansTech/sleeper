@@ -742,6 +742,22 @@ def test_upgrade_only_releases_a_loss_linked_to_an_existing_account(reservation,
     assert poll({}, seconds=watchlist.WEEK)["reserved"] == (0 if known else 38.98)
 
 
+@pytest.mark.parametrize("snapshot", ["scheduled", "stale", "absent"])
+def test_upgrade_needs_a_recent_matching_snapshot_for_a_live_bid(reservation, poll, snapshot):
+    env = reservation
+    poll({} if snapshot == "absent" else {ITEM: "scheduled"})
+    last = watchlist.snapshot(env.db, env.s)
+    if snapshot == "stale":
+        env.db.run("UPDATE snipes SET updated=?", last["checked"] + 1)
+    assert not env.db.one("SELECT 1 FROM snipe_results")
+    env.db.run("ALTER TABLE snipes DROP COLUMN gixen_account")
+    DB(env.s.common.db_path)
+    linked = snapshot == "scheduled"
+    assert env.q()["gixen_account"] == (last["account"] if linked else None)
+    assert poll({ITEM: "lost"})["reserved"] == 38.98
+    assert poll({}, seconds=watchlist.WEEK)["reserved"] == (0 if linked else 38.98)
+
+
 def test_manual_release_before_due_is_not_repeated(reservation, poll):
     env = reservation
     poll({ITEM: "lost"})

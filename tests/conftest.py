@@ -3,9 +3,11 @@ Nor does one use the channels, keys or settings of the shell it was started in: 
 sends an alert, and unless the test replaces the sender a real channel would get it."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from fieldkit import testing
 from playwright.sync_api import sync_playwright
 from sleeper import photos, pictures
@@ -14,6 +16,27 @@ OURS = ("SLEEPER_", "EBAY_", "APPRISE_", "APNS_", "APP_VERSION")
 
 
 offline = pytest.fixture(autouse=True)(testing.offline)
+
+
+@pytest.fixture(autouse=True)
+def _named_scroll_regions(monkeypatch):
+    """Every page any test reads: a wide table's wrapper takes the keyboard and has its own name."""
+    send = TestClient.request
+
+    def request(*args, **kwargs):
+        got = send(*args, **kwargs)
+        if "text/html" in got.headers.get("content-type", ""):
+            names = []
+            for tag in re.findall(
+                r'<\w+ [^>]*class="(?:[^"]* )?scroll(?: [^"]*)?"[^>]*>', got.text
+            ):
+                name = re.search(r' aria-label="([^"]*\S[^"]*)"', tag)
+                assert name and ' tabindex="0"' in tag and ' role="region"' in tag, tag
+                names.append(name[1])
+            assert len(names) == len(set(names)), names
+        return got
+
+    monkeypatch.setattr(TestClient, "request", request)
 
 
 @pytest.fixture(autouse=True)

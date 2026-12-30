@@ -117,7 +117,7 @@ def keyed(db: DB, service: str, key: str, path: str) -> bytes:
         redirects=0,
     )
     state = catalogue_quota.record(db, service, call, response)
-    if response.status == 429:
+    if response.status == 429 or (response.status == 503 and not state.ready):
         raise catalogue_quota.Limited(state)
     if response.status != 200:
         raise ValueError("Card service unavailable.")

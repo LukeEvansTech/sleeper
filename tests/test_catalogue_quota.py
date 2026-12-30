@@ -203,3 +203,35 @@ def test_missing_provider_counts_keep_local_budget(tmp_path, clock):
     assert quota.status(db, "justtcg").ready == 0
     clock[0] += 2700
     assert quota.status(db, "justtcg").ready == 1
+
+
+@pytest.mark.parametrize("header", ["45", "date"])
+def test_outage_pauses_provider_until_retry_after(tmp_path, clock, monkeypatch, header):
+    db = DB(tmp_path / "cards.db")
+    if header == "date":
+        header = formatdate(clock[0] + 45, usegmt=True)
+    responses = iter([reply(), reply(503, {"retry-after": header}), reply()])
+    monkeypatch.setattr(net, "request", lambda *args, **kwargs: next(responses))
+    assert catalogue.just_quotes(db, "test", 42) == []
+    with pytest.raises(quota.Limited) as exc:
+        catalogue.just_quotes(db, "test", 43)
+    assert exc.value.headers["Retry-After"] == "45"
+    db = DB(db.path)
+    clock[0] += 44
+    assert catalogue.just_quotes(db, "test", 42) == []
+    with pytest.raises(quota.Limited):
+        catalogue.just_quotes(db, "test", 44)
+    assert quota.status(db, "pokewallet").ready == 16
+    clock[0] += 1
+    assert catalogue.just_quotes(db, "test", 43) == []
+    assert quota.status(db, "justtcg").ready == 5
+
+
+@pytest.mark.parametrize("header", ["", "broken", "0", "Wed, 21 Oct 2015 07:28:00 GMT"])
+def test_outage_without_future_retry_still_fails(tmp_path, monkeypatch, header):
+    db = DB(tmp_path / "cards.db")
+    response = reply(503, {"retry-after": header} if header else {})
+    monkeypatch.setattr(net, "request", lambda *args, **kwargs: response)
+    with pytest.raises(ValueError, match="Card service unavailable"):
+        catalogue.keyed(db, "pokewallet", "test", "/sets")
+    assert quota.status(db, "pokewallet").ready == 15

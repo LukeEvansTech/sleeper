@@ -28,7 +28,7 @@
   {{ fkp.panel_head("Sales and price movement", lead="One sale per eBay item ID. Each change compares adjacent periods with at least two sales in each.") }}
   {% if "added" in request.query_params %}<p role="status">{{ request.query_params.get("added") | int }} new {{ "sale" if request.query_params.get("added") == "1" else "sales" }} added to this report.</p>{% endif %}
   {% if sales_chart %}{{ fkp.chart(sales_chart, desc="Individual sales and the rolling median over 180 days", figures="Inspect sales", value_head="Sold for", label_head="Source and listing") }}{% endif %}
-  <div class="scroll"><table><thead><tr><th>Period</th><th>Sales</th><th>Median</th><th>Previous sales</th><th>Change</th></tr></thead>
+  <div class="scroll" tabindex="0" role="region" aria-label="Sales and price movement"><table><thead><tr><th>Period</th><th>Sales</th><th>Median</th><th>Previous sales</th><th>Change</th></tr></thead>
   <tbody>{% for d,r in stats.windows.items() %}<tr><td>{{ d }} days</td><td data-label="Sales">{{ r.count }}</td><td data-label="Median">{{ r.median | bid or "—" }}</td><td data-label="Previous sales">{{ r.prior }}</td><td data-label="Change">{{ percent(r.change) }}</td></tr>{% endfor %}</tbody></table></div>
   {% if stats.rows %}<p>Latest sale · {{ stats.rows[0].date }} · {{ stats.rows[0].usd | bid }} · {{ stats.rows[0].source }}</p>{% endif %}
   {% if guide %}<p>PokeInvest · {{ grade }} · {{ guide.price | bid }} ({{ "last sale" if guide.basis == "last" else "median" }}) · {{ guide.count }} sales · last {{ guide.date }}{% if gap is not none %} · {{ percent(gap) }} against the 90-day median{% endif %}.</p>{% endif %}

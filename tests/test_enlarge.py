@@ -11,6 +11,7 @@ from sleeper.web import create_app
 
 IMG = "https://i.ebayimg.com/images/g/x/s-l140.jpg"
 BIG = "https://i.ebayimg.com/images/g/x/s-l1600.jpg"
+SELLER = "https://i.ebayimg.com/images/g/x/s-l500.jpg"
 
 
 class FakeBrowser:
@@ -82,6 +83,11 @@ def test_listing_tables_open_the_listing_photo_at_eBays_largest_size(env):
     listing_pictures(client.get("/ended").text)
 
 
+def phone_picture(client, query):
+    deals = client.get(f"/api/v1/deals?{query}").json()["deals"]
+    return next((d["image"], d["image_full"]) for d in deals if d["item_id"] == "111")
+
+
 def test_deals_draws_official_art_only_where_the_photo_matched(env):
     db, client, _ = env
     want = db.one("SELECT want_id FROM listings WHERE item_id = '111'")["want_id"]
@@ -99,6 +105,8 @@ def test_deals_draws_official_art_only_where_the_photo_matched(env):
             loupe, listings = page.split("</fk-loupe>")
             assert (small in loupe, small in listings) == (shown, shown), (art, view)
             assert BIG in listings  # the seller's photo is still what a click opens
+        assert phone_picture(client, "show=all") == ("/small/a.jpg" if shown else SELLER, BIG), art
+        assert phone_picture(client, f"show=all&want={want}") == (SELLER, BIG), art
         assert "s-l300.jpg" in client.get(f"/?show=all&want={want}&view=table").text
     # a match that no longer holds: the photo changed, the art is unticked, or belongs to another want
     db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))

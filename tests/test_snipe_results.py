@@ -550,12 +550,28 @@ def test_polling_keeps_old_detail_links_read_only_after_restart(env, state):
     off = replace(env.s, snipes=replace(env.s.snipes, enabled=False))
     assert watchlist.connected(off) and not snipes.tracking(env.db, off)
     client = TestClient(create_app(off, env.db), base_url=URL)
-    assert f'href="{test_snipes.PATH}"' in client.get("/snipes").text
+    assert (f'href="{test_snipes.PATH}"' in client.get("/snipes").text) == (state == "closed")
     page = client.get(test_snipes.PATH)
     assert page.status_code == 200 and snipes.LABELS[state] in page.text
     assert "Approve bid" not in page.text and "Release reservation" not in page.text
     assert client.post(test_snipes.PATH).status_code == 405
     assert env.q()["state"] == state and not env.calls
+
+
+def test_expired_proposal_leaves_the_queue_unless_it_had_a_snipe(env, poll):
+    env.db.run("UPDATE snipes SET state='expired'")
+    for path in ("/snipes", "/snipes?q=eligible"):
+        assert ITEM not in env.client.get(path).text
+    assert "No snipes to show" in env.client.get("/snipes").text
+    poll({ITEM: "scheduled"})
+    assert "Tracking on Gixen" in env.client.get("/snipes").text
+    poll({ITEM: "lost"})
+    assert "1 lost" in env.client.get("/snipes").text
+    # Gixen removes the ended auction, and its result leaves the page after a week.
+    env.db.run("UPDATE snipe_results SET observed=0")
+    poll({})
+    html = env.client.get("/snipes").text
+    assert "1 lost" not in html and f'href="{test_snipes.PATH}"' in html
 
 
 def test_ended_time_or_sale_is_not_a_gixen_result(env, poll):

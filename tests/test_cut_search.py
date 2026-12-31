@@ -80,7 +80,7 @@ def browse(market):
     return BrowseAPI("id", "secret", tries=1, pause=0, fetch=http)
 
 
-SOURCES = pytest.mark.parametrize("source, limit", [(browse, 400), (Chromium, 240)])
+SOURCES = pytest.mark.parametrize("source, limit", [(browse, 600), (Chromium, 240)])
 
 
 @pytest.fixture(name="env")
@@ -131,7 +131,7 @@ def test_a_search_under_the_limit_retires_what_it_did_not_find(env, source, limi
 def test_a_list_that_just_fits_the_api_limit_is_complete(env):
     _, db = env
     swept(env, browse, [item(1, SLAB, 70)])
-    swept(env, browse, lots(400))
+    swept(env, browse, lots(600))
     assert not live(db)
 
 

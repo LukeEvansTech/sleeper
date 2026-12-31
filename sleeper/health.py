@@ -337,7 +337,7 @@ def explain(
     if w.get("rawq") and w.get("raw", True) is False:
         out["notes"].append(RAW_OFF_NOTE)
     for kind, q in match.searches(w):
-        got = source.search(match.search_url(q))
+        got = source.search(match.live_url(kind, q))
         if got is None:
             out["searches"].append({"kind": kind, "query": q, "error": "the search failed"})
             continue

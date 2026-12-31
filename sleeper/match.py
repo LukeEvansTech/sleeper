@@ -294,10 +294,23 @@ def caution(w: dict, kind: str) -> str:
     return str(w.get("raw_caution") or "").strip() if kind == "raw" else ""
 
 
-def search_url(q: str, sold: bool = False, newest: bool = False, under: float = 0) -> str:
+CCG_SINGLES = "183454"
+NEAR_MINT = "Near Mint or Better"
+
+
+def live_url(kind: str, q: str) -> str:
+    """A live search and its cache key. PSA and raw can share the same words."""
+    return search_url(q, raw=kind == "raw")
+
+
+def search_url(
+    q: str, sold: bool = False, newest: bool = False, under: float = 0, *, raw: bool = False
+) -> str:
     """Every listing, cheapest first; ``newest`` asks for the newest alone, one page of them, and
     ``under`` for those to buy now at that price or less."""
     p = {"_nkw": q, "_ipg": "240", "_sop": "10" if newest else "15", "_stpos": US_ZIP}
+    if raw and not sold:
+        p |= {"_sacat": CCG_SINGLES, "Card Condition": NEAR_MINT}
     if under:
         p |= {"LH_BIN": "1", "_udhi": f"{under:g}"}
     if sold:

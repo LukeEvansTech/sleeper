@@ -50,7 +50,7 @@ holds what the code does not say.
   listings get marked inactive.
 - **A search row that cannot be read is skipped**, and the log names its item ID. The other rows are
   stored. The search then counts as failed for that want, so it retires nothing.
-- **A search list cut at its row limit retires nothing** (`SearchRows.cut`: 400 rows from the API,
+- **A search list cut at its row limit retires nothing** (`SearchRows.cut`: 600 rows from the API,
   one page of 240 from the browser). What it holds is stored as usual. It is not a failed search:
   `/runs` lists it under "Searches too wide". A tracked price below the last row read does not prove
   a listing gone, since its price may have risen past the cut.

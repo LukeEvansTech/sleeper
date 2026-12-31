@@ -18,7 +18,9 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
 
 - **Wants** are edited on the Wanted page (or loaded with `POST /api/import`). A Union Arena want
   (set `FMA`, `EVA`, `CSM`, `AOT`) builds its searches from the card name; any other card takes an
-  eBay query. Ceilings are per star bucket, in USD, compared with the landed price (price plus
+  eBay query. Live raw searches use eBay’s **Near Mint or Better** filter for CCG singles,
+  even when the title omits the condition.
+  Ceilings are per star bucket, in USD, compared with the landed price (price plus
   delivery). The Wanted page shows each want as a card with its official art; on the page for one want you
   can untick arts you don't want, and listings whose photo matches only those stop counting as
   deals. 1★ defaults for cards with no ceiling of their own are set at the foot of the Wanted page.

@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from .match import MAX_LEFT, split_query
+from .match import CCG_SINGLES, MAX_LEFT, NEAR_MINT, split_query
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ API = "https://api.ebay.com"
 LIMIT_REACHED = 2001  # errorId of a 429 for the app's daily limit, which no retry outlasts
 SCOPE = "https://api.ebay.com/oauth/api_scope"
 PAGE = 200  # the Browse API's maximum page size
-MAX_ROWS = 400
+MAX_ROWS = 600
 MAX_PAGES = 10
 Q_MAX = 100  # longer q strings are truncated by eBay
 # ISO codes for seller countries, in the words a search card uses (match.FOREIGN_SELLER reads them).
@@ -334,6 +334,10 @@ class BrowseAPI:
                 # Without buyingOptions the API returns fixed-price listings only.
                 "filter": f"deliveryCountry:US,buyingOptions:{{{kinds}}}{price}",
             }
+            # Search summaries say only "Ungraded", even for lightly played cards.
+            if p.get("Card Condition") == NEAR_MINT:
+                params["category_ids"] = CCG_SINGLES
+                params["aspect_filter"] = f"categoryId:{CCG_SINGLES},Card Condition:{{{NEAR_MINT}}}"
             got = self._get("/buy/browse/v1/item_summary/search", params, p.get("_stpos", ""))
             if got is None:  # a partial result would retire the listings on the missing page
                 return None

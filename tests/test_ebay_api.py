@@ -137,6 +137,20 @@ def test_search_pages_filters_and_sends_location():
     assert "AUCTION" in urllib.parse.unquote(search[0].full_url)
 
 
+def test_raw_condition_is_filtered_by_ebay_even_when_the_title_omits_it():
+    http = FakeHTTP([{"total": 0}])
+    want = {"_id": 1, "q": "Avatar Destiny", "rawq": "Avatar Destiny"}
+    sweep.collect(api(http), want, set(), {}, "2026-12-31", False)
+    psa, raw = [
+        dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(c.full_url).query))
+        for c in http.calls
+        if "item_summary" in c.full_url
+    ]
+    assert "aspect_filter" not in psa and "category_ids" not in psa
+    assert raw["category_ids"] == "183454"
+    assert raw["aspect_filter"] == "categoryId:183454,Card Condition:{Near Mint or Better}"
+
+
 def test_a_failed_later_page_fails_the_search():
     pages = [{"total": 250, "itemSummaries": [item(i, f"Aki SR {i}") for i in range(200)]}]
 

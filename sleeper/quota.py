@@ -47,9 +47,9 @@ MOST = 24 * 60  # sweeps counted ahead: one a minute for a day, about 20 ms of w
 def forecast(db: DB, s: Settings, now: dt.datetime, reset: str) -> tuple[int, int | None, int]:
     """Estimate a full sweep, the number due before eBay resets, and hours left (rounded up).
     The number is None when more than ``MOST`` are due: no reserve is known to be enough then."""
-    searches = {match.search_url(q) for w in db.watched() for _, q in match.searches(w)}
-    # Shared searches count once. Allow a quarter more for pagination, then every outcome and photo.
-    cost = math.ceil(len(searches) * 1.25) + outcomes.MAX_CHECKS + PHOTO_CALLS
+    searches = {match.live_url(kind, q) for w in db.watched() for kind, q in match.searches(w)}
+    # Shared searches count once. Allow a third more for pagination, then every outcome and photo.
+    cost = math.ceil(len(searches) * 4 / 3) + outcomes.MAX_CHECKS + PHOTO_CALLS
     try:
         end = dt.datetime.fromisoformat(reset)
         if end.tzinfo is None or end <= now:

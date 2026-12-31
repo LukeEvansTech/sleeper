@@ -121,7 +121,6 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     tpl.env.filters["pct"] = pct
     tpl.env.filters["finish"] = cards.finish
     tpl.env.filters["rating_tone"] = rating_tone
-    tpl.env.globals["gixen_link"] = gixen_link
     tpl.env.globals["caution"] = match.caution
     tpl.env.globals["listing_url"] = tcgplayer.listing_url
     tpl.env.globals["landed"] = lambda r, usd: usd + (r.get("ship") or 0)
@@ -312,6 +311,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
             r["bid_to"] = snipe_bid(r)
             # Gixen bids in the listing's own currency, so a dollar figure goes only on USD listings.
             r["gixen_bid"] = r["bid_to"] if r.get("cur") == "USD" else None
+            r["add_bid"] = snipes_web.add_link(s, r)
             out.append(r)
         if tracking:
             snipes_web.links(db, s, out)

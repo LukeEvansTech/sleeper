@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Reques
 from fastapi.responses import JSONResponse, RedirectResponse
 from fieldkit import find, pages
 
-from . import api, pictures, snipe_market, snipes, sweep, value, watchlist
+from . import api, gixen, pictures, snipe_market, snipes, sweep, value, watchlist
 from .config import Settings
 from .db import DB
 
@@ -26,6 +26,13 @@ LISTINGS = """SELECT s.*, l.img, l.pic, l.usd, l.bids, l.active, l.star, l.want_
 def _on_first_page(bid: dict) -> bool:
     """Results and Gixen-only bids are above the paginated local queue."""
     return bid["status"]["state"] in watchlist.RESULTS or "bid" not in bid
+
+
+def add_link(s: Settings, r: dict) -> str:
+    """Where the site's Add to Gixen leads: the review the phone opens, or Gixen's form with snipes off."""
+    if s.sniping:
+        return pages.href(f"/snipes/{r['item_id']}", manual=r["kind"])
+    return gixen.gixen_link(r["item_id"], r["gixen_bid"])
 
 
 def links(db: DB, s: Settings, rows: list[dict]) -> None:
@@ -164,6 +171,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
             sales=0,
             market=None,
             passed=0 if verdict.snipe else minimum,
+            updated=now,
         )
         return (
             r,
@@ -227,6 +235,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
         review: str = "",
         search: str = "",
         draft: str | None = None,
+        manual: str | None = None,
     ):
         nonce = secrets.token_urlsafe(18)
 
@@ -256,10 +265,26 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
             "common_endings": value.COMMON_ENDINGS,
         }
         if item:
-            q, why, total, limits = proposal(item)
+            # After an approval the same address shows the snipe it made.
+            made = manual is None or db.one(
+                "SELECT 1 FROM snipes WHERE item_id=? AND state NOT IN ('expired','skipped','stopped')",
+                item,
+            )
+            try:
+                q, why, total, limits = (
+                    proposal(item) if made else manual_review(item, manual or "")
+                )
+            except HTTPException as exc:
+                if made:
+                    raise
+                refused = page(request, "snipe_refused.html", why=exc.detail)
+                refused.headers["Cache-Control"] = "no-store"
+                refused.status_code = exc.status_code
+                return refused
             response = page(
                 request,
                 "snipe.html",
+                manual=None if made else manual,
                 observed=index.bids.get(item),
                 reserved=total,
                 q=q,
@@ -364,8 +389,8 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
     app.get("/api/v1/snipes/{item}")(phone_review)
 
     @app.get("/snipes/{item}")
-    def review(request: Request, item: str):
-        return render(request, item)
+    def review(request: Request, item: str, manual: str | None = None):
+        return render(request, item, manual=manual)
 
     if not s.sniping:
         return
@@ -411,6 +436,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
         p: int | None = Query(None, ge=1, le=1_000_000),
         bid: str = Form(""),
         q: str = "",
+        manual: str | None = None,
     ):
         try:
             decide(request, item, tasks, ticket, decision, bid)
@@ -424,6 +450,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
                 review=item if decision == "approve" else "",
                 search=q,
                 draft=bid if len(bid) <= 10 else "",
+                manual=manual,
             )
         if p is not None or decision == "skip":
             return RedirectResponse(

@@ -247,8 +247,10 @@ you enter goes to Gixen to the cent, including round amounts. It must meet the n
 The market limit and any lower card ceiling decide which auctions are proposed and what is suggested,
 not how much you can bid on one. An auction already offered stays in **Needs approval** after its
 next minimum bid passes that limit, with no suggestion and no second alert. It leaves if the limit
-no longer covers delivery. An auction already past the limit when Sleeper first sees it is not
-proposed. Each approval stands on its own.
+no longer covers delivery. A proposal that ends or stops qualifying before you approve it is
+removed from **Snipes**, unless Gixen reported a result for a bid you placed there yourself.
+An auction already past the limit when Sleeper first sees it is not proposed. Each approval
+stands on its own.
 Reservations for other cards do not reduce the amount you can bid.
 
 Imported sales count towards the median. Restrict access to `/api/sold` and `/api/import`

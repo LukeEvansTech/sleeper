@@ -274,10 +274,13 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, *, local_bids:
             with db.tx() as c:
                 c.execute("BEGIN")
                 reserved = snipes.reserved(c)
+                # An expired proposal was never bid on here. It stays only with a result from Gixen.
                 rows = [
                     dict(row)
                     for row in c.execute(
                         LISTINGS + """ WHERE s.state!='skipped' AND (? OR s.state!='review')
+                        AND (s.state!='expired'
+                             OR EXISTS (SELECT 1 FROM snipe_results WHERE item_id=s.item_id))
                         AND s.item_id NOT IN (SELECT value FROM json_each(?))
                         AND found(?, s.title, json_extract(?, '$.' || s.state),
                                   json_extract(?, '$."' || s.item_id || '"'))

@@ -291,3 +291,78 @@ def test_manual_bid_rechecks_listing(env):
     data = {"decision": "approve", "bid": "35", "ticket": terms["ticket"]}
     assert env.client.post(path, json=data, headers={"origin": URL}).status_code == 409
     assert not env.calls and not env.db.one("SELECT 1 FROM snipes")
+
+
+@pytest.mark.parametrize("kind", ["raw", "psa"])
+def test_add_to_gixen_on_the_site_is_reviewed_and_submitted_here(env, kind):
+    env.db.run("DELETE FROM snipes")
+    env.db.run("UPDATE listings SET kind=?", kind)
+    path = f"{PATH}?manual={kind}"
+    for page in (f"/deal/{ITEM}/{kind}", "/?show=all"):
+        html = env.client.get(page).text
+        assert f'href="{path}">Add to Gixen' in html and "autosnipe.php" not in html
+    # The phone knows an auction without a proposal by this address.
+    phone = env.client.get(f"/api/v1/deals/{ITEM}/{kind}").json()
+    assert "gixen.com/autosnipe.php" in phone["gixen_url"]
+
+    review = env.client.get(path)
+    assert review.status_code == 200 and review.headers["cache-control"] == "no-store"
+    assert f'action="{path}"' in review.text and 'value="skip"' not in review.text
+    assert not env.calls and not env.db.one("SELECT 1 FROM snipes")  # opening it reserves nothing
+    ticket = re.search(r'name="ticket" value="(manual-[^"]+)"', review.text)[1]
+    data = {"decision": "approve", "ticket": ticket, "bid": "33.41"}
+
+    def post(origin=URL, **changes):
+        return env.client.post(
+            path, data=data | changes, headers={"origin": origin}, follow_redirects=False
+        )
+
+    assert post("https://elsewhere.example").status_code == 403
+    low = post(bid="0.10")
+    assert low.status_code == 409 and re.search(r'name="bid"\s+value="0.10"', low.text)
+    assert "below the next minimum" in low.text and ticket in low.text
+    assert not env.calls and not env.db.one("SELECT 1 FROM snipes")
+
+    sent = post()
+    assert sent.status_code == 303 and sent.headers["location"] == PATH
+    assert env.calls == [(ITEM, 3341)] and env.q()["state"] == "scheduled"
+    again = post()
+    assert again.status_code == 409 and "Scheduled on Gixen" in again.text
+    assert "Scheduled on Gixen" in env.client.get(path).text and len(env.calls) == 1
+
+
+def test_a_changed_auction_is_reviewed_again_on_the_site(env):
+    env.db.run("DELETE FROM snipes")
+    path = PATH + "?manual=psa"
+    ticket = re.search(r'name="ticket" value="([^"]+)"', env.client.get(path).text)[1]
+    env.db.run("UPDATE listings SET ship=20")
+    data = {"decision": "approve", "ticket": ticket, "bid": "35"}
+    changed = env.client.post(path, data=data, headers={"origin": URL})
+    assert changed.status_code == 409 and "The auction changed. Review it again." in changed.text
+    assert re.search(r'name="bid"\s+value="35"', changed.text) and ticket not in changed.text
+    assert "$20.00" in changed.text and not env.calls
+
+
+def test_a_manual_bid_without_a_market_limit_names_none(env):
+    env.db.run("DELETE FROM snipes")
+    env.db.run("DELETE FROM sold")
+    env.db.save_want({k: v for k, v in env.w.items() if k != "max"}, 1)
+    env.db.run("UPDATE listings SET cap=NULL")
+    assert env.client.get(f"/api/v1{PATH}?manual=psa").json()["maximum_bid"] is None
+    html = env.client.get(PATH + "?manual=psa").text
+    assert "or more before delivery." in html and "The market limit is" not in html
+
+
+def test_an_auction_that_cannot_be_bid_on_here_says_why(env):
+    env.db.run("DELETE FROM snipes")
+    env.db.run("UPDATE listings SET cur='CAD'")
+    refused = env.client.get(PATH + "?manual=psa")
+    assert refused.status_code == 409 and "Bidding needs a USD auction" in refused.text
+    assert "Approve bid" not in refused.text and "https://www.gixen.com/main/" in refused.text
+
+
+def test_add_to_gixen_opens_gixen_itself_with_snipes_off(env):
+    env.db.run("DELETE FROM snipes")
+    off = replace(env.s, snipes=config.Snipes(enabled=False))
+    html = TestClient(create_app(off, env.db), base_url=URL).get(f"/deal/{ITEM}/psa").text
+    assert f"gixen.com/autosnipe.php?itemid={ITEM}" in html and "?manual=" not in html

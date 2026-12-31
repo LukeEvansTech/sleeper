@@ -295,6 +295,10 @@ interrupted checks and send outstanding results when a notification channel is a
 Automatic release for confirmed losses continues while polling is on. Re-enable sniping
 to release a reservation manually. Each new bid still needs approval.
 
+**Add to Gixen** on an auction without a proposal opens the same review on the site as on the phone.
+Check the listing, set the bid and approve it, and Sleeper adds the snipe to Gixen for you. Opening
+the review places no bid. With sniping off, the link opens Gixen's own form instead.
+
 Approval reserves the full delivered amount. The detail page refreshes while Sleeper checks
 Gixen. Sleeper sends an alert with the result. Sleeper uses the bundled Playwright CLI in a
 temporary browser session to check My Snipes, refreshes the auction through eBay and submits

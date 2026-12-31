@@ -14,7 +14,7 @@
   <a class="btn primary" href="{{ listing_url(r.item_id, w) }}" target="_blank" rel="noopener">Open on {{ 'CardTrader' if from_ct else 'TCGplayer' if r.item_id.startswith('tcg') else 'eBay' }}</a>
   <a class="btn" href="/wants/{{ w._id }}">Edit want</a>
   <a class="btn" href="#block-listing">Block listing</a>
-  {% if r.review %}<a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<a class="btn" href="{{ gixen_link(r.item_id, r.gixen_bid) }}" target="_blank" rel="noopener">Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
+  {% if r.review %}<a class="btn" href="{{ r.review }}">{{ r.snipe_label }}</a>{% elif r.auction and r.active and not r.outcome %}<a class="btn" href="{{ r.add_bid }}"{% if r.add_bid.startswith("https://") %} target="_blank" rel="noopener"{% endif %}>Add to Gixen{% if r.gixen_bid %} · max bid {{ r.gixen_bid | bid }}{% endif %}</a>{% endif %}
 </div>
 {% if not r.active and not r.outcome %}{{ fkp.status_line([("warn", "This listing was not in the latest search: it may have sold or ended.")]) }}{% endif %}
 

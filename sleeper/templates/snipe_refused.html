@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "fieldkit_page.html" as fkp %}
+{% block title %}Can’t add this bid{% endblock %}
+{% block main %}
+{{ fkp.page_head("Can’t add this bid", level=1, crumbs=[("Snipes", "/snipes"), ("Manual bid", "")]) }}
+<section class="panel">
+  <div class="pad stack">
+    <p role="alert">{{ why }}</p>
+    <p class="muted">Sleeper placed no new bid.</p>
+    <div class="row">
+      <a class="btn primary" href="/">Open Deals</a>
+      <a class="btn" href="https://www.gixen.com/main/" target="_blank" rel="noopener">Open Gixen</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

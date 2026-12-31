@@ -1,4 +1,4 @@
-<form method="post" action="{{ fk.href("/snipes/" ~ q.item_id, p=p or none, q=search or none) }}" class="stack">
+<form method="post" action="{{ fk.href("/snipes/" ~ q.item_id, p=p or none, q=search or none, manual=manual or none) }}" class="stack">
   <input type="hidden" name="ticket" value="{{ q.ticket }}">
   {# Enter in the amount field must neither approve nor dismiss an auction. #}
   <button type="submit" disabled hidden></button>
@@ -6,7 +6,7 @@
   <div class="{{ 'cols' if p else 'stack' }}">
     <div class="stack">
       {% set amount = draft if draft is not none else ("%.2f" | format([q.bid, limits.minimum] | max / 100)) %}
-      {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " or more before delivery. The market limit is " ~ ((limits.maximum / 100) | bid) ~ ".") }}
+      {{ fkp.text("bid", "Gixen max bid (USD)", amount, inputmode="decimal", autocomplete="off", required=true, maxlength=10, help="Enter " ~ ((limits.minimum / 100) | bid) ~ " or more before delivery." ~ (" The market limit is " ~ ((limits.maximum / 100) | bid) ~ "." if limits.maximum else "")) }}
       <div class="row" id="bid-steps" hidden>
         <button type="button" class="btn" id="bid-down" aria-label="−1% Decrease bid">−1%</button>
         <button type="button" class="btn" id="bid-up" aria-label="+1% Increase bid">+1%</button>
@@ -15,10 +15,11 @@
       <noscript>Add {{ (q.delivery / 100) | bid }} delivery to your bid.{% if limits.allows(q.bid) %} The suggested bid totals {{ ((q.bid + q.delivery) / 100) | bid }} with delivery.{% endif %}</noscript>
     </div>
     <div class="stack">
-      <p>Check the listing and cert first. Approval schedules one bid in USD. If it wins, you must buy the card.</p>
+      <p>{{ "Check the listing photos and grade first." if manual else "Check the listing and cert first." }} Approval schedules one bid in USD. If it wins, you must buy the card.</p>
       <div class="row">
         {{ fkp.button("Approve bid", "primary", name="decision", value="approve") }}
-        {% if not p %}{{ fkp.button("Dismiss", name="decision", value="skip", novalidate=true) }}{% endif %}
+        {% if manual %}<a class="btn" href="/deal/{{ q.item_id }}/{{ manual }}">Cancel</a>
+        {% elif not p %}{{ fkp.button("Dismiss", name="decision", value="skip", novalidate=true) }}{% endif %}
       </div>
     </div>
   </div>
@@ -69,7 +70,7 @@
       cents >= minimum && cents <= maximum;
     bid.setCustomValidity(valid || !amount ? "" : "Enter at least the minimum shown, with up to two decimal places.");
     approve.textContent = valid ? "Approve bid of " + usd.format(cents / 100) : "Approve bid";
-    total.value = valid ? usd.format((cents + Number(total.dataset.delivery)) / 100) + " with delivery" + (cents > market ? ", above the market limit" : "") : "";
+    total.value = valid ? usd.format((cents + Number(total.dataset.delivery)) / 100) + " with delivery" + (market && cents > market ? ", above the market limit" : "") : "";
     for (const [button, direction] of [[down, -1], [up, 1]]) {
       const next = valid ? step(cents, direction) : null;
       button.disabled = next === null;

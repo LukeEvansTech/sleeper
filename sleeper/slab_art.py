@@ -38,8 +38,8 @@ RED, BLUE, INK, PAPER = "#c8262e", "#1d4f9c", "#16191b", "#f2f6f7"
 
 
 def _plain(text: str) -> str:
-    """Pillow's own font draws a box for an accent or a star."""
-    text = text.replace("’", "'").replace("·", " ")
+    """Pillow's own font draws a box for an accent or a star; the stars tell two prints apart."""
+    text = text.replace("’", "'").replace("·", " ").replace("★", "*")
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return " ".join(plain.upper().split())
 
@@ -59,7 +59,10 @@ def draw(art: Path, name: str, grade: str) -> bytes | None:
     raw = images.as_jpeg(art.read_bytes(), 1000, 95)  # turned upright, and never decoded too large
     if raw is None:
         return None
-    card = ImageOps.fit(Image.open(io.BytesIO(raw)), CARD, Image.Resampling.LANCZOS)
+    img: Image.Image = Image.open(io.BytesIO(raw))
+    if img.width > img.height:  # a sideways card stands on its end in a slab
+        img = img.rotate(90, expand=True)
+    card = ImageOps.fit(img, CARD, Image.Resampling.LANCZOS)
     shade = Image.linear_gradient("L").resize(SIZE)
     case = ImageOps.colorize(shade, "#93a1a7", "#68767c")
     pen = ImageDraw.Draw(case)

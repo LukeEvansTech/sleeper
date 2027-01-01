@@ -135,6 +135,21 @@ def test_a_name_on_a_slab_never_reaches_the_grade():
         assert 1 <= len(lines) <= 2 and max(map(font.getlength, lines)) <= 440, lines
 
 
+def test_a_sideways_card_is_drawn_whole_and_stars_stay_on_the_label(tmp_path):
+    import io  # pylint: disable=import-outside-toplevel
+
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    wide = Image.new("RGB", (420, 300), "green")
+    wide.paste("red", (0, 0, 60, 300))
+    wide.save(tmp_path / "wide.png")
+    drawn = Image.open(io.BytesIO(slab_art.draw(tmp_path / "wide.png", "Edward", "10") or b""))
+    foot = drawn.convert("RGB").getpixel((375, 990))  # the left edge of the card, now at the foot
+    assert isinstance(foot, tuple) and foot[0] > 200 > 60 > foot[1]
+    stars = slab_art._plain("Edward Elric · 012 SR★★")  # pylint: disable=protected-access
+    assert stars == "EDWARD ELRIC 012 SR**"
+
+
 def test_browse_adds_a_gallery_after_a_browser_search(env):
     db, _client, first = env
     assert db.one("SELECT gallery FROM listings WHERE item_id='111'")["gallery"] == ""

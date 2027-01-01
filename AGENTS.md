@@ -111,6 +111,11 @@ holds what the code does not say.
   (owner's decision, 2026-12-14: raw copies are judged for grading from them), after the alerts and
   for at most another minute; the addresses come with a Browse API search, at no extra eBay call (a browser search reads none,
   and leaves a kept gallery as it is). Deals only, so the volume holds them.
+- **On the Deals and Listings pages a PSA slab is drawn, not photographed** (owner's decision,
+  2027-01-01, `slab_art.py`): the official art in a case under a label with the grade, when the photo
+  check says `match` or `unclear`. A raw copy needs `match`. `differs`, a changed photo and one
+  card's own page keep the seller's photo, and so does the enlarged view. The label never shows a
+  barcode or certificate number.
 - **Never prune `photos/`** (owner's decision, 2026-12-23), even once a listing has ended:
   when the volume fills, grow it. `pictures.prune` covers `img/` only.
 - **CardTrader and TCGplayer offers belong only on individual cards.** Keep only seller

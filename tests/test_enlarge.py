@@ -91,12 +91,13 @@ def phone_picture(client, query):
 def test_deals_draws_official_art_only_where_the_photo_matched(env):
     db, client, _ = env
     want = db.one("SELECT want_id FROM listings WHERE item_id = '111'")["want_id"]
-    small = 'src="/small/a.jpg"'
+    slab = f"/slab/{want}/10/a.jpg"
+    small = f'src="{slab}"'
     for art, shown in (
         ({"verdict": "match", "ref": "a.jpg"}, True),
         ({"verdict": "match", "ref": "gone.jpg"}, False),
         ({"verdict": "match", "ref": None}, False),
-        ({"verdict": "unclear", "ref": "a.jpg"}, False),
+        ({"verdict": "unclear", "ref": "a.jpg"}, True),
         ({"verdict": "differs", "ref": "a.jpg"}, False),
     ):
         db.run("UPDATE listings SET art = ? WHERE item_id = '111'", json.dumps(art))
@@ -105,9 +106,18 @@ def test_deals_draws_official_art_only_where_the_photo_matched(env):
             loupe, listings = page.split("</fk-loupe>")
             assert (small in loupe, small in listings) == (shown, shown), (art, view)
             assert BIG in listings  # the seller's photo is still what a click opens
-        assert phone_picture(client, "show=all") == ("/small/a.jpg" if shown else SELLER, BIG), art
+        assert phone_picture(client, "show=all") == (slab if shown else SELLER, BIG), art
         assert phone_picture(client, f"show=all&want={want}") == (SELLER, BIG), art
         assert "s-l300.jpg" in client.get(f"/?show=all&want={want}&view=table").text
+    # a lower grade says so; a raw copy has no slab, and an unclear photo of one is not replaced
+    db.run("UPDATE listings SET star = 'g8.5s2' WHERE item_id = '111'")
+    db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))
+    assert phone_picture(client, "show=all")[0] == f"/slab/{want}/8.5/a.jpg"
+    db.run("UPDATE listings SET star = '-', kind = 'raw' WHERE item_id = '111'")
+    assert phone_picture(client, "show=all")[0] == "/small/a.jpg"
+    db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "unclear", "ref": "a.jpg"}))
+    assert phone_picture(client, "show=all")[0] == SELLER
+    db.run("UPDATE listings SET kind = 'psa' WHERE item_id = '111'")
     # a match that no longer holds: the photo changed, the art is unticked, or belongs to another want
     db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))
     assert small in client.get("/?show=all").text

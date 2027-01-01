@@ -70,11 +70,11 @@ def seed(db: DB) -> None:
             [("me", *card) for card in HELD]
             + [("Sam", None, "graded", "PSA 8"), ("me", None, "returned", "PSA 9")],
         )
-        for want, grade, market, paid, currency in OWNED:
+        for want, grade, guide, paid, currency in OWNED:
             DB.own(c, want, grade)
             c.execute(
                 "UPDATE owned SET market_usd = ?, paid_minor = ?, paid_currency = ? WHERE want_id = ?",
-                (market, paid, currency, want),
+                (guide, paid, currency, want),
             )
         c.executemany("INSERT INTO submissions (cost) VALUES (?)", [(100.5,), (None,)])
         c.executemany(

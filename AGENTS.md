@@ -113,8 +113,9 @@ holds what the code does not say.
   and leaves a kept gallery as it is). Deals only, so the volume holds them.
 - **On the Deals and Listings pages a PSA slab is drawn, not photographed** (owner's decision,
   2027-01-01, `slab_art.py`): the official art in a case under a label with the grade, when the photo
-  check says `match` or `unclear`. A raw copy needs `match`. `differs`, a changed photo and one
-  card's own page keep the seller's photo, and so does the enlarged view. The label never shows a
+  check says `match` or `unclear`. A raw copy needs `match`. `differs`, a changed photo, a label
+  read that found a bare card or another grade, and one card's own page keep the seller's photo, and
+  so does the enlarged view. The label never shows a
   barcode or certificate number.
 - **Never prune `photos/`** (owner's decision, 2026-12-23), even once a listing has ended:
   when the volume fills, grow it. `pictures.prune` covers `img/` only.

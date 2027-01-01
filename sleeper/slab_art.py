@@ -8,6 +8,7 @@ import textwrap
 import unicodedata
 from pathlib import Path
 
+from fieldkit import images
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 # The words PSA prints beside each grade.
@@ -43,13 +44,22 @@ def _plain(text: str) -> str:
     return " ".join(plain.upper().split())
 
 
+def _lines(name: str, font, room: float) -> list[str]:
+    """The name on two lines at most, each narrower than ``room`` pixels."""
+    lines: list[str] = []
+    for columns in range(26, 4, -1):
+        lines = textwrap.wrap(_plain(name), columns, max_lines=2, placeholder="...")
+        if all(font.getlength(line) <= room for line in lines):
+            break
+    return lines
+
+
 def draw(art: Path, name: str, grade: str) -> bytes | None:
     """The slab as JPEG bytes; None when the art is not an image."""
-    try:
-        with Image.open(art) as img:
-            card = ImageOps.fit(img.convert("RGB"), CARD, Image.Resampling.LANCZOS)
-    except (OSError, ValueError, Image.DecompressionBombError):
+    raw = images.as_jpeg(art.read_bytes(), 1000, 95)  # turned upright, and never decoded too large
+    if raw is None:
         return None
+    card = ImageOps.fit(Image.open(io.BytesIO(raw)), CARD, Image.Resampling.LANCZOS)
     shade = Image.linear_gradient("L").resize(SIZE)
     case = ImageOps.colorize(shade, "#93a1a7", "#68767c")
     pen = ImageDraw.Draw(case)
@@ -57,8 +67,8 @@ def draw(art: Path, name: str, grade: str) -> bytes | None:
 
     pen.rounded_rectangle((28, 28, 721, 213), 10, PAPER, RED, 12)
     small, big = ImageFont.load_default(40), ImageFont.load_default(76)
-    lines = textwrap.wrap(_plain(name), 19, max_lines=2, placeholder="...")
-    for i, line in enumerate(lines):
+    room = 696 - 54 - 24 - small.getlength(WORDS[grade])
+    for i, line in enumerate(_lines(name, small, room)):
         pen.text((54, 48 + i * 46), line, INK, small, stroke_width=0.6)
     pen.text((54, 196), "PSA", BLUE, ImageFont.load_default(46), "ls", stroke_width=2)
     pen.text((696, 48), WORDS[grade], INK, small, "ra", stroke_width=0.6)

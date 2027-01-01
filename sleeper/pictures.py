@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, Response
 from fieldkit import images
 
-from . import match, photos, slab_art
+from . import match, photos, slab, slab_art
 from .db import DB
 
 log = logging.getLogger(__name__)
@@ -63,11 +63,18 @@ def with_official_art(rows: list[dict], refs_dir: Path) -> list[dict]:
             wanted[w["_id"]] = names - set(w.get("skip") or [])
         name = r["artd"].get("ref")
         grade = match.grade_of(r["star"])
-        if psa and grade not in slab_art.WORDS:  # a title's "PSA 9.5", which PSA does not give
-            continue
+        if psa and (grade not in slab_art.WORDS or _not_that_slab(r)):
+            continue  # not in WORDS: a title's "PSA 9.5", which PSA does not give
         if name in wanted[w["_id"]] and NAME.fullmatch(name):
             r["official"] = f"/slab/{w['_id']}/{grade}/{name}" if psa else f"/small/{name}"
     return rows
+
+
+def _not_that_slab(r: dict) -> bool:
+    """Did the label check see a bare card, or a label that is not the grade being sold?"""
+    read = json.loads(r.get("slab") or "{}")
+    wrong = "failed" not in read and slab.wrong(read, r["want"], r["star"])
+    return bool(read.get("hold") or wrong)
 
 
 def url(r: dict, size: int = SIZE) -> str:

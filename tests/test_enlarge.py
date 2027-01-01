@@ -109,6 +109,19 @@ def test_deals_draws_official_art_only_where_the_photo_matched(env):
         assert phone_picture(client, "show=all") == (slab if shown else SELLER, BIG), art
         assert phone_picture(client, f"show=all&want={want}") == (SELLER, BIG), art
         assert "s-l300.jpg" in client.get(f"/?show=all&want={want}&view=table").text
+    # a label read that found a bare card, held or not, or another grade: no slab is drawn
+    sure = {"sure": True, "lang": ""}
+    db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))
+    for read, drawn in (
+        (sure | {"grader": "PSA", "grade": "10"}, True),
+        ({"failed": 1}, True),
+        (sure | {"grader": "NONE", "grade": ""}, False),
+        ({"failed": 1, "hold": True}, False),
+        (sure | {"grader": "PSA", "grade": "9"}, False),
+    ):
+        db.run("UPDATE listings SET slab = ? WHERE item_id = '111'", json.dumps(read))
+        assert phone_picture(client, "show=all")[0] == (slab if drawn else SELLER), read
+    db.run("UPDATE listings SET slab = NULL")
     # a lower grade says so; a raw copy has no slab, and an unclear photo of one is not replaced
     db.run("UPDATE listings SET star = 'g8.5s2' WHERE item_id = '111'")
     db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))

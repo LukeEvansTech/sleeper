@@ -3,7 +3,7 @@
 # pylint: disable=missing-function-docstring  # the test names say it
 import os
 
-from sleeper import config, pictures, sweep
+from sleeper import config, pictures, slab_art, sweep
 from test_enlarge import (  # noqa: F401  pylint: disable=unused-import
     IMG,
     FakeBrowser,
@@ -124,6 +124,15 @@ def test_a_slab_is_drawn_for_a_known_want_grade_and_art_only(env):
         f"{base}/10/..%2Fsleeper.db",
     ):
         assert client.get(path).status_code == 404, path
+
+
+def test_a_name_on_a_slab_never_reaches_the_grade():
+    from PIL import ImageFont  # pylint: disable=import-outside-toplevel
+
+    font = ImageFont.load_default(40)
+    for name in ("Mewtwo WOTC Promo 3", "W" * 60, "Summon: Bahamut FIN #356 Borderless", "Mew"):
+        lines = slab_art._lines(name, font, 440)  # pylint: disable=protected-access
+        assert 1 <= len(lines) <= 2 and max(map(font.getlength, lines)) <= 440, lines
 
 
 def test_browse_adds_a_gallery_after_a_browser_search(env):

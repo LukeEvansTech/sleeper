@@ -64,29 +64,29 @@ def _age(day: str, today: dt.date) -> int | None:
         return None
 
 
-def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, int, str], list[tuple[float, int]]]:
-    """(set, kind, card, star bucket) -> (price, 30-day spans ago) of its sales in the last year.
-    The sales are the market report's (``market.ledger``): each eBay item once, none of a blocked
-    listing, and those accepted for a printing as its PSA 10s. A lower PSA grade is its own
-    market, so it is left out."""
+def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, tuple], list[tuple[float, int]]]:
+    """(set, kind, card) -> (price, 30-day spans ago) of its sales in the last year. The sales
+    and the cards are the market report's (a key of ``market.ledger``): each eBay item once, none
+    of a blocked listing, and those accepted for one printing apart, as its PSA 10s. A lower PSA
+    grade is its own market, so it is left out."""
     wants = {w["_id"]: w for w in db.wants()}
     names: dict[int, str] = {}
     for w in wants.values():  # a split print's sales are kept under its family, and only there
         names[match.comp_id(w)] = w.get("set") or ""
-    out: dict[tuple[str, str, int, str], list[tuple[float, int]]] = {}
+    out: dict[tuple[str, str, tuple], list[tuple[float, int]]] = {}
     for key, rows in market.ledger(db).items():
-        card, kind, star = key[:3]
+        name, kind = names.get(key[0], ""), key[1]
         if len(key) == 4:  # accepted for one printing, and only while the want is still it
-            one = wants.get(card)
+            one = wants.get(key[0])
             if not one or market.identity(one) != key[3]:
                 continue
-            card, kind = match.comp_id(one), "psa"
-        if kind not in KINDS or star.startswith("g") or not names.get(card):
+            name, kind = one.get("set") or "", "psa"
+        if kind not in KINDS or key[2].startswith("g") or not name:
             continue
         for r in rows:
             age = _age(r["date"], today)
             if age is not None and 0 <= age < SPAN * SPANS and market.amount(r["usd"]):
-                out.setdefault((names[card], kind, card, star), []).append((r["usd"], age // SPAN))
+                out.setdefault((name, kind, key), []).append((r["usd"], age // SPAN))
     return out
 
 
@@ -95,7 +95,7 @@ def _levels(db: DB, today: dt.date) -> dict[tuple[str, str], dict[int, list[floa
     card's median price in the year. A plain median rises when a dearer card happens to sell;
     this does not."""
     levels: dict[tuple[str, str], dict[int, list[float]]] = {}
-    for (name, kind, *_), sold in _sales(db, today).items():
+    for (name, kind, _), sold in _sales(db, today).items():
         if len(sold) >= CARD_SALES:
             usual = statistics.median(usd for usd, _ in sold)
             spans = levels.setdefault((name, kind), {})
@@ -276,7 +276,10 @@ def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dic
         items.append(("Grading cost", chart.amount(cost["usd"], "$"), note))
     snipes = {
         r["result"]: r["n"]
-        for r in db.all("SELECT result, COUNT(*) AS n FROM snipe_results GROUP BY result")
+        for r in db.all(  # an auction once: under the Gixen account polled last
+            "SELECT result, COUNT(*) AS n FROM snipe_results WHERE account = ? GROUP BY result",
+            db.get("my_snipes", {}).get("account", ""),
+        )
     }
     if total := snipes.get("won", 0) + snipes.get("lost", 0):
         lost = f"{snipes.get('lost', 0)} lost"

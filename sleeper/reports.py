@@ -71,7 +71,8 @@ def summary(db: DB, scope: str, q: str, sort: str, index: int, review: bool) -> 
         {
             "name": name,
             "href": "/reports?"
-            + urlencode({"scope": scope, "q": q, "sort": sort, "index": i, "review": int(review)}),
+            + urlencode({"scope": scope, "q": q, "sort": sort, "index": i, "review": int(review)})
+            + "#market",  # the table is under the figures: open the next page at it
         }
         for name, i in (("Previous", index - 1), ("Next", index + 1))
         if 0 <= i and i * PAGE < len(rows)

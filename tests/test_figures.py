@@ -78,9 +78,10 @@ def seed(db: DB) -> None:
             )
         c.executemany("INSERT INTO submissions (cost) VALUES (?)", [(100.5,), (None,)])
         c.executemany(
-            "INSERT INTO snipe_results VALUES ('a', ?, ?, 0, 0, '')",
-            [("1", "won"), ("2", "lost"), ("3", "lost")],
+            "INSERT INTO snipe_results VALUES (?, ?, ?, 0, 0, '')",
+            [("a", "1", "won"), ("a", "2", "lost"), ("a", "3", "lost"), ("old", "1", "lost")],
         )
+        c.execute("""INSERT INTO kv VALUES ('my_snipes', '{"account": "a"}')""")
         c.executemany(
             "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, "
             "active, deal, art) VALUES (?, 'psa', ?, 't', 9, '-', ?, 'x', ?, ?, ?)",
@@ -262,6 +263,19 @@ def test_sales_accepted_for_a_printing_count_as_its_psa_10s(env):
         )
     got = section(db, "Price trend by set")
     assert [(p["title"], len(p["points"])) for p in got["panels"]] == [("PKM PSA 10", 4)]
+    # a sibling printing's are its own card: at a steady $500 they leave the level at 100
+    other = db.save_want({"set": "PKM", "who": "Fen Sprite 15/99 foil", "q": "x", "family": want})
+    stamp = market.identity(db.want(other))
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO report_data VALUES (?, 'guide', ?, 0, ?)", (other, stamp, '{"id": "p2"}')
+        )
+        c.executemany(
+            "INSERT INTO report_sales VALUES (?, ?, ?, 'guide', '-', 500, ?, 'sale', 'p2')",
+            [(f"q{n}", other, stamp, day(5)) for n in range(40)],
+        )
+    points = section(db, "Price trend by set")["panels"][0]["points"]
+    assert [p["value"] for p in points] == [100, 100, 100, 100]
 
 
 def test_an_empty_database_gives_every_section_its_empty_words(env):
@@ -312,6 +326,7 @@ def test_the_page_draws_the_sections_above_the_card_table_and_the_phone_reads_th
     titles = [s["title"] for s in figures.build(db)]
     at = [r.text.index(f">{title}</h") for title in titles + ["Market reports", "Sale prices"]]
     assert at == sorted(at)
+    assert 'id="market"' in r.text and 'action="/reports#market"' in r.text  # filters stay there
     got = client.get("/api/v1/reports").json()
     assert dt.datetime.fromisoformat(got["generated"])
     assert got["sections"] == figures.build(db) == json.loads(FIXTURE.read_text())["sections"]

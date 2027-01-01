@@ -73,8 +73,10 @@ def with_official_art(rows: list[dict], refs_dir: Path) -> list[dict]:
 def _not_that_slab(r: dict) -> bool:
     """Did the label check see a bare card, or a label that is not the grade being sold?"""
     read = json.loads(r.get("slab") or "{}")
-    wrong = "failed" not in read and slab.wrong(read, r["want"], r["star"])
-    return bool(read.get("hold") or wrong)
+    if read.get("hold") or not read.get("sure"):  # no sure read yet says nothing against it
+        return bool(read.get("hold"))
+    other = slab.grade_of(read) not in (None, float(match.grade_of(r["star"])))
+    return other or bool(slab.wrong(read, r["want"], r["star"]))
 
 
 def url(r: dict, size: int = SIZE) -> str:

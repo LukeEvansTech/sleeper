@@ -115,12 +115,20 @@ def test_deals_draws_official_art_only_where_the_photo_matched(env):
     for read, drawn in (
         (sure | {"grader": "PSA", "grade": "10"}, True),
         ({"failed": 1}, True),
+        ({"pending": True}, True),
+        ({"hold": True}, False),
         (sure | {"grader": "NONE", "grade": ""}, False),
         ({"failed": 1, "hold": True}, False),
         (sure | {"grader": "PSA", "grade": "9"}, False),
     ):
         db.run("UPDATE listings SET slab = ? WHERE item_id = '111'", json.dumps(read))
         assert phone_picture(client, "show=all")[0] == (slab if drawn else SELLER), read
+    db.run("UPDATE listings SET slab = NULL")
+    db.run(
+        "UPDATE listings SET star = 'g9', slab = ?",
+        json.dumps(sure | {"grader": "PSA", "grade": "10"}),
+    )
+    assert phone_picture(client, "show=all")[0] == SELLER
     db.run("UPDATE listings SET slab = NULL")
     # a lower grade says so; a raw copy has no slab, and an unclear photo of one is not replaced
     db.run("UPDATE listings SET star = 'g8.5s2' WHERE item_id = '111'")

@@ -324,6 +324,7 @@ def test_a_sale_with_no_date_set_or_place_in_the_ledger_is_left_out(env):
     db.save_want(fen | {"set": "PKM", "family": 7}, 1)  # its sales are its family's from now on
     assert section(db, "Price trend by set")["panels"] == []
     db.save_want(fen | {"set": "PKM"}, 1)
+    db.save_want(fen | {"family": 1})  # a sibling with no set leaves its family's where it is
     assert [p["title"] for p in section(db, "Price trend by set")["panels"]] == ["PKM PSA 10"]
 
 

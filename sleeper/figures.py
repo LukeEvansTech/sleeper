@@ -72,7 +72,8 @@ def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, tuple], list[tuple[fl
     wants = {w["_id"]: w for w in db.wants()}
     names: dict[int, str] = {}
     for w in wants.values():  # a split print's sales are kept under its family, and only there
-        names[match.comp_id(w)] = w.get("set") or ""
+        if w.get("set"):
+            names.setdefault(match.comp_id(w), w["set"])
     out: dict[tuple[str, str, tuple], list[tuple[float, int]]] = {}
     for key, rows in market.ledger(db).items():
         name, kind = names.get(key[0], ""), key[1]
@@ -184,7 +185,8 @@ def paid_against_worth(cards: list[dict[str, Any]]) -> dict[str, Any]:
             name,
             chart.amount(paid, "$"),
             chart.amount(worth, "$"),
-            _signed(worth - paid) + (f" ({_share(worth - paid, paid):+,}%)" if paid else ""),
+            _signed(worth - paid)
+            + (f" ({pct:+,}%)" if (pct := _share(worth - paid, paid)) else ""),
         )
         for name, paid, worth in (gains[:ROWS] + gains[-ROWS:] if cut else gains)
     ]
@@ -229,8 +231,8 @@ def deals(db: DB) -> dict[str, Any]:
     """The eBay listings found as a deal, by the set of their want: those Deals lists now, and
     those Ended lists that were a deal when last seen or when their alert was sent."""
     rows = db.all(
-        "SELECT json_extract(w.spec, '$.set') AS name, COUNT(*) AS n, "
-        "SUM(l.active = 1 AND l.deal = 1) AS live, date(MIN(l.first_seen)) AS first "
+        "SELECT COALESCE(NULLIF(json_extract(w.spec, '$.set'), ''), 'No set') AS name, "
+        "COUNT(*) AS n, SUM(l.active = 1 AND l.deal = 1) AS live, date(MIN(l.first_seen)) AS first "
         f"FROM feed_listings l JOIN wants w ON w.id = l.want_id WHERE {SHOWN} AND ("
         "l.active = 1 AND l.deal = 1 OR (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a "
         "WHERE a.item_id = l.item_id AND a.kind = l.kind AND a.deal = 1)) "
@@ -247,10 +249,7 @@ def deals(db: DB) -> dict[str, Any]:
     )
     return reports.bars(
         "Deals found per set",
-        [
-            (r["name"] or "No set", r["n"], f"{r['n']}, {r['live']} live" if r["live"] else "")
-            for r in rows
-        ],
+        [(r["name"], r["n"], f"{r['n']}, {r['live']} live" if r["live"] else "") for r in rows],
         note=note if rows else "",
         empty="No deal found yet.",
     )

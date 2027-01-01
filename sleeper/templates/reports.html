@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% import "fieldkit_page.html" as fkp %}
-{% block title %}Market reports{% endblock %}
+{% block title %}Reports{% endblock %}
 {% block foot %}. Sale prices exclude postage. {% endblock %}
 {% block main %}
-{% call fkp.page_head("Market reports", level=1, wrap=true) %}
+{% call fkp.page_head("Reports", level=1, wrap=true) %}
 <a class="btn" href="/catalogue">Catalogue</a>
 {% endcall %}
+{{ fkp.report(sections) }}
+{{ fkp.page_head("Market reports") }}
 <form class="panel filters" method="get" action="/reports" data-live="results">
   {{ fkp.select("scope", "Cards", [("owned", "Owned"), ("wants", "Active wants")], scope) }}
   {{ fkp.text("q", "Search", q, type="search", grow=true, placeholder="Name, set, number or grade", maxlength=120) }}

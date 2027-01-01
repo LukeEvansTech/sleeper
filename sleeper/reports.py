@@ -7,6 +7,7 @@ import math
 import secrets
 import time
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -17,6 +18,7 @@ from . import (
     cardtrader,
     catalogue,
     catalogue_quota,
+    figures,
     find,
     market,
     match,
@@ -214,7 +216,10 @@ def detail(db: DB, s: Settings, w: dict, raw_input: str) -> dict:
     }
 
 
-def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, start_scheduler: bool) -> None:
+def add_routes(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    app: FastAPI, db: DB, s: Settings, page: Callable, start_scheduler: bool, templates: Any
+) -> None:
+    figures.add_routes(app, templates, db)  # the phone reads what the page draws first
     if start_scheduler and s.market_reports:
         scheduler.start("17 * * * *", "UTC", lambda: sources.hourly(db, s), name="Pokémon report")
         scheduler.start(
@@ -244,6 +249,7 @@ def add_routes(app: FastAPI, db: DB, s: Settings, page: Callable, start_schedule
             request,
             "reports.html",
             **summary(db, scope, q, sort, index, review),
+            sections=figures.build(db),
             automatic=s.market_reports,
             ebay_left=quota.last() if s.ebay_api else -1,
             fx=sources.fx(db),

@@ -134,25 +134,10 @@
       "title": "Paid against worth",
       "note": "Covers 2 of 4 owned cards, those with a price paid in dollars and a worth. Left out: 1 card paid for in another currency. Worth is recent PSA 10 sales, else Collectr's market price, for every copy held.",
       "empty": "No owned card has a price paid in dollars and a worth yet. Enter what you paid on Owned.",
-      "head": [
-        "Card",
-        "Paid",
-        "Worth",
-        "Gain"
-      ],
+      "head": ["Card", "Paid", "Worth", "Gain"],
       "rows": [
-        [
-          "Brassle Summon FIC #194",
-          "$20",
-          "$50",
-          "+$30 (+150%)"
-        ],
-        [
-          "Tin Heron 12/99",
-          "$30",
-          "$20",
-          "-$10 (-33%)"
-        ]
+        ["Brassle Summon FIC #194", "$20", "$50", "+$30 (+150%)"],
+        ["Tin Heron 12/99", "$30", "$20", "-$10 (-33%)"]
       ]
     },
     {

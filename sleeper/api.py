@@ -312,6 +312,7 @@ def add_routes(  # pylint: disable=too-many-locals,too-many-statements
         delivered=health.DELIVERED,  # the gauge's condition, so the phone and the alert agree
         common=s.common,
         device_account=accounts.signed_in if s.require_account else None,
+        sources=health.SOURCES,
     )
 
     watchlist.add_routes(app, db)

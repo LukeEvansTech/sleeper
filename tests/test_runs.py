@@ -5,7 +5,7 @@ import html
 import pytest
 from fastapi.testclient import TestClient
 from fieldkit import runs
-from sleeper import config, sweep
+from sleeper import config, health, sweep
 from sleeper.db import DB
 from sleeper.web import create_app
 
@@ -105,3 +105,16 @@ def test_a_wants_own_sweep_goes_through_the_lock(env, monkeypatch):
     monkeypatch.setattr(sweep, "run", lambda *a, **k: called.append(k["want_ids"]) or 1)
     client.post(f"/wants/{want_id}/sweep", follow_redirects=False)
     assert called == [[want_id]]
+
+
+def test_each_marketplace_says_whether_it_works(env):
+    db, client = env
+    run_id = runs.start(db)
+    runs.source(db, run_id, "eBay", error="every search failed")
+    runs.source(db, run_id, "TCGplayer", 12)
+    runs.finish(db, run_id, sources=health.SOURCES)
+    assert "See each source" in client.get("/runs").text
+    assert "TCGplayer" in client.get("/runs/sources").text
+    found = {i["name"]: i["state"] for i in client.get("/api/v1/source-health").json()["items"]}
+    assert found == {"eBay": "check", "TCGplayer": "ok"}
+    assert 'fieldkit_source_state{source="TCGplayer",state="ok"} 1' in client.get("/metrics").text

@@ -4,6 +4,7 @@ import datetime as dt
 from typing import Any, Callable
 
 from .api import RATING_ORDER
+from .health import SOURCES
 
 TABS = [
     ("deals", "Deals", "/"),
@@ -24,6 +25,7 @@ NAV = {"": "deals", "deal": "deals", "run": "runs"}
 # The Runs page's own columns (Alerted: the new deals alerted, then how the alert went), and
 # each row's link to the run's page, which lists the deals it found.
 RUNS_PAGE: dict[str, Any] = {
+    "sources": SOURCES,
     "columns": [
         ("Searches", "searches"),
         ("Deals", "deals"),

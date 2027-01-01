@@ -14,13 +14,16 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
-from fieldkit import notify, runs, scheduler
+from fieldkit import health, notify, runs, scheduler
 
 from . import fresh, match, photos, printings, tcgplayer
 from .config import Settings
 from .db import DB
 from .ebay_api import BrowseAPI
 
+# Whether each marketplace still works: the alert, the Runs pages, the phone and the metrics.
+SOURCES = health.Watch(items=runs.ITEMS)
+ALERTS: dict[str, Any] = {"open": "runs", "sources": SOURCES}  # for a sweep's runs.finish
 SWEEPS = 3  # sweeps in a row that must keep nothing before a want is flagged
 KEEP_RUNS = 30  # tallies older than this many runs are deleted
 

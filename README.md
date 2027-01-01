@@ -330,14 +330,16 @@ active snipe directly in Gixen.
   to count.
 - **Set completion**: the share held of each set with a checklist and a card held, counted as
   Wanted counts "N of M held". Only the special printings in `sleeper/checklists.json` have one.
-- **Price trend by set**: a year of sales in 30-day steps, graded and raw apart, for the six with
-  the most sales. A plain median moves when dearer cards happen to sell, so each sale counts as a
-  percent of its own card's median price over the year: 100 is a card's usual price. A step needs
-  ten sales, a card five, and a chart four steps.
-- **Paid against worth**: the owned cards that gained and lost the most. Only a price paid in
-  dollars is compared, since worth is in dollars.
+- **Price trend by set**: a year of sales in 30-day steps, PSA 10 and raw apart, for the six with
+  the most sales. A plain median rises when a dearer card happens to sell, so each sale counts as
+  a percent of its own card's median price over the year: 100 is a card's usual price. A step
+  needs ten sales, a card five, and a chart four steps. Lower PSA grades and sales of blocked
+  listings are left out.
+- **Paid against worth**: the owned cards that gained the most and the least. Only a price paid
+  in dollars is compared, since worth is in dollars.
 - **Grading results**: the grades your own cards came back with.
-- **Deals found per set**: eBay listings rated a deal, live or ended.
+- **Deals found per set**: eBay listings rated a deal, live or ended, as Deals and Ended count
+  them.
 
 ### Market reports
 

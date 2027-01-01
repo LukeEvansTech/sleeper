@@ -24,11 +24,11 @@ WANTS = [  # 1 to 5 are the whole of one sub-set, 6 is one card of another, 7 to
     {"set": "PKM", "who": "Lantern Moth 13/99", "q": "lantern moth"},
     {"set": "PKM", "who": "Marsh Wren 14/99", "q": "marsh wren"},
 ]
-HELD = [(1, "graded", "PSA 10"), (2, "graded", "PSA 10"), (3, "graded", "PSA 10")]
+HELD = [(1, "graded", "PSA 10"), (2, "graded", "PSA 10"), (3, "graded", "10")]  # as typed
 HELD += [(4, "graded", "PSA 9"), (5, "in grading", "")]
 OWNED = [  # want, grade, guide price for a copy, paid in minor units, currency
     (6, "Raw", 50, 2000, "USD"),
-    (7, "Raw x2", 10, 3000, "USD"),
+    (7, "Raw x2", 10, 2050, "USD"),
     (8, "Raw", 40, 1000, "GBP"),
     (9, "PSA 9", None, None, None),
 ]
@@ -48,15 +48,25 @@ def seed(db: DB) -> None:
     sold += [(2, "psa", 1000, 10)] * 10  # a dearer card that sold only lately, at its usual price
     sold += [(1, "raw", 9, 10)] * 3  # too few sales of the card to say what is usual
     sold += [(7, "psa", 60, 10)] * 5  # too few in the 30 days for a dot
+    rows = [(f"s{i}", w, kind, "-", usd, day(age)) for i, (w, kind, usd, age) in enumerate(sold)]
+    # none of these is a PSA 10 sale to count: a lower grade, blocked listings, no real price
+    rows += [(f"g{i}", 1, "psa", "g9", 1, day(10)) for i in range(10)]
+    rows += [(f"b{i}", 1, "psa", "-", 1, day(10)) for i in range(10)]
+    rows += [("inf", 1, "psa", "-", float("inf"), day(10))]
     with db.tx() as c:
         c.executemany(
             "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
-            "VALUES (?, ?, ?, '-', ?, ?, 'sale')",
-            [(f"s{i}", w, kind, usd, day(age)) for i, (w, kind, usd, age) in enumerate(sold)],
+            "VALUES (?, ?, ?, ?, ?, ?, 'sale')",
+            rows,
+        )
+        c.executemany(
+            "INSERT INTO blocked (item_id, reason) VALUES (?, 'fake')",
+            [(f"b{i}",) for i in range(10)],
         )
         c.executemany(
             "INSERT INTO grading_cards (owner, line, want_id, state, grade) VALUES (?, 'x', ?, ?, ?)",
-            [("me", *card) for card in HELD] + [("Sam", None, "graded", "PSA 8")],
+            [("me", *card) for card in HELD]
+            + [("Sam", None, "graded", "PSA 8"), ("me", None, "returned", "PSA 9")],
         )
         for want, grade, market, paid, currency in OWNED:
             DB.own(c, want, grade)
@@ -77,9 +87,11 @@ def seed(db: DB) -> None:
                 ("d2", 1, "2026-11-04T10:00:00", 0, 1),
                 ("d3", 7, "2026-12-01T10:00:00", 0, 1),
                 ("ct4", 1, "2026-10-01T10:00:00", 1, 1),  # CardTrader: on its own card only
+                ("x6", 1, "2026-10-02T10:00:00", 1, 2),  # its photo is another card's
                 ("d5", 7, "2026-10-01T10:00:00", 1, 0),  # no deal
             ],
         )
+        c.execute("""UPDATE listings SET deal = 1, art = '{"verdict": "differs"}' WHERE deal = 2""")
 
 
 @pytest.fixture
@@ -119,7 +131,7 @@ def test_the_overview_has_a_tile_for_each_figure(seeded):
         {"label": "Owned cards worth", "value": "$110", "note": "3 of 4 cards priced"},
         {
             "label": "Gain since bought",
-            "value": "+$20",
+            "value": "+$29.50",
             "note": "2 of 4 owned cards, paid for in dollars",
         },
         {
@@ -145,9 +157,9 @@ def test_set_completion_counts_as_the_wanted_page_does(seeded):
     assert "FIC Borderless summons #194-200 · 1 of 7 held" in page
 
 
-def test_the_price_trend_does_not_move_when_a_dearer_card_sells(seeded):
+def test_the_price_trend_is_not_lifted_by_a_dearer_card(seeded):
     got = section(seeded[0], "Price trend by set")
-    assert [p["title"] for p in got["panels"]] == ["FIN graded"]  # raw and PKM had too few sales
+    assert [p["title"] for p in got["panels"]] == ["FIN PSA 10"]  # raw and PKM had too few sales
     one = got["panels"][0]
     # the last span mixes the first card at 120% of its usual price with the dearer one at 100%:
     # a plain median of those sales would be $560, over five times the span before
@@ -172,13 +184,13 @@ def test_paid_against_worth_compares_dollars_with_dollars(seeded):
     assert got["head"] == ["Card", "Paid", "Worth", "Gain"]
     assert got["rows"] == [
         ["Brassle Summon FIC #194", "$20", "$50", "+$30 (+150%)"],
-        ["Tin Heron 12/99", "$30", "$20", "-$10 (-33%)"],  # two copies at $10
+        ["Tin Heron 12/99", "$20.50", "$20", "-$0.50 (-2%)"],  # two copies at $10
     ]
     assert got["note"].startswith("Covers 2 of 4 owned cards")
     assert "Left out: 1 card paid for in another currency." in got["note"]
 
 
-def test_only_the_biggest_gains_and_losses_are_listed(seeded):
+def test_only_the_highest_and_lowest_gains_are_listed(seeded):
     db = seeded[0]
     for n in range(12):  # with those seeded, 14 cards to compare
         want = db.save_want({"set": "PKM", "who": f"Fen Sprite {n}", "q": "fen sprite"})
@@ -196,7 +208,14 @@ def test_only_the_biggest_gains_and_losses_are_listed(seeded):
         *(f"Fen Sprite {n}" for n in (3, 2, 1, 0)),
         "Tin Heron 12/99",
     ]
-    assert "the 5 biggest gains and the 5 biggest losses" in got["note"]
+    assert "the 5 highest gains and the 5 lowest" in got["note"]
+
+
+def test_owned_cards_with_no_price_have_no_worth_tile(env):
+    db = env[0]
+    with db.tx() as c:
+        DB.own(c, db.save_want({"set": "PKM", "who": "Fen Sprite", "q": "fen sprite"}), "Raw")
+    assert section(db, "Overview")["items"] == []
 
 
 def test_grading_results_are_my_own_cards(seeded):

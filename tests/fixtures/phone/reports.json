@@ -24,7 +24,7 @@
         },
         {
           "label": "Gain since bought",
-          "value": "+$20",
+          "value": "+$29.50",
           "note": "2 of 4 owned cards, paid for in dollars"
         },
         {
@@ -63,11 +63,11 @@
     {
       "kind": "trend",
       "title": "Price trend by set",
-      "note": "Graded and raw sales have a chart each, and only the 6 with the most sales are shown. Each sale counts as a percent of its own card's median price over the last 360 days, so 100 is a card's usual price and the line does not move when different cards sell. A dot is the median of 30 days of sales, 10 or more. Cards with fewer than 5 sales are left out.",
+      "note": "PSA 10 and raw sales have a chart each, and only the 6 with the most sales are shown. Each sale counts as a percent of its own card's median price over the last 360 days, so 100 is a card's usual price and a dearer card selling does not lift the line. A dot is the median of 30 days of sales, 10 or more. Cards with fewer than 5 sales and lower PSA grades are left out.",
       "empty": "Not enough sales yet to show a trend.",
       "panels": [
         {
-          "title": "FIN graded",
+          "title": "FIN PSA 10",
           "sentence": "Median price level over the last 90 days is 110, up 38% on the 90 days before (3 and 3 months of sales).",
           "tone": "plain",
           "emptyText": "Not enough sales yet to show a trend.",
@@ -137,7 +137,7 @@
       "head": ["Card", "Paid", "Worth", "Gain"],
       "rows": [
         ["Brassle Summon FIC #194", "$20", "$50", "+$30 (+150%)"],
-        ["Tin Heron 12/99", "$30", "$20", "-$10 (-33%)"]
+        ["Tin Heron 12/99", "$20.50", "$20", "-$0.50 (-2%)"]
       ]
     },
     {

@@ -196,8 +196,8 @@ def test_paid_against_worth_compares_dollars_with_dollars(seeded):
     got = section(seeded[0], "Paid against worth")
     assert got["head"] == ["Card", "Paid", "Worth", "Gain"]
     assert got["rows"] == [
-        ["Brassle Summon FIC #194", "$20", "$50", "+$30 (+150%)"],
-        ["Tin Heron 12/99", "$20.50", "$20", "-$0.50 (-2%)"],  # two copies at $10
+        ["Brassle Summon FIC #194 · FIN", "$20", "$50", "+$30 (+150%)"],
+        ["Tin Heron 12/99 · PKM", "$20.50", "$20", "-$0.50 (-2%)"],  # two copies at $10
     ]
     assert got["note"].startswith("Covers 2 of 4 owned cards")
     assert "Left out: 1 card paid for in another currency." in got["note"]
@@ -216,10 +216,10 @@ def test_only_the_highest_and_lowest_gains_are_listed(seeded):
             )
     got = section(db, "Paid against worth")
     assert [r[0] for r in got["rows"]] == [
-        "Brassle Summon FIC #194",
-        *(f"Fen Sprite {n}" for n in (11, 10, 9, 8)),
-        *(f"Fen Sprite {n}" for n in (3, 2, 1, 0)),
-        "Tin Heron 12/99",
+        "Brassle Summon FIC #194 · FIN",
+        *(f"Fen Sprite {n} · PKM" for n in (11, 10, 9, 8)),
+        *(f"Fen Sprite {n} · PKM" for n in (3, 2, 1, 0)),
+        "Tin Heron 12/99 · PKM",
     ]
     assert "the 5 highest gains and the 5 lowest" in got["note"]
 
@@ -268,7 +268,7 @@ def test_an_empty_database_gives_every_section_its_empty_words(env):
     db, client = env
     sections = figures.build(db)
     assert [(s["kind"], s["title"], s["empty"]) for s in sections] == [
-        ("stats", "Overview", "Nothing collected yet."),
+        ("stats", "Overview", "Nothing to count yet."),
         ("bars", "Set completion", "No set with a checklist has a card held yet."),
         ("trend", "Price trend by set", "Not enough sales yet to show a trend."),
         (
@@ -287,16 +287,22 @@ def test_an_empty_database_gives_every_section_its_empty_words(env):
     assert all(s["empty"] in page for s in sections)
 
 
-def test_a_sale_with_no_date_or_set_is_left_out(env):
+def test_a_sale_with_no_date_set_or_place_in_the_ledger_is_left_out(env):
     db = env[0]
-    db.save_want({"who": "Fen Sprite", "q": "fen sprite"})  # no set
+    fen = {"who": "Fen Sprite", "q": "fen sprite"}
+    db.save_want(fen)  # no set
     with db.tx() as c:
         c.executemany(
             "INSERT INTO sold (item_id, want_id, kind, star, usd, date, title) "
-            "VALUES (?, ?, 'psa', '-', 5, ?, 'sale')",
-            [(f"n{i}", 1, day(1)) for i in range(40)] + [("bad", 2, "soon"), ("gone", 99, day(1))],
+            "VALUES (?, ?, ?, '-', 5, ?, 'sale')",
+            [(f"n{i}", 1, "psa", day(30 * (i % 4) + 1)) for i in range(40)]
+            + [("bad", 1, "psa", "soon"), ("gone", 99, "psa", day(1)), ("odd", 1, "extra", day(1))],
         )
     assert section(db, "Price trend by set")["panels"] == []
+    db.save_want(fen | {"set": "PKM", "family": 7}, 1)  # its sales are its family's from now on
+    assert section(db, "Price trend by set")["panels"] == []
+    db.save_want(fen | {"set": "PKM"}, 1)
+    assert [p["title"] for p in section(db, "Price trend by set")["panels"]] == ["PKM PSA 10"]
 
 
 def test_the_page_draws_the_sections_above_the_card_table_and_the_phone_reads_them(seeded):

@@ -71,12 +71,12 @@ def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, int, str], list[tuple
     market, so it is left out."""
     wants = {w["_id"]: w for w in db.wants()}
     names: dict[int, str] = {}
-    for w in wants.values():  # a split print's sales are kept under its family
-        names[w["_id"]] = names[match.comp_id(w)] = w.get("set") or ""
+    for w in wants.values():  # a split print's sales are kept under its family, and only there
+        names[match.comp_id(w)] = w.get("set") or ""
     out: dict[tuple[str, str, int, str], list[tuple[float, int]]] = {}
     for key, rows in market.ledger(db).items():
         card, kind, star = key[:3]
-        if kind == "extra":  # accepted for one printing, and only while the want is still it
+        if len(key) == 4:  # accepted for one printing, and only while the want is still it
             one = wants.get(card)
             if not one or market.identity(one) != key[3]:
                 continue
@@ -148,7 +148,8 @@ def _holdings(db: DB) -> list[dict[str, Any]]:
             value = owned.worth(db, w, own)
             usd = market.amount(value["usd"]) if value else None  # no price from a bad import
             worth = usd * owned.copies(own["grade"]) if usd else None
-            out.append(own | {"name": w.get("who") or "", "worth": worth})
+            name = " · ".join(x for x in (w.get("who"), w.get("set")) if x)  # one name, two sets
+            out.append(own | {"name": name, "worth": worth})
     return out
 
 
@@ -280,7 +281,7 @@ def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dic
     if total := snipes.get("won", 0) + snipes.get("lost", 0):
         lost = f"{snipes.get('lost', 0)} lost"
         items.append(("Snipes won", f"{snipes.get('won', 0)} of {total}", lost))
-    return reports.stats("Overview", items, empty="Nothing collected yet.")
+    return reports.stats("Overview", items, empty="Nothing to count yet.")
 
 
 def build(db: DB) -> list[dict[str, Any]]:

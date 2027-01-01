@@ -263,7 +263,15 @@ def test_sales_accepted_for_a_printing_count_as_its_psa_10s(env):
         )
     got = section(db, "Price trend by set")
     assert [(p["title"], len(p["points"])) for p in got["panels"]] == [("PKM PSA 10", 4)]
-    # a sibling printing's are its own card: at a steady $500 they leave the level at 100
+    with db.tx() as c:  # its own sold rows are the same card's: at $100 they are twice its usual
+        c.executemany(
+            "INSERT INTO sold VALUES (?, ?, 'psa', '-', 100, ?, 'sale')",
+            [(f"own{n}", want, day(125)) for n in range(10)],
+        )
+    levels = [200, 100, 100, 100, 100]
+    points = section(db, "Price trend by set")["panels"][0]["points"]
+    assert [p["value"] for p in points] == levels
+    # a sibling printing's are its own card: at a steady $500 they leave the levels as they were
     other = db.save_want({"set": "PKM", "who": "Fen Sprite 15/99 foil", "q": "x", "family": want})
     stamp = market.identity(db.want(other))
     with db.tx() as c:
@@ -275,7 +283,7 @@ def test_sales_accepted_for_a_printing_count_as_its_psa_10s(env):
             [(f"q{n}", other, stamp, day(5)) for n in range(40)],
         )
     points = section(db, "Price trend by set")["panels"][0]["points"]
-    assert [p["value"] for p in points] == [100, 100, 100, 100]
+    assert [p["value"] for p in points] == levels
 
 
 def test_an_empty_database_gives_every_section_its_empty_words(env):

@@ -81,6 +81,8 @@ def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, tuple], list[tuple[fl
             if not one or market.identity(one) != key[3]:
                 continue
             name, kind = one.get("set") or "", "psa"
+            if not one.get("family"):  # with its own sold rows they are one card's sales
+                key = (key[0], kind, key[2])
         if kind not in KINDS or key[2].startswith("g") or not name:
             continue
         for r in rows:
@@ -265,7 +267,8 @@ def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dic
         share = f"{_share(done, len(started))}% of the sets started"
         items.append(("Sets completed", f"{done} of {len(started)}", share, "ok" if done else ""))
     if priced := [c["worth"] for c in cards if c["worth"]]:
-        worth = chart.amount(round(sum(priced)), "$")
+        total = sum(priced)  # cents only under $100, as Owned writes it
+        worth = chart.amount(total if total < 100 else round(total), "$")
         items.append(("Owned cards worth", worth, f"{len(priced)} of {len(cards)} cards priced"))
     if gains := _gains(cards):
         note = f"{len(gains)} of {len(cards)} owned cards, paid for in dollars"

@@ -13,7 +13,7 @@
   {{ fkp.text("q", "Search", q, type="search", grow=true, placeholder="Name, set, number or grade", maxlength=120) }}
   {{ fkp.select("sort", "Sort by", sorts, sort) }}
   {{ fkp.check("review", "Matches to review (" ~ pending ~ ")", review) }}
-  {{ fkp.buttons("/reports") }}
+  {{ fkp.buttons("/reports#market") }}
 </form>
 <div class="stack" id="results">
 <div class="stats">
@@ -44,7 +44,7 @@
 {% if links %}<div class="row"><span>Page {{ index }} of {{ pages }}</span>
 {% for link in links %}<a class="btn" href="{{ link.href }}">{{ link.name }}</a>{% endfor %}</div>{% endif %}
 {% else %}
-<div class="panel">{{ fkp.empty("Nothing matches “" ~ q ~ "”" if q else "No matching cards", "Change the search or card selection.", "Clear filters", "/reports") }}</div>
+<div class="panel">{{ fkp.empty("Nothing matches “" ~ q ~ "”" if q else "No matching cards", "Change the search or card selection.", "Clear filters", "/reports#market") }}</div>
 {% endif %}
 </div>
 <details class="panel pad">

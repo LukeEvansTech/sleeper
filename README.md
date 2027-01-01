@@ -333,13 +333,13 @@ active snipe directly in Gixen.
 - **Price trend by set**: a year of sales in 30-day steps, PSA 10 and raw apart, for the six with
   the most sales. A plain median rises when a dearer card happens to sell, so each sale counts as
   a percent of its own card's median price over the year: 100 is a card's usual price. A step
-  needs ten sales, a card five, and a chart four steps. Lower PSA grades and sales of blocked
-  listings are left out.
+  needs ten sales, a card five, and a chart four steps. The sales are those the market reports
+  below count, without the lower PSA grades.
 - **Paid against worth**: the owned cards that gained the most and the least. Only a price paid
   in dollars is compared, since worth is in dollars.
 - **Grading results**: the grades your own cards came back with.
-- **Deals found per set**: eBay listings rated a deal, live or ended, as Deals and Ended count
-  them.
+- **Deals found per set**: the eBay listings on Deals now, and those on Ended that were a deal
+  when last seen or when their alert was sent.
 
 ### Market reports
 

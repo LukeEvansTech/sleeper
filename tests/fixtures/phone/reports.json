@@ -163,7 +163,7 @@
     {
       "kind": "bars",
       "title": "Deals found per set",
-      "note": "3 eBay listings rated a deal since 4 November 2026, ended ones included; 1 live now.",
+      "note": "4 eBay listings found as a deal since 4 November 2026: 1 live now and 3 that have ended. One that left the searches with no end confirmed is not counted.",
       "empty": "No deal found yet.",
       "rows": [
         {
@@ -174,9 +174,9 @@
         },
         {
           "label": "PKM",
-          "value": 1,
-          "text": "1",
-          "share": 0.5
+          "value": 2,
+          "text": "2",
+          "share": 1.0
         }
       ]
     }

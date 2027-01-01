@@ -5,7 +5,6 @@ and deals. Each function here is one section's query and ``build`` puts them in 
 from __future__ import annotations
 
 import datetime as dt
-import math
 import statistics
 from collections import Counter
 from typing import Any
@@ -13,7 +12,7 @@ from typing import Any
 from fastapi import FastAPI
 from fieldkit import chart, pages, reports
 
-from . import checklists, grading, grading_web, match, owned
+from . import checklists, grading, grading_web, market, match, owned
 from . import report_sources as sources
 from .db import DB
 from .trend import SHOWN
@@ -58,36 +57,50 @@ def completion(sets: list[tuple[str, int, int]]) -> dict[str, Any]:
     )
 
 
-def _levels(db: DB, today: dt.date) -> dict[tuple[str, str], dict[int, list[float]]]:
-    """For each set and kind, by how many 30-day spans ago: every sale of the last year as a
-    percent of its own card's median price in that year. A plain median rises when a dearer card
-    happens to sell; this does not. A lower PSA grade is its own market, so it is left out, as is
-    a sale of a listing that was blocked."""
+def _age(day: str, today: dt.date) -> int | None:
+    try:
+        return (today - dt.date.fromisoformat(day)).days
+    except ValueError:
+        return None
+
+
+def _sales(db: DB, today: dt.date) -> dict[tuple[str, str, int, str], list[tuple[float, int]]]:
+    """(set, kind, card, star bucket) -> (price, 30-day spans ago) of its sales in the last year.
+    The sales are the market report's (``market.ledger``): each eBay item once, none of a blocked
+    listing, and those accepted for a printing as its PSA 10s. A lower PSA grade is its own
+    market, so it is left out."""
+    wants = {w["_id"]: w for w in db.wants()}
     names: dict[int, str] = {}
-    for w in db.wants():  # a split print's sales are kept under its family
+    for w in wants.values():  # a split print's sales are kept under its family
         names[w["_id"]] = names[match.comp_id(w)] = w.get("set") or ""
-    sales: dict[tuple[int, str, str], list[tuple[float, int]]] = {}
-    for r in db.all(
-        "SELECT want_id, kind, star, usd, "
-        "CAST(julianday(?) - julianday(date) AS INTEGER) / ? AS age FROM sold "
-        "WHERE usd > 0 AND date <= ? AND julianday(date) > julianday(?) - ? "
-        "AND star NOT LIKE 'g%' AND item_id NOT IN (SELECT item_id FROM blocked)",
-        today.isoformat(),
-        SPAN,
-        today.isoformat(),
-        today.isoformat(),
-        SPAN * SPANS,
-    ):
-        if math.isfinite(r["usd"]):  # an import can carry 1e999
-            sales.setdefault((r["want_id"], r["kind"], r["star"]), []).append((r["usd"], r["age"]))
-    levels: dict[tuple[str, str], dict[int, list[float]]] = {}
-    for (want_id, kind, _), sold in sales.items():
-        if kind not in KINDS or not names.get(want_id) or len(sold) < CARD_SALES:
+    out: dict[tuple[str, str, int, str], list[tuple[float, int]]] = {}
+    for key, rows in market.ledger(db).items():
+        card, kind, star = key[:3]
+        if kind == "extra":  # accepted for one printing, and only while the want is still it
+            one = wants.get(card)
+            if not one or market.identity(one) != key[3]:
+                continue
+            card, kind = match.comp_id(one), "psa"
+        if kind not in KINDS or star.startswith("g") or not names.get(card):
             continue
-        usual = statistics.median(usd for usd, _ in sold)
-        spans = levels.setdefault((names[want_id], kind), {})
-        for usd, age in sold:
-            spans.setdefault(age, []).append(100 * usd / usual)
+        for r in rows:
+            age = _age(r["date"], today)
+            if age is not None and 0 <= age < SPAN * SPANS and market.amount(r["usd"]):
+                out.setdefault((names[card], kind, card, star), []).append((r["usd"], age // SPAN))
+    return out
+
+
+def _levels(db: DB, today: dt.date) -> dict[tuple[str, str], dict[int, list[float]]]:
+    """For each set and kind, by how many 30-day spans ago: every sale as a percent of its own
+    card's median price in the year. A plain median rises when a dearer card happens to sell;
+    this does not."""
+    levels: dict[tuple[str, str], dict[int, list[float]]] = {}
+    for (name, kind, *_), sold in _sales(db, today).items():
+        if len(sold) >= CARD_SALES:
+            usual = statistics.median(usd for usd, _ in sold)
+            spans = levels.setdefault((name, kind), {})
+            for usd, span in sold:
+                spans.setdefault(span, []).append(100 * usd / usual)
     return levels
 
 
@@ -105,8 +118,7 @@ def price_trend(db: DB, today: dt.date) -> dict[str, Any]:
             if len(level) >= DOT_SALES
         ]
         if len(points) >= DOTS:
-            counted = sum(len(level) for level in spans.values() if len(level) >= DOT_SALES)
-            charts.append((-counted, f"{name} {KINDS[kind]}", points))
+            charts.append((-sum(map(len, spans.values())), f"{name} {KINDS[kind]}", points))
     note = (
         f"PSA 10 and raw sales have a chart each, and only the {CHARTS} with the most sales are "
         "shown. Each sale counts as a percent of its own card's median price over the last "
@@ -134,8 +146,8 @@ def _holdings(db: DB) -> list[dict[str, Any]]:
     for w in db.wants():
         if own := mine.get(w["_id"]):
             value = owned.worth(db, w, own)
-            usd = value["usd"] if value else math.nan
-            worth = usd * owned.copies(own["grade"]) if math.isfinite(usd) else None
+            usd = market.amount(value["usd"]) if value else None  # no price from a bad import
+            worth = usd * owned.copies(own["grade"]) if usd else None
             out.append(own | {"name": w.get("who") or "", "worth": worth})
     return out
 
@@ -211,17 +223,24 @@ def grades(db: DB) -> dict[str, Any]:
 
 
 def deals(db: DB) -> dict[str, Any]:
-    """The eBay listings rated a deal, by the set of their want, as Deals and Ended count them."""
+    """The eBay listings found as a deal, by the set of their want: those Deals lists now, and
+    those Ended lists that were a deal when last seen or when their alert was sent."""
     rows = db.all(
-        "SELECT json_extract(w.spec, '$.set') AS name, COUNT(*) AS n, SUM(l.active) AS live, "
-        "date(MIN(l.first_seen)) AS first FROM feed_listings l JOIN wants w ON w.id = l.want_id "
-        f"WHERE l.deal AND {SHOWN} GROUP BY name ORDER BY n DESC, name"
+        "SELECT json_extract(w.spec, '$.set') AS name, COUNT(*) AS n, "
+        "SUM(l.active = 1 AND l.deal = 1) AS live, date(MIN(l.first_seen)) AS first "
+        f"FROM feed_listings l JOIN wants w ON w.id = l.want_id WHERE {SHOWN} AND ("
+        "l.active = 1 AND l.deal = 1 OR (l.deal = 1 OR EXISTS (SELECT 1 FROM alerts a "
+        "WHERE a.item_id = l.item_id AND a.kind = l.kind AND a.deal = 1)) "
+        "AND EXISTS (SELECT 1 FROM outcomes o WHERE o.item_id = l.item_id "
+        "AND o.status IN ('sold', 'unsold'))) GROUP BY name ORDER BY n DESC, name"
     )
     first = min((r["first"] for r in rows if r["first"]), default="")
     since = f" since {dt.date.fromisoformat(first):%-d %B %Y}" if first else ""
+    found, live = sum(r["n"] for r in rows), sum(r["live"] for r in rows)
     note = (
-        f"{pages.count(sum(r['n'] for r in rows), 'eBay listing', sep=True)} rated a deal"
-        f"{since}, ended ones included; {sum(r['live'] or 0 for r in rows)} live now."
+        f"{pages.count(found, 'eBay listing', sep=True)} found as a deal{since}: {live} live now "
+        f"and {found - live} that have ended. One that left the searches with no end confirmed "
+        "is not counted."
     )
     return reports.bars(
         "Deals found per set",

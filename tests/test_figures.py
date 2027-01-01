@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sleeper import checklists, config, figures
+from sleeper import checklists, config, figures, market
 from sleeper import report_sources as sources
 from sleeper.db import DB
 from sleeper.web import create_app
@@ -83,17 +83,28 @@ def seed(db: DB) -> None:
         )
         c.executemany(
             "INSERT INTO listings (item_id, kind, want_id, title, usd, star, first_seen, last_seen, "
-            "active, deal) VALUES (?, 'psa', ?, 't', 9, '-', ?, 'x', ?, ?)",
+            "active, deal, art) VALUES (?, 'psa', ?, 't', 9, '-', ?, 'x', ?, ?, ?)",
             [
-                ("d1", 1, "2026-11-20T09:00:00", 1, 1),
-                ("d2", 1, "2026-11-04T10:00:00", 0, 1),
-                ("d3", 7, "2026-12-01T10:00:00", 0, 1),
-                ("ct4", 1, "2026-10-01T10:00:00", 1, 1),  # CardTrader: on its own card only
-                ("x6", 1, "2026-10-02T10:00:00", 1, 2),  # its photo is another card's
-                ("d5", 7, "2026-10-01T10:00:00", 1, 0),  # no deal
+                ("d1", 1, "2026-11-20T09:00:00", 1, 1, None),  # a live deal
+                ("d2", 1, "2026-11-04T10:00:00", 0, 1, None),  # sold
+                ("d3", 7, "2026-12-01T10:00:00", 0, 1, None),  # ended unsold
+                ("d4", 7, "2026-12-02T10:00:00", 0, 0, None),  # sold, a deal when it was alerted
+                ("ct5", 1, "2026-10-01T10:00:00", 1, 1, None),  # CardTrader: on its own card only
+                ("x6", 1, "2026-10-02T10:00:00", 1, 1, '{"verdict": "differs"}'),  # another card
+                ("x7", 7, "2026-10-03T10:00:00", 0, 1, None),  # left the searches, no end known
+                ("x8", 7, "2026-10-04T10:00:00", 0, 0, None),  # sold, alerted but never a deal
+                ("x9", 7, "2026-10-05T10:00:00", 1, 0, None),  # live, no deal
             ],
         )
-        c.execute("""UPDATE listings SET deal = 1, art = '{"verdict": "differs"}' WHERE deal = 2""")
+        c.executemany(
+            "INSERT INTO outcomes (item_id, status, checked_at, first_checked_at) "
+            "VALUES (?, ?, 'x', 'x')",
+            [("d2", "sold"), ("d3", "unsold"), ("d4", "sold"), ("x7", "on_sale"), ("x8", "sold")],
+        )
+        c.executemany(
+            "INSERT INTO alerts (item_id, kind, usd, deal) VALUES (?, 'psa', 9, ?)",
+            [("d4", 1), ("x8", 0)],
+        )
 
 
 @pytest.fixture
@@ -226,15 +237,31 @@ def test_grading_results_are_my_own_cards(seeded):
     assert got["note"].startswith("Your own cards that came back graded, 4 so far, with 1 more")
 
 
-def test_deals_are_counted_by_set_from_the_feed(seeded):
+def test_deals_are_the_live_ones_and_those_that_ended(seeded):
     got = section(seeded[0], "Deals found per set")
     assert [(r["label"], r["value"], r["text"]) for r in got["rows"]] == [
         ("FIN", 2, "2, 1 live"),
-        ("PKM", 1, "1"),
+        ("PKM", 2, "2"),
     ]
-    assert got["note"] == (
-        "3 eBay listings rated a deal since 4 November 2026, ended ones included; 1 live now."
+    assert got["note"].startswith(
+        "4 eBay listings found as a deal since 4 November 2026: 1 live now and 3 that have ended."
     )
+
+
+def test_sales_accepted_for_a_printing_count_as_its_psa_10s(env):
+    db = env[0]
+    want = db.save_want({"set": "PKM", "who": "Fen Sprite 15/99", "q": "fen sprite"})
+    stamp = market.identity(db.want(want))
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO report_data VALUES (?, 'guide', ?, 0, ?)", (want, stamp, '{"id": "p1"}')
+        )
+        c.executemany(
+            "INSERT INTO report_sales VALUES (?, ?, ?, 'guide', '-', 50, ?, 'sale', 'p1')",
+            [(f"r{n}", want, stamp, day(30 * (n % 4) + 5)) for n in range(40)],
+        )
+    got = section(db, "Price trend by set")
+    assert [(p["title"], len(p["points"])) for p in got["panels"]] == [("PKM PSA 10", 4)]
 
 
 def test_an_empty_database_gives_every_section_its_empty_words(env):

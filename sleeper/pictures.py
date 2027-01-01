@@ -62,8 +62,10 @@ def with_official_art(rows: list[dict], refs_dir: Path) -> list[dict]:
             names = {p.name for p in photos.refs_for(w, refs_dir)}
             wanted[w["_id"]] = names - set(w.get("skip") or [])
         name = r["artd"].get("ref")
+        grade = match.grade_of(r["star"])
+        if psa and grade not in slab_art.WORDS:  # a title's "PSA 9.5", which PSA does not give
+            continue
         if name in wanted[w["_id"]] and NAME.fullmatch(name):
-            grade = match.grade_of(r["star"])
             r["official"] = f"/slab/{w['_id']}/{grade}/{name}" if psa else f"/small/{name}"
     return rows
 

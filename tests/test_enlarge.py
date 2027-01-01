@@ -113,6 +113,8 @@ def test_deals_draws_official_art_only_where_the_photo_matched(env):
     db.run("UPDATE listings SET star = 'g8.5s2' WHERE item_id = '111'")
     db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "match", "ref": "a.jpg"}))
     assert phone_picture(client, "show=all")[0] == f"/slab/{want}/8.5/a.jpg"
+    db.run("UPDATE listings SET star = 'g9.5' WHERE item_id = '111'")
+    assert phone_picture(client, "show=all")[0] == SELLER
     db.run("UPDATE listings SET star = '-', kind = 'raw' WHERE item_id = '111'")
     assert phone_picture(client, "show=all")[0] == "/small/a.jpg"
     db.run("UPDATE listings SET art = ?", json.dumps({"verdict": "unclear", "ref": "a.jpg"}))

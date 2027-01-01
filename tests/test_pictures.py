@@ -3,7 +3,7 @@
 # pylint: disable=missing-function-docstring  # the test names say it
 import os
 
-from sleeper import config, pictures, sweep
+from sleeper import config, pictures, slab_art, sweep
 from test_enlarge import (  # noqa: F401  pylint: disable=unused-import
     IMG,
     FakeBrowser,
@@ -96,6 +96,58 @@ def test_a_card_art_is_served_small_and_made_again_when_the_art_changes(env):
     assert max(Image.open(small).size) == 420
     assert client.get("/small/none.png").status_code == 404
     assert client.get("/small/..%2Fsleeper.db").status_code == 404
+
+
+def test_a_slab_is_drawn_for_a_known_want_grade_and_art_only(env):
+    import io  # pylint: disable=import-outside-toplevel
+
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    db, client, _run = env
+    want = db.wants()[0]
+    db.save_want({k: v for k, v in want.items() if k[0] != "_"} | {"who": "Pokémon ★"}, want["_id"])
+    refs = config.load().refs_dir
+    Image.new("RGB", (300, 420), "green").save(refs / "ZZX_001.png")
+    (refs / "bad.png").write_bytes(b"x")
+    base = f"/slab/{want['_id']}"
+    got = client.get(f"{base}/8.5/ZZX_001.png")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/jpeg"
+    drawn = Image.open(io.BytesIO(got.content)).convert("RGB")
+    assert drawn.size == (750, 1050)
+    red, green, blue = drawn.getpixel((375, 630))  # the card, under the label
+    assert green > 100 > red and green > blue
+    for path in (
+        f"{base}/11/ZZX_001.png",
+        f"{base}/10/none.png",
+        f"{base}/10/bad.png",
+        "/slab/99999/10/ZZX_001.png",
+        f"{base}/10/..%2Fsleeper.db",
+    ):
+        assert client.get(path).status_code == 404, path
+
+
+def test_a_name_on_a_slab_never_reaches_the_grade():
+    from PIL import ImageFont  # pylint: disable=import-outside-toplevel
+
+    font = ImageFont.load_default(40)
+    for name in ("Mewtwo WOTC Promo 3", "W" * 60, "Summon: Bahamut FIN #356 Borderless", "Mew"):
+        lines = slab_art._lines(name, font, 440)  # pylint: disable=protected-access
+        assert 1 <= len(lines) <= 2 and max(map(font.getlength, lines)) <= 440, lines
+
+
+def test_a_sideways_card_is_drawn_whole_and_stars_stay_on_the_label(tmp_path):
+    import io  # pylint: disable=import-outside-toplevel
+
+    from PIL import Image  # pylint: disable=import-outside-toplevel
+
+    wide = Image.new("RGB", (420, 300), "green")
+    wide.paste("red", (0, 0, 60, 300))
+    wide.save(tmp_path / "wide.png")
+    drawn = Image.open(io.BytesIO(slab_art.draw(tmp_path / "wide.png", "Edward", "10") or b""))
+    foot = drawn.convert("RGB").getpixel((375, 990))  # the left edge of the card, now at the foot
+    assert isinstance(foot, tuple) and foot[0] > 200 > 60 > foot[1]
+    stars = slab_art._plain("Edward Elric · 012 SR★★")  # pylint: disable=protected-access
+    assert stars == "EDWARD ELRIC 012 SR**"
 
 
 def test_browse_adds_a_gallery_after_a_browser_search(env):

@@ -10,10 +10,10 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fieldkit import images
 
-from . import photos
+from . import match, photos, slab, slab_art
 from .db import DB
 
 log = logging.getLogger(__name__)
@@ -49,20 +49,34 @@ def with_card_art(rows: list[dict], refs_dir: Path) -> list[dict]:
 
 def with_official_art(rows: list[dict], refs_dir: Path) -> list[dict]:
     """Draw a listing as its card's official art, only where the photo check matched the two: any
-    other listing keeps the seller's photo, which may show a different card."""
+    other listing keeps the seller's photo, which may show a different card. A slab is drawn in its
+    case, and an unclear check is enough for one: glare and the case itself spoil many of them."""
     wanted: dict[int, set[str]] = {}  # the art of each want, read once however many listings it has
     for r in rows:
         # A verdict is kept when the seller changes the photo, and when another want takes the listing.
-        if r["artd"].get("verdict") != "match" or r.get("changed_photo"):
+        psa, verdict = r["kind"] == "psa", r["artd"].get("verdict")
+        if not (verdict == "match" or psa and verdict == "unclear") or r.get("changed_photo"):
             continue
         w = r["want"]
         if w["_id"] not in wanted:
             names = {p.name for p in photos.refs_for(w, refs_dir)}
             wanted[w["_id"]] = names - set(w.get("skip") or [])
         name = r["artd"].get("ref")
+        grade = match.grade_of(r["star"])
+        if psa and (grade not in slab_art.WORDS or _not_that_slab(r)):
+            continue  # not in WORDS: a title's "PSA 9.5", which PSA does not give
         if name in wanted[w["_id"]] and NAME.fullmatch(name):
-            r["official"] = f"/small/{name}"
+            r["official"] = f"/slab/{w['_id']}/{grade}/{name}" if psa else f"/small/{name}"
     return rows
+
+
+def _not_that_slab(r: dict) -> bool:
+    """Did the label check see a bare card, or a label that is not the grade being sold?"""
+    read = json.loads(r.get("slab") or "{}")
+    if read.get("hold") or not read.get("sure"):  # no sure read yet says nothing against it
+        return bool(read.get("hold"))
+    other = slab.grade_of(read) not in (None, float(match.grade_of(r["star"])))
+    return other or bool(slab.wrong(read, r["want"], r["star"]))
 
 
 def url(r: dict, size: int = SIZE) -> str:
@@ -219,9 +233,10 @@ def size(img_dir: Path) -> int:
     return total
 
 
-def add_small(app: FastAPI, refs_dir: Path, small_dir: Path) -> None:
+def add_art(app: FastAPI, db: DB, refs_dir: Path, small_dir: Path) -> None:
     """GET /small/<name>: a card's official art shrunk for a grid of hundreds, made on first
-    asking and again when the art file is newer. The full file stays at /refs/<name>."""
+    asking and again when the art file is newer. The full file stays at /refs/<name>.
+    GET /slab/<want>/<grade>/<name>: the same art drawn as a PSA slab of that grade."""
 
     @app.get("/small/{name}")
     def small(request: Request, name: str):
@@ -237,3 +252,16 @@ def add_small(app: FastAPI, refs_dir: Path, small_dir: Path) -> None:
             tmp.write_bytes(made)
             tmp.replace(out)  # whole or not at all: two phones may ask at once
         return images.response(request, out, max_age=86400, media_type="image/jpeg")
+
+    @app.get("/slab/{want_id}/{grade}/{name}")
+    def slab_picture(want_id: int, grade: str, name: str):
+        src, want = refs_dir / name, db.want(want_id)
+        if not want or grade not in slab_art.WORDS or not NAME.match(name) or not src.is_file():
+            raise HTTPException(404, "no such image")
+        # shortcut: drawn on each asking (70 ms), keep files as /small does if slabs fill a page
+        made = slab_art.draw(src, want["who"], grade)
+        if made is None:
+            raise HTTPException(404, "no such image")
+        return Response(
+            made, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}
+        )

@@ -150,8 +150,11 @@ def _holdings(db: DB) -> list[dict[str, Any]]:
         if own := mine.get(w["_id"]):
             value = owned.worth(db, w, own)
             usd = market.amount(value["usd"]) if value else None  # no price from a bad import
-            worth = usd * owned.copies(own["grade"]) if usd else None
-            name = " · ".join(x for x in (w.get("who"), w.get("set")) if x)  # one name, two sets
+            # to the cent, so a gain is the difference of the two amounts shown
+            worth = round(usd * owned.copies(own["grade"]), 2) if usd else None
+            name = " · ".join(
+                str(x) for x in (w.get("who"), w.get("set")) if x
+            )  # one name, two sets
             out.append(own | {"name": name, "worth": worth})
     return out
 

@@ -979,7 +979,7 @@ def _sweep(  # pylint: disable=too-many-arguments,too-many-positional-arguments
             error=cut or None,
             common=s.common if full and notify_on else None,
             noun="sweep" if full and not cut else "part sweep",  # only a whole one clears the mark
-            open="runs",
+            **health.ALERTS,
         )
         if not answered:  # only now: a failed run that read something alerts twice for eBay
             health.other_reads(db, run_id, uniq, searched, failed)

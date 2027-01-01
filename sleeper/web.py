@@ -416,6 +416,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
         db=db,
         schedule=s.schedule,
         tz=s.common.timezone,
+        sources=health.SOURCES,
     )
 
     def listed(  # pylint: disable=too-many-arguments,too-many-positional-arguments

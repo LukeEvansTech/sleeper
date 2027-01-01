@@ -696,7 +696,7 @@ def create_app(s: Settings, db: DB | None = None, start_scheduler: bool = False)
     printings.add_routes(app, db, s)
     views.add_routes(app, tpl.env, db, page, s.common)
     catalogue_web.add_routes(app, db, s, page)
-    reports.add_routes(app, db, s, page, start_scheduler)
+    reports.add_routes(app, db, s, page, start_scheduler, tpl)
     snipes_web.add_routes(app, db, s, page, local_bids=local_bids)
 
     @app.get("/wants", response_class=HTMLResponse)

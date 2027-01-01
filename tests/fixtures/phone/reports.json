@@ -1,0 +1,184 @@
+{
+  "generated": "2026-12-18T12:00:00Z",
+  "sections": [
+    {
+      "kind": "stats",
+      "title": "Overview",
+      "empty": "Nothing to count yet.",
+      "items": [
+        {
+          "label": "Sets started",
+          "value": "2 of 21",
+          "note": "10% of the sets with a checklist"
+        },
+        {
+          "label": "Sets completed",
+          "value": "1 of 2",
+          "note": "50% of the sets started",
+          "tone": "ok"
+        },
+        {
+          "label": "Owned cards worth",
+          "value": "$110",
+          "note": "3 of 4 cards priced"
+        },
+        {
+          "label": "Gain since bought",
+          "value": "+$29.50",
+          "note": "2 of 4 owned cards, paid for in dollars"
+        },
+        {
+          "label": "Grading cost",
+          "value": "$100.50",
+          "note": "cost entered for 1 of 2 submissions"
+        },
+        {
+          "label": "Snipes won",
+          "value": "1 of 3",
+          "note": "2 lost"
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Set completion",
+      "note": "Each set with a checklist and a card held. The 21 checklists are the special printings of Final Fantasy and Avatar: The Last Airbender. Other sets have none.",
+      "empty": "No set with a checklist has a card held yet.",
+      "rows": [
+        {
+          "label": "FIN Borderless towns #310-314",
+          "value": 100,
+          "text": "5 of 5 (100%)",
+          "share": 1.0,
+          "tone": "ok"
+        },
+        {
+          "label": "FIC Borderless summons #194-200",
+          "value": 14,
+          "text": "1 of 7 (14%)",
+          "share": 0.14
+        }
+      ]
+    },
+    {
+      "kind": "trend",
+      "title": "Price trend by set",
+      "note": "PSA 10 and raw sales have a chart each, and only the 6 with the most sales are shown. Each sale counts as a percent of its own card's median price over the last 360 days, so 100 is a card's usual price and a dearer card selling does not lift the line. A dot is the median of 30 days of sales, 10 or more. Cards with fewer than 5 sales and lower PSA grades are left out.",
+      "empty": "Not enough sales yet to show a trend.",
+      "panels": [
+        {
+          "title": "FIN PSA 10",
+          "sentence": "Median price level over the last 90 days is 110, up 38% on the 90 days before (3 and 3 months of sales).",
+          "tone": "plain",
+          "emptyText": "Not enough sales yet to show a trend.",
+          "points": [
+            {
+              "at": "2026-07-21",
+              "value": 80.0,
+              "label": "21 Jul 2026 · 80 · 10 sales in the 30 days to then"
+            },
+            {
+              "at": "2026-08-20",
+              "value": 80.0,
+              "label": "20 Aug 2026 · 80 · 10 sales in the 30 days to then"
+            },
+            {
+              "at": "2026-09-19",
+              "value": 100.0,
+              "label": "19 Sep 2026 · 100 · 10 sales in the 30 days to then"
+            },
+            {
+              "at": "2026-10-19",
+              "value": 100.0,
+              "label": "19 Oct 2026 · 100 · 10 sales in the 30 days to then"
+            },
+            {
+              "at": "2026-11-18",
+              "value": 120.0,
+              "label": "18 Nov 2026 · 120 · 10 sales in the 30 days to then"
+            },
+            {
+              "at": "2026-12-18",
+              "value": 110.0,
+              "label": "18 Dec 2026 · 110 · 20 sales in the 30 days to then"
+            }
+          ],
+          "ticks": [
+            {
+              "value": 80,
+              "label": "80"
+            },
+            {
+              "value": 90,
+              "label": "90"
+            },
+            {
+              "value": 100,
+              "label": "100"
+            },
+            {
+              "value": 110,
+              "label": "110"
+            },
+            {
+              "value": 120,
+              "label": "120"
+            }
+          ],
+          "refs": []
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Paid against worth",
+      "note": "Covers 2 of 4 owned cards, those with a price paid in dollars and a worth. Left out: 1 card paid for in another currency. Worth is recent PSA 10 sales, else Collectr's market price, for every copy held.",
+      "empty": "No owned card has a price paid in dollars and a worth yet. Enter what you paid on Owned.",
+      "head": ["Card", "Paid", "Worth", "Gain"],
+      "rows": [
+        ["Brassle Summon FIC #194 · FIN", "$20", "$50", "+$30 (+150%)"],
+        ["Tin Heron 12/99 · PKM", "$20.50", "$20", "-$0.50 (-2%)"]
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Grading results",
+      "note": "Your own cards that came back graded, 4 so far, with 1 more in grading. Other people's cards are left out.",
+      "empty": "No card has come back graded yet.",
+      "rows": [
+        {
+          "label": "PSA 10",
+          "value": 3,
+          "text": "3",
+          "share": 1.0
+        },
+        {
+          "label": "PSA 9",
+          "value": 1,
+          "text": "1",
+          "share": 0.3333
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Deals found per set",
+      "note": "4 eBay listings found as a deal since 4 November 2026: 1 live now and 3 that have ended. One that left the searches with no end confirmed is not counted.",
+      "empty": "No deal found yet.",
+      "rows": [
+        {
+          "label": "FIN",
+          "value": 2,
+          "text": "2, 1 live",
+          "share": 1.0
+        },
+        {
+          "label": "PKM",
+          "value": 2,
+          "text": "2",
+          "share": 1.0
+        }
+      ]
+    }
+  ]
+}

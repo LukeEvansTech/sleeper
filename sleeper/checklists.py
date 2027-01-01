@@ -139,6 +139,37 @@ def loose(db: DB, *, include_returned: bool = False) -> dict[tuple[str, str], st
     return {k: WORDS[grading.STATE_WORDS[v]] for k, v in best.items()}
 
 
+def _by_key(wants: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    by_key: dict[tuple[str, str], list[dict]] = {}
+    for w in wants:
+        if k := key(w):
+            by_key.setdefault(k, []).append(w)
+    return by_key
+
+
+def _cards(sub: dict, by_key: Mapping, copies: Mapping) -> list[tuple[dict, list[dict], str]]:
+    """Each card of a sub-set with the wants that name it and the word of a copy linked to none."""
+    ks = [(c["set"].upper(), c["n"].lower()) for c in sub["cards"]]
+    return [(c, by_key.get(k, []), copies.get(k, "")) for c, k in zip(sub["cards"], ks)]
+
+
+def _held(cards: list, held: Mapping[int, str], owned: Mapping[int, dict]) -> int:
+    """How many of those cards I hold, a card once: the N of "N of M held"."""
+    return sum(bool(word) or any(mark(w["_id"], held, owned) for w in ws) for _, ws, word in cards)
+
+
+def progress(
+    wants: list[dict],
+    held: Mapping[int, str],
+    owned: Mapping[int, dict],
+    copies: Mapping[tuple[str, str], str],
+) -> list[tuple[str, int, int]]:
+    """(title, cards held, cards) of every sub-set, counted as ``view`` counts "N of M held"."""
+    by_key = _by_key(wants)
+    subs = [(sub["title"], _cards(sub, by_key, copies)) for sub in load()]
+    return [(title, _held(cards, held, owned), len(cards)) for title, cards in subs]
+
+
 def view(  # pylint: disable=too-many-arguments,too-many-locals
     wants: list[dict],
     held: dict[int, str],
@@ -171,20 +202,14 @@ def view(  # pylint: disable=too-many-arguments,too-many-locals
         done = word == SLAB if marks else False
         return t | {"caption": word if marks else "", "closed": done or t["closed"] and not word}
 
-    by_key: dict[tuple[str, str], list[dict]] = {}
-    for w in wants:
-        if k := key(w):
-            by_key.setdefault(k, []).append(w)
+    by_key = _by_key(wants)
     shown, out = set(), {}  # type: ignore[var-annotated]
     for sub in load():
-        ks = [(c["set"].upper(), c["n"].lower()) for c in sub["cards"]]
-        cards = [(c, by_key.get(k, []), copies.get(k, "")) for c, k in zip(sub["cards"], ks)]
+        cards = _cards(sub, by_key, copies)
         if not any(ws or (word and opens) for _, ws, word in cards):
             continue
-        tiles, held_n = [], 0
+        tiles, held_n = [], _held(cards, held, owned)
         for c, ws, word in cards:
-            words = [furthest(mark(w["_id"], held, owned), word) for w in ws] or [word]
-            held_n += any(words)
             for w in ws:  # a foil and a plain want for one card: both shown
                 shown.add(w["_id"])
                 t = want_tile(w, word)

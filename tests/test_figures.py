@@ -48,7 +48,9 @@ def seed(db: DB) -> None:
     sold += [(2, "psa", 1000, 10)] * 10  # a dearer card that sold only lately, at its usual price
     sold += [(1, "raw", 9, 10)] * 3  # too few sales of the card to say what is usual
     sold += [(7, "psa", 60, 10)] * 5  # too few in the 30 days for a dot
-    rows = [(f"s{i}", w, kind, "-", usd, day(age)) for i, (w, kind, usd, age) in enumerate(sold)]
+    rows: list[tuple] = [
+        (f"s{i}", w, kind, "-", usd, day(age)) for i, (w, kind, usd, age) in enumerate(sold)
+    ]
     # none of these is a PSA 10 sale to count: a lower grade, blocked listings, no real price
     rows += [(f"g{i}", 1, "psa", "g9", 1, day(10)) for i in range(10)]
     rows += [(f"b{i}", 1, "psa", "-", 1, day(10)) for i in range(10)]

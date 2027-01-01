@@ -134,8 +134,8 @@ def _holdings(db: DB) -> list[dict[str, Any]]:
     for w in db.wants():
         if own := mine.get(w["_id"]):
             value = owned.worth(db, w, own)
-            known = value and math.isfinite(value["usd"])
-            worth = value["usd"] * owned.copies(own["grade"]) if known else None
+            usd = value["usd"] if value else math.nan
+            worth = usd * owned.copies(own["grade"]) if math.isfinite(usd) else None
             out.append(own | {"name": w.get("who") or "", "worth": worth})
     return out
 

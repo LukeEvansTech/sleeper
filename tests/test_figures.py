@@ -118,7 +118,7 @@ def test_the_overview_has_a_tile_for_each_figure(seeded):
         },
         {"label": "Owned cards worth", "value": "$110", "note": "3 of 4 cards priced"},
         {
-            "label": "Gain on what was paid",
+            "label": "Gain since bought",
             "value": "+$20",
             "note": "2 of 4 owned cards, paid for in dollars",
         },

@@ -65,10 +65,10 @@ def completion(sets: list[tuple[str, int, int]]) -> dict[str, Any]:
     )
 
 
-def price_trend(db: DB, today: dt.date) -> dict[str, Any]:
-    """Prices over a year, one chart for each set and kind with enough sales. A plain median moves
-    when the cards sold change, so each sale counts as a percent of its own card's median price:
-    the line is then the price of the same cards, whichever sold."""
+def _levels(db: DB, today: dt.date) -> dict[tuple[str, str], dict[int, list[float]]]:
+    """For each set and kind, by how many 30-day spans ago: every sale of the last year as a
+    percent of its own card's median price in that year. A plain median moves when the cards sold
+    change; this is the price of the same cards, whichever sold."""
     names: dict[int, str] = {}
     for w in db.wants():  # a split print's sales are kept under its family
         names[w["_id"]] = names[match.comp_id(w)] = w.get("set") or ""
@@ -92,8 +92,13 @@ def price_trend(db: DB, today: dt.date) -> dict[str, Any]:
         spans = levels.setdefault((names[want_id], kind), {})
         for usd, age in sold:
             spans.setdefault(age, []).append(100 * usd / usual)
+    return levels
+
+
+def price_trend(db: DB, today: dt.date) -> dict[str, Any]:
+    """Prices over a year, one chart for each set and kind with enough sales, the busiest first."""
     charts = []
-    for (name, kind), spans in levels.items():
+    for (name, kind), spans in _levels(db, today).items():
         points = [
             (
                 today - dt.timedelta(days=SPAN * age),
@@ -167,7 +172,7 @@ def paid_against_worth(cards: list[dict[str, Any]]) -> dict[str, Any]:
             name,
             chart.amount(paid, "$"),
             chart.amount(round(worth), "$"),
-            _signed(worth - paid) + (f" ({_share(worth - paid, paid):+}%)" if paid else ""),
+            _signed(worth - paid) + (f" ({_share(worth - paid, paid):+,}%)" if paid else ""),
         )
         for name, paid, worth in (gains[:ROWS] + gains[-ROWS:] if cut else gains)
     ]
@@ -238,11 +243,11 @@ def deals(db: DB) -> dict[str, Any]:
 def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dict[str, Any]:
     """The headline figures, a tile for each that has something behind it."""
     items: list[tuple] = []
-    started = [(n, of) for _, n, of in sets if n]
+    started = [n == of for _, n, of in sets if n]  # True for a set that is complete
     if started:
         share = f"{_share(len(started), len(sets))}% of the sets with a checklist"
         items.append(("Sets started", f"{len(started)} of {len(sets)}", share))
-        done = sum(n == of for n, of in started)
+        done = sum(started)
         share = f"{_share(done, len(started))}% of the sets started"
         items.append(("Sets completed", f"{done} of {len(started)}", share, "ok" if done else ""))
     if cards:
@@ -250,9 +255,8 @@ def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dic
         worth = chart.amount(round(sum(priced)), "$")
         items.append(("Owned cards worth", worth, f"{len(priced)} of {len(cards)} cards priced"))
     if gains := _gains(cards):
-        paid, worth = sum(g[1] for g in gains), sum(g[2] for g in gains)
         note = f"{len(gains)} of {len(cards)} owned cards, paid for in dollars"
-        items.append(("Gain on what was paid", _signed(worth - paid), note))
+        items.append(("Gain since bought", _signed(sum(g[2] - g[1] for g in gains)), note))
     cost = db.one("SELECT COUNT(cost) AS n, SUM(cost) AS usd, COUNT(*) AS every FROM submissions")
     if cost["n"]:
         note = f"cost entered for {cost['n']} of {cost['every']} submissions"
@@ -261,9 +265,10 @@ def overview(db: DB, sets: list[tuple[str, int, int]], cards: list[dict]) -> dic
         r["result"]: r["n"]
         for r in db.all("SELECT result, COUNT(*) AS n FROM snipe_results GROUP BY result")
     }
-    won, lost = snipes.get("won", 0), snipes.get("lost", 0)
-    if won + lost:
-        items.append(("Snipes won", f"{won} of {won + lost}", f"{lost} lost"))
+    if total := snipes.get("won", 0) + snipes.get("lost", 0):
+        items.append(
+            ("Snipes won", f"{snipes.get('won', 0)} of {total}", f"{snipes.get('lost', 0)} lost")
+        )
     return reports.stats("Overview", items, empty="Nothing collected yet.")
 
 

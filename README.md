@@ -320,9 +320,28 @@ result, wait at least five minutes and confirm the bid has ended or is absent be
 releasing. Release clears the reservation in Sleeper. Cancel or change an
 active snipe directly in Gixen.
 
-## Market reports
+## Reports
 
-Open `/reports` and choose Owned or Active wants. The report compares median sale prices over
+`/reports` opens with figures about the collection, and the phone reads the same sections from
+`GET /api/v1/reports`:
+
+- **Overview**: sets started and completed, what the owned cards are worth, the gain since they
+  were bought, what grading has cost and snipes won. A tile is left out until there is something
+  to count.
+- **Set completion**: the share held of each set with a checklist and a card held, counted as
+  Wanted counts "N of M held". Only the special printings in `sleeper/checklists.json` have one.
+- **Price trend by set**: a year of sales in 30-day steps, graded and raw apart, for the six with
+  the most sales. A plain median moves when dearer cards happen to sell, so each sale counts as a
+  percent of its own card's median price over the year: 100 is a card's usual price. A step needs
+  ten sales, a card five, and a chart four steps.
+- **Paid against worth**: the owned cards that gained and lost the most. Only a price paid in
+  dollars is compared, since worth is in dollars.
+- **Grading results**: the grades your own cards came back with.
+- **Deals found per set**: eBay listings rated a deal, live or ended.
+
+### Market reports
+
+Under the figures, choose Owned or Active wants. The report compares median sale prices over
 7, 30 and 90 days with the preceding periods of the same length. A change needs at least two
 sales in each period. The sale count and time since the last sale show how much evidence there is.
 A difference of more than 20% from a linked guide price prompts a price check.
@@ -472,6 +491,7 @@ address or name to `SLEEPER_ALLOWED_HOSTS`. `/health` and `/metrics` answer unde
 | `GET /api/v1/ended`                      | Ended deals, newest first. Pass `next_offset` as `offset` for more. Counts cover all matching deals.                            |
 | `GET /api/v1/wants`                      | Every want not owned, by set and card number, with its live listing and deal counts, `neverMatches` and `duplicateCards`.       |
 | `GET /api/v1/wants/<id>/explain`         | Runs the searches of one want now and gives, row by row, whether it was kept and if not which rule dropped it.                  |
+| `GET /api/v1/reports`                    | The figures at the top of Reports as sections: tiles, bars, a chart for each price trend and a table.                           |
 | `GET /health`                            | Process is up.                                                                                                                  |
 | `GET /metrics`                           | `sleeper_last_success_timestamp_seconds` and friends, for alerting.                                                             |
 

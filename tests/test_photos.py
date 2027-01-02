@@ -187,13 +187,27 @@ def test_card_in_a_noisy_slab_matches_without_changing_the_scan(tmp_path, monkey
     original = photo.read_bytes()
     w = {"refs": ["art.png"]}
     score = photos.score(photo, s.refs_dir / "art.png")
-    art = {"verdict": "unclear", "score": score, "ref": "art.png", "photo": photo.name}
+    assert photos.DIFFERS <= score < photos.MATCH
+    art = {
+        "verdict": "unclear",
+        "score": score,
+        "ref": "art.png",
+        "photo": photo.name,
+        "retry": True,
+    }
     result = photos.recheck_slab(w, s, art)
     assert result["verdict"] == "match" and result["score"] >= photos.MATCH
     assert result["score"] > score and result["photo"] == photo.name
+    assert not result["retry"]  # even if there was no budget for a gallery call
     assert photo.read_bytes() == original
-    cv2.imwrite(str(photo), np.zeros_like(scan))
-    assert photos.recheck_slab(w, s, art)["verdict"] == "unclear"
+    # Keep the header and rules area but replace the illustration.
+    card[100:500, 30:570] = 0
+    cv2.imwrite(str(photo), scan)
+    failed = photos.recheck_slab(w, s, art)
+    assert failed["verdict"] == "unclear" and failed["retry"]
+    photo.unlink()
+    missing = photos.recheck_slab(w, s, art | {"retry": False})
+    assert missing["retry"] and not missing.get("crop_checked")
 
 
 def test_card_crop_cannot_override_another_print_or_skipped_art(tmp_path, monkeypatch):
@@ -201,6 +215,7 @@ def test_card_crop_cannot_override_another_print_or_skipped_art(tmp_path, monkey
     scores = {"UE09BT_FMA-1-090_p1": 80, "UE09BT_FMA-1-090": 200}
     setup(tmp_path, scores, monkeypatch)
     s = config.load()
+    monkeypatch.setattr("cv2.imread", lambda *_: object())
     monkeypatch.setattr(photos, "_card", lambda *_: object())
     art = {"verdict": "unclear", "score": 27, "ref": LUST["refs"][0], "photo": "1.jpg"}
     assert photos.recheck_slab(LUST, s, art)["verdict"] == "unclear"

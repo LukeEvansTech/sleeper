@@ -380,10 +380,8 @@ def _compare(a, b, *, locate: bool = False):
     h, w = a.shape
     # A strip of shared text alone cannot locate the card reliably.
     points = src[mask.ravel() != 0, 0] / (w, h)
-    if (
-        np.ptp(points, axis=0).min() < 0.25
-        or not ((points[:, 1] > 0.15) & (points[:, 1] < 0.55)).any()
-    ):
+    interior = ((points > (0.1, 0.15)) & (points < (0.9, 0.55))).all(axis=1)
+    if np.ptp(points, axis=0).min() < 0.25 or interior.sum() < 3:
         return count, None
     corners = np.array([[[0, 0], [w, 0], [w, h], [0, h]]], dtype=np.float32)
     return count, cv2.perspectiveTransform(corners, matrix)[0]
@@ -398,18 +396,18 @@ def score(photo: Path | np.ndarray, ref: Path, side: int | None = None) -> int:
     b = cv2.imread(str(photo), cv2.IMREAD_GRAYSCALE) if isinstance(photo, Path) else photo
     if a is None or b is None:
         return -1
-    return _compare(_fit(a, side), _fit(b))[0]
+    # A crop can enlarge shared rules text too. Require support inside the drawing again
+    # before calling it a match. Keep the separate equal-size comparisons of prints unchanged.
+    crop = not isinstance(photo, Path) and side is None
+    count, corners = _compare(_fit(a, side), _fit(b), locate=crop)
+    return 0 if crop and corners is None else count
 
 
-def _card(photo: Path, ref: Path):
+def _card(a, b):
     """Use the first pass to locate the card, then take those pixels from the original scan."""
     import cv2
     import numpy as np
 
-    a = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
-    b = cv2.imread(str(photo), cv2.IMREAD_GRAYSCALE)
-    if a is None or b is None:
-        return None
     fitted = _fit(b)
     _, corners = _compare(_fit(a), fitted, locate=True)
     if corners is None or not np.isfinite(corners).all() or not cv2.isContourConvex(corners):
@@ -427,17 +425,25 @@ def _card(photo: Path, ref: Path):
 
 def recheck_slab(w: dict, s: Settings, art: dict) -> dict:
     """Only promote a corroborated match. Preserve the original photo and the gallery decision."""
-    checked = art | {"crop_checked": True}
+    import cv2
+
     own = refs_for(w, s.refs_dir)
     refs = own + listed_prints(w, s.refs_dir, own)
     ref = next((r for r in refs if r.name == art.get("ref")), None)
-    if not ref or ref.name in (w.get("skip") or []) or not art.get("photo"):
-        return checked
-    card = _card(s.photos_dir / art["photo"], ref)
+    if not ref or not art.get("photo"):
+        return art | {"retry": True}
+    if ref.name in (w.get("skip") or []):
+        return art | {"crop_checked": True}
+    a = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
+    b = cv2.imread(str(s.photos_dir / art["photo"]), cv2.IMREAD_GRAYSCALE)
+    if a is None or b is None:
+        return art | {"retry": True}
+    checked = art | {"crop_checked": True}
+    card = _card(a, b)
     if card is not None:
         result = _judge(w, card, refs, s.refs_dir)
         if result["verdict"] == "match" and result["ref"] == ref.name:
-            return checked | result
+            return checked | result | {"retry": False}
     return checked
 
 

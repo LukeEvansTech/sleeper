@@ -463,3 +463,48 @@ def test_an_old_cache_entry_waits_for_its_regular_refresh(env, monkeypatch):
         ["Final Fantasy", "FIC #212"],
     ]
     assert not asked
+
+
+def test_only_unchanged_unclear_psa_scans_get_a_second_look(env, monkeypatch):
+    db, s, _ = env
+    wants = {w["_id"]: w for w in db.wants()}
+    refs = photos.cache_key(s, wants[1], wants)
+    for item, kind, verdict in [
+        ("1", "psa", "unclear"),
+        ("2", "psa", "differs"),
+        ("3", "raw", "unclear"),
+        ("4", "psa", "unclear"),
+    ]:
+        listing(db, item, "Terra Surge Foil #212", deal=1, kind=kind)
+        art = {"verdict": verdict, "photo": item + ".jpg", "refs": refs}
+        db.run(
+            "UPDATE listings SET art = ?, changed_photo = ? WHERE item_id = ?",
+            json.dumps(art),
+            item == "4",
+            item,
+        )
+    listing(db, "5", "Terra Surge Foil #212", deal=1, kind="psa")
+    calls = []
+
+    def first_pass(_w, item, *_args):
+        assert item in ("5", "5_0")  # no repeat downloads or gallery calls for saved checks
+        if item == "5":
+            return {"verdict": "differs", "score": 5, "photo": "5.jpg"}
+        return {"verdict": "unclear", "score": 27, "photo": item + ".jpg"}
+
+    def crop(_w, _s, art):
+        calls.append(art["photo"])
+        return art | {
+            "crop_checked": True,
+            "verdict": "match" if art["photo"] == "1.jpg" else "unclear",
+        }
+
+    monkeypatch.setattr(photos, "check", first_pass)
+    monkeypatch.setattr(photos, "recheck_slab", crop)
+    gallery = Browser([])
+    monkeypatch.setattr(gallery, "item_photos", lambda _: ["https://example.test/5.jpg"])
+    for _ in range(2):
+        sweep.photo_check(db, s, gallery, wants, 1)
+    assert sorted(calls) == ["1.jpg", "5_0.jpg"]
+    saved = json.loads(db.one("SELECT art FROM listings WHERE item_id = '1'")["art"])
+    assert saved["verdict"] == "match" and saved["refs"] == refs

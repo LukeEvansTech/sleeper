@@ -17,12 +17,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import match
 from .config import Settings
 from .match import PRINT_ID, card_numbers
 from .printing_data import UA_TAGS
 from .printing_data import face as _face
+
+if TYPE_CHECKING:
+    import numpy as np
 
 MATCH, DIFFERS = 40, 15  # inlier thresholds: >= MATCH same art, < DIFFERS different art
 SMALL_REF = 400  # px on the long side
@@ -346,36 +350,95 @@ def download(src: str, dest: Path) -> Path | None:
         return None
 
 
-def score(photo: Path, ref: Path, side: int | None = None) -> int:
+def _fit(image, side: int | None = None):
+    import cv2
+
+    scale = (side or 1000) / max(image.shape)
+    return cv2.resize(image, None, fx=scale, fy=scale) if side or scale < 1 else image
+
+
+def _compare(a, b, *, locate: bool = False):
+    """Return the score and, when the matches span the card, its location in the photo."""
+    import cv2
+    import numpy as np
+
+    orb = cv2.ORB_create(3000)  # type: ignore[attr-defined]
+    ka, da = orb.detectAndCompute(a, None)
+    kb, db = orb.detectAndCompute(b, None)
+    if da is None or db is None or len(ka) < 10 or len(kb) < 10:
+        return 0, None
+    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da, db, k=2)
+    good = [m for m, n in (p for p in pairs if len(p) == 2) if m.distance < 0.75 * n.distance]
+    if len(good) < 8:
+        return len(good), None
+    src = np.array([ka[m.queryIdx].pt for m in good], dtype=np.float32).reshape((-1, 1, 2))
+    dst = np.array([kb[m.trainIdx].pt for m in good], dtype=np.float32).reshape((-1, 1, 2))
+    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, 6.0)
+    count = int(mask.sum()) if mask is not None else 0
+    if not locate or matrix is None or count < DIFFERS:
+        return count, None
+    h, w = a.shape
+    # A strip of shared text alone cannot locate the card reliably.
+    points = src[mask.ravel() != 0, 0] / (w, h)
+    if (
+        np.ptp(points, axis=0).min() < 0.25
+        or not ((points[:, 1] > 0.15) & (points[:, 1] < 0.55)).any()
+    ):
+        return count, None
+    corners = np.array([[[0, 0], [w, 0], [w, h], [0, h]]], dtype=np.float32)
+    return count, cv2.perspectiveTransform(corners, matrix)[0]
+
+
+def score(photo: Path | np.ndarray, ref: Path, side: int | None = None) -> int:
     """RANSAC inliers between the photo and a reference; side scales the reference to that long
     side first, so references of different sizes compare fairly."""
+    import cv2
+
+    a = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
+    b = cv2.imread(str(photo), cv2.IMREAD_GRAYSCALE) if isinstance(photo, Path) else photo
+    if a is None or b is None:
+        return -1
+    return _compare(_fit(a, side), _fit(b))[0]
+
+
+def _card(photo: Path, ref: Path):
+    """Use the first pass to locate the card, then take those pixels from the original scan."""
     import cv2
     import numpy as np
 
     a = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
     b = cv2.imread(str(photo), cv2.IMREAD_GRAYSCALE)
     if a is None or b is None:
-        return -1
+        return None
+    fitted = _fit(b)
+    _, corners = _compare(_fit(a), fitted, locate=True)
+    if corners is None or not np.isfinite(corners).all() or not cv2.isContourConvex(corners):
+        return None
+    h, w = b.shape
+    corners *= max(b.shape) / max(fitted.shape)
+    # Allow a little of the card beyond the frame, but reject a wildly extrapolated box.
+    if (corners < (-w * 0.1, -h * 0.1)).any() or (corners > (w * 1.1, h * 1.1)).any():
+        return None
+    x, y, width, height = cv2.boundingRect(corners)
+    if width < w / 4 or height < h / 4 or not 0.45 <= width / height <= 1.2:
+        return None
+    return b[max(0, y) : y + height, max(0, x) : x + width]
 
-    def fit(m):
-        f = 1000 / max(m.shape)
-        return cv2.resize(m, None, fx=f, fy=f) if f < 1 else m
 
-    a = cv2.resize(a, None, fx=side / max(a.shape), fy=side / max(a.shape)) if side else fit(a)
-    b = fit(b)
-    orb = cv2.ORB_create(3000)  # type: ignore[attr-defined]
-    ka, da = orb.detectAndCompute(a, None)
-    kb, db = orb.detectAndCompute(b, None)
-    if da is None or db is None or len(ka) < 10 or len(kb) < 10:
-        return 0
-    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da, db, k=2)
-    good = [m for m, n in (p for p in pairs if len(p) == 2) if m.distance < 0.75 * n.distance]
-    if len(good) < 8:
-        return len(good)
-    src = np.array([ka[m.queryIdx].pt for m in good], dtype=np.float32).reshape((-1, 1, 2))
-    dst = np.array([kb[m.trainIdx].pt for m in good], dtype=np.float32).reshape((-1, 1, 2))
-    _, mask = cv2.findHomography(src, dst, cv2.RANSAC, 6.0)
-    return int(mask.sum()) if mask is not None else 0
+def recheck_slab(w: dict, s: Settings, art: dict) -> dict:
+    """Only promote a corroborated match. Preserve the original photo and the gallery decision."""
+    checked = art | {"crop_checked": True}
+    own = refs_for(w, s.refs_dir)
+    refs = own + listed_prints(w, s.refs_dir, own)
+    ref = next((r for r in refs if r.name == art.get("ref")), None)
+    if not ref or ref.name in (w.get("skip") or []) or not art.get("photo"):
+        return checked
+    card = _card(s.photos_dir / art["photo"], ref)
+    if card is not None:
+        result = _judge(w, card, refs, s.refs_dir)
+        if result["verdict"] == "match" and result["ref"] == ref.name:
+            return checked | result
+    return checked
 
 
 def check(w: dict, key: str, src: str, refs_dir: Path, photos_dir: Path) -> dict:
@@ -388,11 +451,18 @@ def check(w: dict, key: str, src: str, refs_dir: Path, photos_dir: Path) -> dict
     photo = download(upgrade(src), photos_dir / f"{key}.jpg")
     if not photo:
         return none
-    scored = [(score(photo, r), r) for r in refs]
-    best, ref = max(scored, key=lambda x: x[0])
-    if best < 0:  # an image that would not decode is not evidence either way
+    result = _judge(w, photo, refs, refs_dir)
+    if result["score"] < 0:  # an image that would not decode is not evidence either way
         photo.unlink(missing_ok=True)  # so the next sweep downloads it again
         return none
+    return result | {"photo": photo.name, "refs": ref_key(w, refs, compared(w, refs_dir))}
+
+
+def _judge(w: dict, photo: Path | np.ndarray, refs: list[Path], refs_dir: Path) -> dict:
+    scored = [(score(photo, r), r) for r in refs]
+    best, ref = max(scored, key=lambda x: x[0])
+    if best < 0:
+        return {"verdict": "unchecked", "score": best}
     verdict = "match" if best >= MATCH else "differs" if best < DIFFERS else "unclear"
     skip = set(w.get("skip") or [])
     if verdict == "differs" and any(small(r) for r in refs if r.name not in skip):
@@ -422,8 +492,6 @@ def check(w: dict, key: str, src: str, refs_dir: Path, photos_dir: Path) -> dict
         "verdict": verdict,
         "score": best,
         "ref": ref.name,
-        "photo": photo.name,
-        "refs": ref_key(w, refs, compared(w, refs_dir)),
         **({"print": other} if other else {}),
     }
 
@@ -470,6 +538,16 @@ def label(name: str, rarity: dict | None = None) -> str:
     if m:
         return f"{m.group(1).upper()} #{m.group(2)}"
     return Path(name).stem
+
+
+def current(s: Settings, w: dict, art: dict, refs: list[str]) -> bool:
+    """Can we reuse the full-photo and gallery verdict with today's reference art?"""
+    if art.get("verdict") in (None, "unchecked") or art.get("retry") or art.get("refs") != refs:
+        return False
+    # A mismatch from before the small-ref rule needs another look.
+    return art["verdict"] != "differs" or not any(
+        small(p) for p in refs_for(w, s.refs_dir) if p.name not in (w.get("skip") or [])
+    )
 
 
 def cache_key(s: Settings, w: dict, wants: dict[int, dict]) -> list[str]:

@@ -266,6 +266,29 @@ def test_single_print_wants_check_bare_numbers_and_stars():
     assert match.comp_id({"_id": 5, "family": 2}) == 2 and match.comp_id({"_id": 5}) == 5
 
 
+def test_starred_print_takes_no_slab_without_a_star():
+    w = {"set": "FMA", "who": "Lanfan", "cards": "UE09BT/FMA-1-023_p1 SR★"}
+    plain = "2025 UNION ARENA UE09BT/FMA FULL METAL ALCHEMIST #023 LANFAN PSA 10"
+    assert match.why_dropped(w, "psa", plain, plain) == "unstarred"
+    for said in (
+        "SR One Star",
+        "SR 1st Star",
+        "SR One - Star",
+        "1st  Star",
+        "1  Star",
+        "SR1-Star",
+        "Alt Art",
+    ):
+        t = f"Union Arena Lanfan 023 Fullmetal Alchemist {said} PSA 10"
+        assert match.stars(t) == "1" and match.keep(w, "psa", t, t), said
+    for said in ("Two Star", "2nd Star"):
+        t = f"Union Arena Lanfan 023 {said} PSA 10"
+        assert match.stars(t) == "2" and match.why_dropped(w, "psa", t, t) == "stars", said
+    assert match.stars("Negative Energy One-Star Ball BT10-119 PSA 10") == "-"  # its name
+    promo = w | {"cards": "UEPR/FMA-1-023 UR"}  # a print with no star has none to ask for
+    assert match.keep(promo, "psa", plain, plain)
+
+
 def test_print_of_needs_one_print_and_reads_unknown_rarity():
     assert match.print_of({"cards": "UE15BT/EVA-1-082_p1 SR★, 081"}) is None  # another card too
     assert match.print_of({"cards": "UE09BT/FMA-1-012_p1 SR★★, FMA-1-012_p2 SR★"}) is None

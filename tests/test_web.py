@@ -614,7 +614,7 @@ def test_split_prints_share_a_search_and_each_listing_has_one_print(env, monkeyp
     rows = [
         ua_row("1", "Union Arena Edward Elric FMA-1-012 2 Star PSA 10"),  # named and starred
         ua_row("2", "Union Arena Edward Elric #040 1 Star PSA 10"),
-        ua_row("3", "Union Arena Edward Elric PSA 10 gem mint"),  # the title can't place it
+        ua_row("3", "Union Arena Edward Elric PSA 10 gem mint"),  # no star: no starred print
     ]
     CountingBrowser.calls = 0
     sweep.run(db, s, browser=lambda: CountingBrowser(rows))
@@ -622,8 +622,7 @@ def test_split_prints_share_a_search_and_each_listing_has_one_print(env, monkeyp
     got = {r["item_id"]: r["want_id"] for r in db.all("SELECT item_id, want_id FROM listings")}
     assert got["1"] == ids["Edward Elric · 012 SR★★"]
     assert got["2"] == ids["Edward Elric · 040 SR★"]
-    # unplaced: no star in the title, so no ceiling on either print and no deal until the photo says
-    assert db.one("SELECT deal FROM listings WHERE item_id = '3'")["deal"] == 0
+    assert "3" not in got
     page = client.get(f"/?want={ids['Edward Elric · 012 SR★★']}&show=all")
     assert page.status_code == 200 and "Edit want" in page.text
     assert client.get("/?want=99999").status_code == 404

@@ -270,7 +270,16 @@ def test_starred_print_takes_no_slab_without_a_star():
     w = {"set": "FMA", "who": "Lanfan", "cards": "UE09BT/FMA-1-023_p1 SR★"}
     plain = "2025 UNION ARENA UE09BT/FMA FULL METAL ALCHEMIST #023 LANFAN PSA 10"
     assert match.why_dropped(w, "psa", plain, plain) == "unstarred"
-    for said in ("SR One Star", "SR 1st Star", "SR One - Star", "1st  Star", "1  Star", "Alt Art"):
+    for said in (
+        "SR One Star",
+        "SR 1st Star",
+        "SR One - Star",
+        "1st  Star",
+        "1  Star",
+        "SR1-Star",
+        "SR 1⭐",
+        "Alt Art",
+    ):
         t = f"Union Arena Lanfan 023 Fullmetal Alchemist {said} PSA 10"
         assert match.stars(t) == "1" and match.keep(w, "psa", t, t), said
     for said in ("Two Star", "2nd Star"):

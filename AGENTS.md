@@ -82,8 +82,8 @@ holds what the code does not say.
   Another grader's slab or a lower grade is blocked for every want.
 - **Only Union Arena and Dragon Ball Super use star prices.** Star words on other games do
   not set a ceiling or split sale history. A lower PSA grade keeps its own bucket.
-- **A starred Union Arena print takes only a listing whose title says a star** (owner's decision,
-  2027-01-02): a slab that names none is the plain SR, or a promo that has a want of its own. A
+- **A starred Union Arena print takes only a PSA slab whose title says a star** (owner's decision,
+  2027-01-02): one that names none is the plain SR, or a promo that has a want of its own. A
   want for a print with no star (a promo, an Action Point) asks for none.
 - **A want with `"grades": "any"` in its spec takes a PSA slab of any grade.** A slab below 10 keeps
   `kind` `psa` and carries its grade in its star bucket (`g9`, `g8.5`, `g9s2` with two stars, from the title), so its

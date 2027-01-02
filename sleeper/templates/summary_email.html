@@ -1,4 +1,5 @@
 {# The daily summary, on the shared mail. g from summary.gather, img(r) -> src, link(path) -> URL,
+   open_link and deal_link(r) -> URLs the phone app opens (mail_actions.py),
    d from fieldkit.design.mail. The Summary page shows this same document. #}
 {% import "fieldkit_mail.html" as m %}
 {% set tones = {'great': 'ok', 'good': 'ok', 'fair': 'warn', 'high': 'bad'} %}
@@ -15,13 +16,13 @@
   'already ended' if not r.active else '',
 ] | select | join(' · ') %}
 {% set verdict = r.v.rating ~ ((' · ' ~ ((r.v.market * 100) | round | int) ~ '% of market') if r.v.market else '') %}
-{{ m.item(d, r.want.who, link('/deal/' ~ r.item_id ~ '/' ~ r.kind), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted')) }}
+{{ m.item(d, r.want.who, deal_link(r), img(r), r.v.total | money, facts, "Open deal", verdict, tones.get(r.v.rating, 'muted')) }}
 {%- endmacro %}
 {% macro group(title, rows) -%}
 {% if rows %}
 {{ m.section(d, title) }}
 {% for r in rows[:cap] %}{{ card(r) }}{% endfor %}
-{% if rows | length > cap %}{{ m.row(d, 'And ' ~ (rows | length - cap) ~ ' more', link('/'), 'on the Deals page') }}{% endif %}
+{% if rows | length > cap %}{{ m.row(d, 'And ' ~ (rows | length - cap) ~ ' more', open_link, 'on the Deals page') }}{% endif %}
 {% endif %}
 {%- endmacro %}
 {% set heading = (g.new_count ~ ' new deal' ~ ('s' if g.new_count != 1 else '')) if g.new_count else 'Wants not checked' if g.unread else 'No new deals' %}

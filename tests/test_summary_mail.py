@@ -36,6 +36,7 @@ def render(cap: int = 2) -> str:
     for name in ("money", "bid", "star", "when", "day"):
         env.filters[name] = str
     env.globals["kind_label"] = match.label
+    env.globals["deal_link"] = lambda r: "https://x.example/open"
     rows = [card(i, r, i % 2 == 0) for i, r in enumerate(RATINGS)]
     g = {
         "now": dt.datetime(2026, 1, 1),

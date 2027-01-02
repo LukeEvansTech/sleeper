@@ -260,11 +260,21 @@ def add_routes(
 
     @app.get("/api/v1/missing")
     def missing_cards() -> dict:
-        """The cards I have neither raw nor graded, by print set, as Export lists them."""
-        groups = checklist(lacking(db), db.get(set_order, []), refs_dir, skipped)
+        """The cards I have neither raw nor graded, by print set, as Export lists them. One on
+        Wanted has the number of its want as ``id``, its Owned button and whether raw copies are
+        watched, so the phone opens the same page as from Wanted; the rest have null for both.
+        """
+        from .owned import OWN  # pylint: disable=import-outside-toplevel  # a cycle
+
+        wants = lacking(db)
+        wanted = {str(w["_id"]): w for w in wants if "_id" in w}
+        groups = checklist(wants, db.get(set_order, []), refs_dir, skipped)
         for c in (c for g in groups for c in g["cards"]):
             art = c.pop("art")
             c["name"], c["detail"] = c.pop("who"), c.pop("cards")
             c["image"] = f"/small/{art.name}" if art else ""
             c["image_full"] = f"/refs/{art.name}" if art else ""
+            w = wanted.get(c["id"])
+            c["own"] = OWN if w else None
+            c["raw"] = w.get("raw") is not False if w else None
         return {"total": sum(len(g["cards"]) for g in groups), "sets": groups}

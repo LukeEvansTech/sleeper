@@ -267,7 +267,15 @@ def test_the_export_lists_the_cards_of_a_set_i_have_neither_raw_nor_graded(clien
         "detail": "FIN Surge foils",
         "image": "",
         "image_full": "",
+        "own": None,
+        "raw": None,
     }
+    # one on Wanted carries what its page on the phone needs
+    dion = phone["sets"][1]["cards"][1]
+    assert (dion["id"], dion["own"]["label"], dion["raw"]) == ("5", "Owned", True)
+    assert client.post("/api/v1/wants/5/raw", json={"raw": False}).status_code == 200
+    again = client.get("/api/v1/missing").json()["sets"][1]["cards"][1]
+    assert (again["id"], again["raw"]) == ("5", False)
     # holding one of a sub-set does not bring in the rest; a want for one of it does
     client.post("/api/import", json={"wants": [{"set": "FIN", "who": "Yuna FIC #7", "q": "y"}]})
     assert "Yuna FIC #8" in client.get("/export/missing?code=FIN:FIC").text

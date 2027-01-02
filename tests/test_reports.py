@@ -268,7 +268,7 @@ def test_ebay_identity_and_conflicts(env):
         {"grader": "CGC"},
         {"url": None},
         {"title": "lot of 7 PSA 10"},
-        {"date": "2027-01-02"},
+        {"date": "2999-01-02"},
         {"sale_type": "best_offer"},
         {"title": "Japanese PSA 10"},
     ],

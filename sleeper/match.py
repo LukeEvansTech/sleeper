@@ -174,7 +174,10 @@ US_ZIP = "97035"  # the Oregon forwarding address: eBay prices shipping and elig
 
 def _star_words(title: str) -> str:
     """Leave a boundary after a symbol even if the next word touches it, as in 2★Foil."""
-    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", title.lower())
+    t = re.sub(r"\brare(?=\*)", "r", title.lower())  # "Rare*" is R*
+    for word, n in (("one|1st", "1"), ("two", "2"), ("three", "3")):
+        t = re.sub(rf"\b(?:{word})(?=[ -]stars?\b)", n, t)
+    t = re.sub(r"(\d)\s*-\s*star", r"\1 star", t)
     return re.sub(r"\b([123])\s*[★☆]", r"\1 star ", t)
 
 
@@ -537,6 +540,8 @@ def why_dropped(  # pylint: disable=too-many-return-statements,too-many-branches
             unstated = stated_stars(title) == "-"  # a stated count was checked above and wins
             if unstated and tier.isdigit() and implied.isdigit() and implied > tier:
                 return "stars"
+            if kind == "psa" and tier.isdigit() and implied == "-":
+                return "unstarred"  # the plain print of the number, or a promo with its own want
     t_foreign, text_foreign = t, text
     lang = w.get("lang")
     if lang in LANG_PLACES:  # its own language is allowed

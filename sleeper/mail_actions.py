@@ -1,4 +1,4 @@
-"""Where the summary mail leads: the route of its "Open in Sleeper" button, and, until 2027-01-15,
+"""Where the summary mail leads: the route of its button and deal links, and, until 2027-01-15,
 the Block link that mails sent before 2026-12-15 carry. Nothing new is sent with one.
 
 One press of the signed link blocks the listing through the page's own function and lands on the
@@ -18,9 +18,15 @@ VERSION = "rowid || ' ' || created"
 
 
 def mount(app: Any, tpl: Any, db: DB, common: Any, block: Callable[[str, str], None]) -> None:
-    """Add the button's route and the old link's, and give the mail template ``open_link``."""
+    """Add the two routes, and give the mail template ``open_link`` and ``deal_link(row)``."""
     mail.open_page(app, tpl, db=db, since="0.10.0")  # the first phone app that opens the link
     tpl.env.globals["open_link"] = mail.open_link(common, "/", "deals")  # as an alert's open=
+
+    def deal_link(r: dict[str, Any]) -> str:
+        at = f"{r['item_id']}/{r['kind']}"
+        return mail.open_link(common, f"/deal/{at}", f"deals/{at}")
+
+    tpl.env.globals["deal_link"] = deal_link
 
     def told(fields: dict[str, str]) -> tuple[str, str, str]:
         item, kind = fields.get("item", ""), fields.get("kind", "")

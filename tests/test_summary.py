@@ -121,7 +121,7 @@ def test_summary_emails_new_deals_with_photos_and_moves_on(env):
     assert msg["To"] == "luke@example.com" and "noreply@example.com" in msg["From"]
     assert msg["Message-ID"].endswith("@example.com>") and msg["Date"]
     html = msg.get_body(("html",)).get_content()
-    assert "cid:" in html and "https://sleeper.example/deal/2/psa" in html
+    assert "cid:" in html and "/open?to=%2Fdeal%2F2%2Fpsa&amp;phone=deals%2F2%2Fpsa" in html
     assert "max bid $1,144.36" in html
     images = [p for p in msg.walk() if p.get_content_type() == "image/jpeg"]
     assert images and all(p["Content-ID"] for p in images)
@@ -160,7 +160,7 @@ def test_compact_mail_keeps_its_last_listing_and_the_web_copy_keeps_photos(env, 
     sent = FakeSMTP.sent[-1]
     html = sent.get_body(("html",)).get_content()
     assert "Compact view" in html and "1 item" in html
-    assert "https://sleeper.example/deal/2/psa" in html
+    assert "/open?to=%2Fdeal%2F2%2Fpsa&amp;phone=deals%2F2%2Fpsa" in html
     assert "https://sleeper.example/deal/2/psa" in sent.get_body(("plain",)).get_content()
     kept = client.get("/summary/last").text
     assert "Compact view" not in kept and "i.ebayimg.com" in kept
@@ -305,7 +305,8 @@ def test_new_listings_over_the_ceiling_are_listed_too(env):
     client.post("/summary/send")
     msg = FakeSMTP.sent[-1]
     assert msg["Subject"] == "Sleeper: 1 new deal (1 graded), 1 other new listings"
-    assert "https://sleeper.example/deal/3/psa" in msg.get_body(("html",)).get_content()
+    page = msg.get_body(("html",)).get_content()
+    assert "/open?to=%2Fdeal%2F3%2Fpsa&amp;phone=deals%2F3%2Fpsa" in page
     assert "not deals" in msg.get_body(("plain",)).get_content()
 
 
@@ -326,6 +327,21 @@ def test_the_mail_has_one_button_that_opens_deals_and_records_nothing(env):
     desk = client.get(path, headers={"User-Agent": "Macintosh"}, follow_redirects=False)
     assert desk.headers["location"] == "/" and not db.blocked()
     assert client.get("/open?to=//evil.example&phone=deals").status_code == 400
+
+
+def test_each_deal_in_the_mail_opens_that_deal_in_the_app_or_on_the_web(env):
+    s, db, client = env
+    baseline(db, s, [row("1", 700)])
+    sweep_with(db, s, [row("1", 700), row("2", 650)])
+    page = client.get("/summary/next").text
+    assert "sleeper.example/deal/" not in page  # the phone app does not claim the page's address
+    found = re.search(r'href="https://sleeper\.example(/open\?to=%2Fdeal[^"]*)"', page)
+    path = html.unescape(found.group(1))
+    assert path == "/open?to=%2Fdeal%2F2%2Fpsa&phone=deals%2F2%2Fpsa"
+    desk = client.get(path, headers={"User-Agent": "Macintosh"}, follow_redirects=False)
+    assert desk.headers["location"] == "/deal/2/psa"
+    phone = client.get(path, headers={"User-Agent": "iPhone"})
+    assert phone.status_code == 200 and "sleeper://open?path=deals" in phone.text
 
 
 def test_a_block_link_in_a_mail_already_sent_still_works_and_undo_puts_it_back(env):

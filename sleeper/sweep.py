@@ -227,7 +227,7 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
     scarce |= {r["item_id"] for r in ending.auctions(db, run_id, wants, context(db)[0])}
     extra = scarce | snipes.candidates(db, s, run_id, checked=False).keys()
     rows = db.all(
-        "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title FROM listings "
+        "SELECT item_id, kind, want_id, img, art, star, usd, ship, auction, title, changed_photo FROM listings "
         "WHERE active = 1 AND last_run = ? AND item_id NOT LIKE 'ct%' "
         "AND (deal = 1 OR kind = 'psa' AND item_id IN (SELECT value FROM json_each(?))) "
         # The gallery call budget goes to deals and fresh alerts before snipe-only listings.
@@ -254,52 +254,48 @@ def photo_check(db: DB, s: Settings, b: Source | None, wants: dict[int, dict], r
         old = json.loads(r["art"]) if r["art"] else {}
         if not w or kept.get(r["item_id"]) == r["want_id"]:
             continue
-        stale = old.get("verdict") == "differs" and any(  # judged before the small-ref rule
-            photos.small(p)
-            for p in photos.refs_for(w, s.refs_dir)
-            if p.name not in (w.get("skip") or [])
-        )
         refs_now = photos.cache_key(s, w, everyone)
-        moved = old.get("verdict") not in (None, "unchecked") and old.get("refs") != refs_now
-        if (
-            old
-            and old.get("verdict") != "unchecked"
-            and not old.get("retry")
-            and not (stale or moved)
-        ):
-            continue
-        res = photos.check(w, r["item_id"], r["img"], s.refs_dir, s.photos_dir)
-        shots = [res["photo"]] if res.get("photo") else []
-        # A photo already identified as another print stands: in a gallery close-up the drawing
-        # it shares with the wanted print can still match, here and for a sibling.
-        if res["verdict"] in ("differs", "unclear", "unwanted") and not res.get("print"):
-            srcs = []
-            if b is not None and pages > 0:
-                pages -= 1
-                srcs = b.item_photos(r["item_id"])[:4]
-            complete = bool(srcs)
-            for i, src in enumerate(srcs):
-                alt = photos.check(w, f"{r['item_id']}_{i}", src, s.refs_dir, s.photos_dir)
-                complete = complete and alt["verdict"] != "unchecked"
-                if alt.get("photo"):
-                    shots.append(alt["photo"])
-                if alt.get("print"):  # this gallery photo is another print: it stands
-                    res = alt
-                    break
-                if alt["verdict"] == "match":  # a kept art matching beats any other score
-                    res = alt
-                    break
-                if (alt["score"] or 0) > (res["score"] or 0):
-                    res = alt
-            # Until one of the listing's own photos was scored, the thumbnail verdict is provisional.
-            res["retry"] = not complete and res["verdict"] != "match" and not res.get("print")
-        res["refs"] = refs_now
-        if res.get("print"):  # only the photo that showed another print says whose print it is
-            shots = [res["photo"]]
-        if res["verdict"] != "match" and move_to_sibling(
-            db, s, r, w, everyone, shots, res.get("print")
-        ):
-            continue
+        psa = r["kind"] == "psa" and not r["changed_photo"]
+        if photos.current(s, w, old, refs_now):
+            # Revisit old unclear scans once, without spending another gallery call.
+            if not psa or old.get("verdict") != "unclear" or old.get("crop_checked"):
+                continue
+            res = old
+        else:
+            res = photos.check(w, r["item_id"], r["img"], s.refs_dir, s.photos_dir)
+            shots = [res["photo"]] if res.get("photo") else []
+            # A photo already identified as another print stands: in a gallery close-up the drawing
+            # it shares with the wanted print can still match, here and for a sibling.
+            if res["verdict"] in ("differs", "unclear", "unwanted") and not res.get("print"):
+                srcs = []
+                if b is not None and pages > 0:
+                    pages -= 1
+                    srcs = b.item_photos(r["item_id"])[:4]
+                complete = bool(srcs)
+                for i, src in enumerate(srcs):
+                    alt = photos.check(w, f"{r['item_id']}_{i}", src, s.refs_dir, s.photos_dir)
+                    complete = complete and alt["verdict"] != "unchecked"
+                    if alt.get("photo"):
+                        shots.append(alt["photo"])
+                    if alt.get("print"):  # this gallery photo is another print: it stands
+                        res = alt
+                        break
+                    if alt["verdict"] == "match":  # a kept art matching beats any other score
+                        res = alt
+                        break
+                    if (alt["score"] or 0) > (res["score"] or 0):
+                        res = alt
+                # Until one of the listing's own photos was scored, the thumbnail verdict is provisional.
+                res["retry"] = not complete and res["verdict"] != "match" and not res.get("print")
+            res["refs"] = refs_now
+            if res.get("print"):  # only the photo that showed another print says whose print it is
+                shots = [res["photo"]]
+            if res["verdict"] != "match" and move_to_sibling(
+                db, s, r, w, everyone, shots, res.get("print")
+            ):
+                continue
+        if psa and res["verdict"] == "unclear":
+            res = photos.recheck_slab(w, s, res)
         db.run(
             "UPDATE listings SET art = ? WHERE item_id = ? AND kind = ?",
             json.dumps(res),

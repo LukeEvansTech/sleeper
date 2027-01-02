@@ -1,7 +1,7 @@
 import io
 from pathlib import Path
 
-from sleeper import photos
+from sleeper import config, photos
 from sleeper.photos import download as listing_download
 
 LUST = {
@@ -165,3 +165,60 @@ def test_listing_download_is_offline_unless_the_transport_is_supplied(tmp_path, 
     assert photos.download(url, dest) is None and not captured
     assert listing_download(url, dest) == dest and dest.read_bytes() == b"photo"
     assert captured == [(url, 30)]
+
+
+def test_card_in_a_noisy_slab_matches_without_changing_the_scan(tmp_path, monkeypatch):
+    import cv2
+    import numpy as np
+
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    s = config.load()
+    # Synthetic print and textured case. Only the lower, off-centre card matches the reference.
+    rng = np.random.default_rng(12)
+    ref = np.full((840, 600), 240, np.uint8)
+    for x, y, radius, shade in rng.integers(0, [600, 840, 36, 210], size=(100, 4)):
+        cv2.circle(ref, (int(x), int(y)), int(radius), int(shade), -1)
+    scan = rng.integers(0, 256, (1600, 1200), dtype=np.uint8)
+    card = scan[460:1300, 300:900]
+    card[:] = cv2.addWeighted(ref, 0.55, card, 0.45, 0)
+    photo = s.photos_dir / "1_0.png"
+    cv2.imwrite(str(s.refs_dir / "art.png"), ref)
+    cv2.imwrite(str(photo), scan)
+    original = photo.read_bytes()
+    w = {"refs": ["art.png"]}
+    score = photos.score(photo, s.refs_dir / "art.png")
+    assert photos.DIFFERS <= score < photos.MATCH
+    art = {
+        "verdict": "unclear",
+        "score": score,
+        "ref": "art.png",
+        "photo": photo.name,
+        "retry": True,
+    }
+    result = photos.recheck_slab(w, s, art)
+    assert result["verdict"] == "match" and result["score"] >= photos.MATCH
+    assert result["score"] > score and result["photo"] == photo.name
+    assert not result["retry"]  # even if there was no budget for a gallery call
+    assert photo.read_bytes() == original
+    # Keep the header and rules area but replace the illustration.
+    card[100:500, 30:570] = 0
+    cv2.imwrite(str(photo), scan)
+    failed = photos.recheck_slab(w, s, art)
+    assert failed["verdict"] == "unclear" and failed["retry"]
+    photo.unlink()
+    missing = photos.recheck_slab(w, s, art | {"retry": False})
+    assert missing["retry"] and not missing.get("crop_checked")
+
+
+def test_card_crop_cannot_override_another_print_or_skipped_art(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLEEPER_DATA", str(tmp_path))
+    scores = {"UE09BT_FMA-1-090_p1": 80, "UE09BT_FMA-1-090": 200}
+    setup(tmp_path, scores, monkeypatch)
+    s = config.load()
+    monkeypatch.setattr("cv2.imread", lambda *_: object())
+    monkeypatch.setattr(photos, "_card", lambda *_: object())
+    art = {"verdict": "unclear", "score": 27, "ref": LUST["refs"][0], "photo": "1.jpg"}
+    assert photos.recheck_slab(LUST, s, art)["verdict"] == "unclear"
+    scores["UE09BT_FMA-1-090"] = 0
+    assert photos.recheck_slab(LUST | {"skip": LUST["refs"]}, s, art)["verdict"] == "unclear"
+    assert photos.recheck_slab(LUST, s, art)["verdict"] == "match"

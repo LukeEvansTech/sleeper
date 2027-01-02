@@ -103,7 +103,7 @@ sweep (cron) ─▶ eBay search per want (Browse API or headless Chromium) ─�
   Older phones still read `finish` on its own.
 - **One print per want**: a want whose `cards` is a single print (`UE09BT/FMA-1-012_p1 SR★★`) only
   keeps listings whose title agrees with that print's number and star count. A starred print skips a
-  title that says no star. Prints split from one
+  PSA title that says no star. Prints split from one
   card carry `family` (the card's want ID) and `match` (its name): they share one eBay search and
   one set of sold comps, each listing goes to one print, and a deal whose photo matches a sibling's
   art moves to that sibling. Click a photo to enlarge it, and click the enlarged photo to

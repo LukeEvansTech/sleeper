@@ -174,8 +174,8 @@ US_ZIP = "97035"  # the Oregon forwarding address: eBay prices shipping and elig
 
 def _star_words(title: str) -> str:
     """Leave a boundary after a symbol even if the next word touches it, as in 2★Foil."""
-    t = re.sub(r"\brare(?=\*)", "r", title.lower())  # "Rare*" is R*
-    for word, n in (("one|1st", "1"), ("two", "2"), ("three", "3")):
+    t = re.sub(r"\brare(?=\*)", "sr", title.lower())  # "Rare*" is a starred rarity
+    for word, n in (("one|1st", "1"), ("two|2nd", "2"), ("three|3rd", "3")):
         t = re.sub(rf"\b(?:{word})(?=[ -]stars?\b)", n, t)
     t = re.sub(r"(\d)\s*-\s*star", r"\1 star", t)
     return re.sub(r"\b([123])\s*[★☆]", r"\1 star ", t)

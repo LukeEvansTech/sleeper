@@ -273,8 +273,9 @@ def test_starred_print_takes_no_slab_without_a_star():
     for said in ("SR One Star", "SR 1st Star", "SR-1-Star", "Rare*", "Alt Art"):
         t = f"Union Arena Lanfan 023 Fullmetal Alchemist {said} PSA 10"
         assert match.stars(t) == "1" and match.keep(w, "psa", t, t), said
-    two = "Union Arena Lanfan 023 Two Star PSA 10"
-    assert match.why_dropped(w, "psa", two, two) == "stars"
+    for said in ("Two Star", "2nd Star", "Super Rare**"):
+        t = f"Union Arena Lanfan 023 {said} PSA 10"
+        assert match.stars(t) == "2" and match.why_dropped(w, "psa", t, t) == "stars", said
     promo = w | {"cards": "UEPR/FMA-1-023 UR"}  # a print with no star has none to ask for
     assert match.keep(promo, "psa", plain, plain)
 
